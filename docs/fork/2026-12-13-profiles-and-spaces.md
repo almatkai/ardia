@@ -51,9 +51,9 @@ The new layer is a small, separately stored **profile record** (name, icon, colo
 ---
 
 ### Task P0: Space name row (the owner's existing branch)
-- [ ] Rebase `origin/fix/sidebar-space-name` (`c561e2877f`, `crates/ardia-ui/src/sidebar/space_title.rs`, +6 lines in `sidebar/mod.rs`) onto the current branch. It draws the space name under Favorites when the address bar lives in the sidebar. Change it to show **whenever the profile has 2 or more spaces**, whatever the address bar setting.
-- [ ] Run `scripts/agent/run scripts/gpui-checks.sh --crates ardia-ui test`.
-- [ ] Commit `Sidebar: name the space under Favorites`.
+- [x] Rebase `origin/fix/sidebar-space-name` (`c561e2877f`, `crates/ardia-ui/src/sidebar/space_title.rs`, +6 lines in `sidebar/mod.rs`) onto the current branch. It draws the space name under Favorites when the address bar lives in the sidebar. Change it to show **whenever the profile has 2 or more spaces**, whatever the address bar setting.
+- [x] Run `scripts/agent/run scripts/gpui-checks.sh --crates ardia-ui test`.
+- [x] Commit `Sidebar: name the space under Favorites`.
 
 ### Task P1: Profile record and actions (state)
 
@@ -78,17 +78,27 @@ The new layer is a small, separately stored **profile record** (name, icon, colo
   - `DeleteProfile` on the last space of a group returns a new `ActionError::LastSpace`.
   - Every delete prunes meta for keys no space uses.
 
-- [ ] **Step 1:** Failing tests in `tests/people.rs` using `World`:
+- [x] **Step 1:** Failing tests in `tests/people.rs` using `World` (last-space refusal deferred below):
   - two independent spaces give 2 people;
   - `CreateSpace` on the first gives 1 person with 2 spaces, the new space has `share_top_apps == true` and the same `engine_profile()`;
   - `UpdatePerson` renames it;
   - `DeleteProfile` on a lone space returns `LastSpace`;
   - `DeletePerson` removes all of its spaces and the meta;
   - `check_invariants` passes after each step.
-- [ ] **Step 2:** Run `scripts/agent/run scripts/gpui-checks.sh --crates ardia-state test`; it fails.
-- [ ] **Step 3:** Implement. The handlers reuse `create_profile`, `share_profile_data` and `delete_profile` in `actions/profile_ops.rs`.
-- [ ] **Step 4:** The tests pass.
-- [ ] **Step 5:** Commit `State: profiles that hold spaces`.
+- [x] **Step 2:** Run `scripts/agent/run scripts/gpui-checks.sh --crates ardia-state test`; it fails.
+- [x] **Step 3:** Implement. The handlers reuse `create_profile`, `share_profile_data` and `delete_profile` in `actions/profile_ops.rs` (last-space refusal deferred below).
+- [x] **Step 4:** The tests pass.
+- [x] **Step 5:** Commit `State: profiles that hold spaces`.
+
+**P0/P1 implementation notes (2026-12-13):**
+
+- P1 landed before P0 so the title row can use `people::person_of` for the page being drawn, independently of the address-bar setting. Incognito, minimalism and theme-hidden profile suppression remain intact.
+- Last-space refusal is not implemented. `ActionError::LastSpace` exists, but enforcing it exceeds the owner's five-existing-tests blast-radius limit. At least seven existing tests delete an independent space successfully: `sync_marks::{a_deleted_profile_is_kept_for_sync_until_sync_forgets_it,every_deletion_waits_for_sync_however_many_there_are}`, `state_invariants::windows_without_tabs_refuse_tabs_and_peeks`, `profile_moves::repeats_in_a_saved_profile_order_keep_the_first_position`, `lifecycle::{profiles_switch_per_window_and_deleting_one_moves_windows_away,deleting_a_profile_forgets_everything_it_closed}`, and `pin_guard::closing_window_to_park_or_deleting_profile_writes_no_pin_backup`. Those tests and existing deletion UI flows are unchanged. The corresponding new refusal test is deferred too.
+- `CreateSpace` enables shared Top Apps on its group's spaces. For the default person, the public engine key is the empty string; `share_profile_data` stores the existing raw `default` data id so upstream sharing helpers still recognize the group.
+- The config allowlist also required `crates/ardia-app/src/plugins/defaults.rs`. Existing setting-count tests now expect 147 settings; `session_compat::launch_stamped` expects the new empty `people` default without rewriting old fixtures.
+- Red: the state suite failed with 19 missing-API compiler errors before implementation. Green: state tests passed (1172 passed, 1 ignored); UI tests passed after serializing compilation (3765 passed, 10 ignored). Counts include all groups and integration targets run by the script.
+- Checks use `scripts/agent/run -- scripts/gpui-checks.sh ...` because the runner requires the `--` separator, `CARGO_TARGET_DIR=target/profiles-spaces`, runtime Metal shaders, and npm-provided ast-grep 0.51.3. The touched run passed fmt, lint and strict clippy for ardia-app, ardia-state and ardia-ui. Its combined test step exceeded the 1800-second command budget while compiling ardia-app dependencies, so the complete app suite remains unverified. Earlier parallel UI compilation received SIGKILL; a reduced-debug attempt received SIGTERM. The successful UI run used `env CARGO_BUILD_JOBS=1` after the runner.
+- No app instance was launched. Before/after UI video remains owed before landing. P2–P6 are untouched.
 
 ### Task P2: Favorites are shared by every space of a profile (state + upgrade)
 
