@@ -34,6 +34,7 @@ pub mod scroll_hold;
 pub mod search_tabs;
 pub mod selected_pill;
 pub mod sort_tabs;
+pub mod space_title;
 pub mod split_rules;
 pub mod strip_counts;
 pub mod strip_drag;
@@ -1188,6 +1189,11 @@ fn page(c: &Chrome, profile: &ProfileId, page_height: f32, top_apps_anchored: bo
                                 tile_grid(c, profile, inner, drag::GridPlace::Scrolling)
                             }))
                         })
+                        .children(space_title::space_title(c, profile).map(|title| {
+                            div()
+                                .when(has_tiles && !fixed, |this| this.mt(px(TILES_TO_LIST)))
+                                .child(title)
+                        }))
                         .child(crate::window::parts::inline_while(scrolling, || {
                             rows(
                                 c,
