@@ -2124,16 +2124,20 @@ pub struct ShortcutEntry {
 pub(crate) fn profile_shortcut_rows(
     state: &ardia_state::BrowserState,
 ) -> Vec<(SharedString, SharedString)> {
-    state
-        .profile_order
-        .iter()
-        .filter_map(|profile| {
+    (1..=ardia_state::shortcuts::PROFILE_SHORTCUTS)
+        .map(|number| {
+            (
+                SharedString::from(format!("{}:space-{number}", Command::SwitchProfile.id())),
+                SharedString::from(format!("Space {number} in Current Profile")),
+            )
+        })
+        .chain(state.profile_order.iter().filter_map(|profile| {
             let name = &state.profiles.get(profile)?.name;
             Some((
                 SharedString::from(format!("{}:{profile}", Command::SwitchProfile.id())),
                 SharedString::from(name.clone()),
             ))
-        })
+        }))
         .collect()
 }
 
@@ -2145,7 +2149,7 @@ fn conflict_names(conflicts: &[SharedString]) -> String {
         .join(", ")
 }
 
-const PROFILE_ROW_KEYWORDS: &str = "switch to profile";
+const PROFILE_ROW_KEYWORDS: &str = "switch to profile space";
 
 fn fallback_path(id: &str) -> Vec<String> {
     if menu_path_id(id) == id {

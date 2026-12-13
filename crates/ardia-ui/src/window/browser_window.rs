@@ -1081,7 +1081,7 @@ impl BrowserWindowView {
             crate::sidebar::hover_card::interrupt(self.window_id.as_str(), window, cx);
             crate::sidebar::strip_hover::interrupt(self.window_id.as_str(), window);
             crate::sidebar::row_look::clear_hovered(self.window_id.as_str());
-            let order = &self.state.profile_order;
+            let order = ardia_state::people::space_order(&self.state, &browser.profile_id);
             let from = order.iter().position(|p| *p == self.shown_profile);
             let to = order.iter().position(|p| *p == browser.profile_id);
             let direction = match (from, to) {
@@ -2781,7 +2781,9 @@ impl BrowserWindowView {
         let Some(browser) = self.state.window(self.window_id.as_str()).cloned() else {
             return;
         };
-        if browser.profile_id.is_incognito() || self.state.profile_order.len() < 2 {
+        if browser.profile_id.is_incognito()
+            || ardia_state::people::space_order(&self.state, &browser.profile_id).len() < 2
+        {
             return;
         }
         let now = crate::sidebar::motion_clock::now();
@@ -2827,7 +2829,10 @@ impl BrowserWindowView {
         let current = browser.profile_id.clone();
         let between = crate::sidebar::pager::pager_position(self.window_id.as_str(), now)
             .and_then(|position| {
-                crate::sidebar::pager::tint_between(&self.state.profile_order, position)
+                crate::sidebar::pager::tint_between(
+                    &ardia_state::people::space_order(&self.state, &current),
+                    position,
+                )
             })
             .filter(|(lower, upper, _)| !(*lower == current && *upper == current));
         let Some((lower, upper, fraction)) = between else {

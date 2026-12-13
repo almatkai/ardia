@@ -1408,8 +1408,7 @@ fn paging_index(c: &Chrome) -> Option<usize> {
     if c.window.kind == WindowKind::Incognito {
         return None;
     }
-    c.state
-        .profile_order
+    ardia_state::people::space_order(c.state, &c.window.profile_id)
         .iter()
         .position(|id| *id == c.window.profile_id)
 }
@@ -1652,7 +1651,7 @@ fn anchored_top_apps(c: &Chrome, slots: &[Option<usize>], page_height: f32) -> O
         return None;
     };
     let current = &c.window.profile_id;
-    let order = &c.state.profile_order;
+    let order = ardia_state::people::space_order(c.state, current);
     let (first, second) = (&order[*first], &order[*second]);
     if !pinned_shown() || !ardia_state::pin_share::top_apps_shared(c.state, first, second) {
         return None;
@@ -1680,7 +1679,7 @@ fn anchored_top_apps(c: &Chrome, slots: &[Option<usize>], page_height: f32) -> O
 fn pages(c: &Chrome, position: f32, index: Option<usize>, page_height: f32) -> AnyElement {
     let width = c.layout.sidebar_width;
     let current = c.window.profile_id.clone();
-    let order = &c.state.profile_order;
+    let order = ardia_state::people::space_order(c.state, &current);
     let slots: Vec<Option<usize>> = match index {
         Some(index) => {
             let visible = visible_slots(position, order.len());
@@ -1925,8 +1924,8 @@ pub(crate) fn swipe_handler(
 ) -> impl Fn(&gpui::ScrollEvent, &mut Window, &mut App) + 'static {
     let emit = c.emit.clone();
     let window_id = c.window.id.clone();
-    let order = c.state.profile_order.clone();
     let current = c.window.profile_id.clone();
+    let order = ardia_state::people::space_order(c.state, &current);
     let enabled = c.window.kind != WindowKind::Incognito && order.len() > 1;
     let host = std::sync::Arc::clone(c.host);
     let redraw = crate::window::panes::redraw_here();

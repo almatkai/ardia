@@ -904,11 +904,14 @@ impl LittleArdiaWindowView {
                 }
             }
             "nextProfile" | "previousProfile" => {
-                let order = self.state.profile_order.clone();
                 let current = self
                     .state
                     .window(self.window_id.as_str())
                     .map(|w| w.profile_id.clone());
+                let order = current
+                    .as_ref()
+                    .map(|current| ardia_state::people::space_order(&self.state, current))
+                    .unwrap_or_default();
                 if let Some(at) = current.and_then(|c| order.iter().position(|p| *p == c))
                     && order.len() > 1
                 {
@@ -922,10 +925,27 @@ impl LittleArdiaWindowView {
             }
             other => {
                 if let Some(profile) = other.strip_prefix("switchProfile:") {
-                    self.host.dispatch(Action::SwitchProfile {
-                        window: self.window_id.clone(),
-                        profile: ardia_state::ProfileId::new(profile),
-                    });
+                    let target = match ardia_state::shortcuts::space_shortcut_index(other) {
+                        Some(index) => {
+                            self.state
+                                .window(self.window_id.as_str())
+                                .and_then(|window| {
+                                    ardia_state::people::space_order(
+                                        &self.state,
+                                        &window.profile_id,
+                                    )
+                                    .get(index)
+                                    .cloned()
+                                })
+                        }
+                        None => Some(ardia_state::ProfileId::new(profile)),
+                    };
+                    if let Some(profile) = target {
+                        self.host.dispatch(Action::SwitchProfile {
+                            window: self.window_id.clone(),
+                            profile,
+                        });
+                    }
                 } else if let Some(target) = ardia_state::commands::Command::parse_id(other)
                     .and_then(|(cmd, arg)| {
                         let profile = self

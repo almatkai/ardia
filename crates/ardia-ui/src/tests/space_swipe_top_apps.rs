@@ -169,7 +169,7 @@ fn unchecked_spaces(s: &Spaces, leg: &str, compared: &[TabId]) -> Vec<String> {
         .filter(|(_, rows)| !compared.contains(&rows[0]))
         .map(|(space, rows)| {
             format!(
-                "{leg}: the {space} space's selected row {:?} was never compared while the pager slid, so its rows and the pill went unchecked",
+                "{leg}: the {space} space's selected row {:?} was never compared around the profile switch, so its rows and the pill went unchecked",
                 rows[0]
             )
         })
@@ -193,8 +193,8 @@ fn film(
     };
     let mut wrong: Vec<String> = pill(&s, cx, "at rest").into_iter().collect();
     for (leg, target) in [("to work", s.work.clone()), ("back home", s.home.clone())] {
+        let mut compared_while_switching = check_rows(&s, cx, "before switch").compared;
         switch(&s.browser, cx, &target);
-        let mut compared_while_paging = Vec::new();
         for f in 0..=36 {
             if f > 0 {
                 motion_clock::advance(Duration::from_millis(16));
@@ -202,14 +202,16 @@ fn film(
             }
             let frame = format!("{leg} frame {f}");
             let checked = check_rows(&s, cx, &frame);
-            if paging(&s) {
-                compared_while_paging.extend(checked.compared);
-            }
+            assert!(
+                !paging(&s),
+                "independent profiles switch without sliding their Favorites"
+            );
+            compared_while_switching.extend(checked.compared);
             wrong.extend(checked.misplaced.into_iter().map(|m| format!("{case} {m}")));
             wrong.extend(pill(&s, cx, &frame));
         }
         wrong.extend(
-            unchecked_spaces(&s, leg, &compared_while_paging)
+            unchecked_spaces(&s, leg, &compared_while_switching)
                 .into_iter()
                 .map(|m| format!("{case} {m}")),
         );

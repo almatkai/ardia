@@ -3090,10 +3090,9 @@ fn a_sidebar_footer_view_mounts_in_the_sidebar_footer_updates_and_unmounts(
     cx: &mut TestAppContext,
 ) {
     let opened = Opened::open(cx, |host| {
-        host.dispatch(Action::CreateProfile {
+        host.dispatch(Action::CreateSpace {
+            person: String::new(),
             name: "Work".into(),
-            color: None,
-            icon: None,
         });
     });
     let first = opened.active();
@@ -3267,10 +3266,9 @@ fn a_sidebar_footer_replacement_takes_the_stock_footer_as_its_inner(cx: &mut Tes
 }
 
 fn a_long_named_second_profile(host: &MockUiHost) {
-    host.dispatch(Action::CreateProfile {
+    host.dispatch(Action::CreateSpace {
+        person: String::new(),
         name: "Quarterly Planning Workspace".into(),
-        color: None,
-        icon: None,
     });
 }
 

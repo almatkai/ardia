@@ -1197,6 +1197,7 @@ fn little_ardia_shows_page_and_promotes_in_active_or_switched_profile(cx: &mut T
                 icon: None,
             };
             h.store().dispatch(act).expect("profile");
+            super::support::share_spaces(h);
         });
         let st = w.state();
         let (main, work) = (st.window_order[0].clone(), st.profile_order[1].clone());
@@ -1210,11 +1211,11 @@ fn little_ardia_shows_page_and_promotes_in_active_or_switched_profile(cx: &mut T
             w.cx.run_until_parked();
         };
         let cmd = if by_number_key {
-            format!("switchProfile:{work}")
+            "switchProfile:space-2"
         } else {
-            "nextProfile".into()
+            "nextProfile"
         };
-        press(&mut w, &cmd);
+        press(&mut w, cmd);
         let st = w.state();
         let page = st.active_tab(little.as_str()).expect("page").clone();
         assert!(page.profile_id == work && page.url == "https://news.example");

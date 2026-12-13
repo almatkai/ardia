@@ -79,7 +79,7 @@ impl BrowserWindowView {
 
     fn profile_step(&self, delta: i32) -> Option<ProfileId> {
         let current = &self.state.window(self.window_id.as_str())?.profile_id;
-        let order = &self.state.profile_order;
+        let order = ardia_state::people::space_order(&self.state, current);
         if order.len() < 2 {
             return None;
         }
@@ -1234,7 +1234,15 @@ impl BrowserWindowView {
             }
             Command::Downloads => self.handle(Msg::TogglePopover(Popover::Downloads), window, cx),
             Command::SwitchProfile => {
-                if let Some(profile) = arg.map(ProfileId::new) {
+                let profile = match ardia_state::shortcuts::space_shortcut_index(id) {
+                    Some(index) => self.window_profile().and_then(|current| {
+                        ardia_state::people::space_order(&self.state, &current)
+                            .get(index)
+                            .cloned()
+                    }),
+                    None => arg.map(ProfileId::new),
+                };
+                if let Some(profile) = profile {
                     self.switch_profile(profile, window, cx);
                 }
             }

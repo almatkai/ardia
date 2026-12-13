@@ -418,7 +418,7 @@ pub fn shares_card(c: &Chrome) -> bool {
 
 fn stationary_at(c: &Chrome, profile: &ProfileId, slot: usize, position: f32) -> Stationary {
     let window = c.window.id.as_str();
-    let order = &c.state.profile_order;
+    let order = ardia_state::people::space_order(c.state, &c.window.profile_id);
     let before = slot.checked_sub(1).and_then(|at| order.get(at));
     let after = order.get(slot + 1);
     let shift = |other: Option<&ProfileId>| {
@@ -1559,7 +1559,7 @@ pub fn shared_card(
         return None;
     }
     let window = c.window.id.as_str();
-    let order = &c.state.profile_order;
+    let order = ardia_state::people::space_order(c.state, &c.window.profile_id);
     let slot = lead_slot(position, order.len());
     let profile = order.get(slot)?;
     let key = motion_key(window, profile, true);

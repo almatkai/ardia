@@ -1050,6 +1050,7 @@ fn the_shared_cards_glass_stays_one_native_view_through_a_space_swipe(cx: &mut T
             icon: None,
         },
     );
+    super::support::share_spaces(&browser.host);
     crate::sidebar::motion_clock::step_by_hand();
     browser.redraw(cx);
     browser.settle_rows(cx);

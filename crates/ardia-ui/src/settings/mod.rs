@@ -107,10 +107,10 @@ fn listed_shortcut(state: &ardia_state::BrowserState, id: &str) -> Option<(Share
                 )
             })
             .or_else(|| {
-                let at = keybindings::profile_shortcut_index(state, id)?;
+                keybindings::profile_shortcut_index(state, id)?;
                 Some((
                     SharedString::from(id.to_owned()),
-                    at < ardia_state::shortcuts::PROFILE_SHORTCUTS,
+                    ardia_state::shortcuts::space_shortcut_index(id).is_some(),
                 ))
             }),
     }

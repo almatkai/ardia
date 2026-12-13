@@ -1,9 +1,77 @@
 mod common;
 
 use ardia_state::actions::{Action, ProfilePatch};
-use ardia_state::people::{people, person_of};
+use ardia_state::people::{people, person_of, space_order};
 use ardia_state::profiles::ColorChoice;
 use common::{World, check_invariants, reloaded};
+
+#[test]
+fn space_order_filters_people_and_preserves_the_saved_order() {
+    let mut w = World::new();
+    let a = w.default_profile();
+    let person = person_of(&w.state, &a).unwrap().key;
+    let c = w
+        .act(Action::CreatePerson { name: "Max".into() })
+        .profile
+        .unwrap();
+    let b = w
+        .act(Action::CreateSpace {
+            person,
+            name: "B".into(),
+        })
+        .profile
+        .unwrap();
+    w.act(Action::ReorderProfiles {
+        order: vec![b.clone(), c.clone(), a.clone()],
+    });
+    assert_eq!(space_order(&w.state, &a), vec![b.clone(), a.clone()]);
+    assert_eq!(space_order(&w.state, &b), vec![b, a]);
+    assert_eq!(space_order(&w.state, &c), vec![c]);
+    let unknown = ardia_state::ProfileId::new("missing");
+    assert_eq!(space_order(&w.state, &unknown), vec![unknown]);
+    check_invariants(&w.state);
+}
+
+#[test]
+fn external_links_keep_the_last_used_space_and_explicit_air_traffic_targets() {
+    let mut w = World::new();
+    let win = w.open();
+    let a = w.default_profile();
+    let person = person_of(&w.state, &a).unwrap().key;
+    let b = w
+        .act(Action::CreateSpace {
+            person,
+            name: "B".into(),
+        })
+        .profile
+        .unwrap();
+    w.act(Action::SwitchProfile {
+        window: win,
+        profile: b.clone(),
+    });
+    let source = ardia_state::air_traffic::LinkSource::default();
+    assert_eq!(
+        w.state
+            .route_link("https://outside.test/", &source)
+            .profile_id,
+        b
+    );
+    w.act(Action::SetAirTraffic {
+        config: ardia_state::air_traffic::AirTrafficConfig::from_value(&serde_json::json!({
+            "version": 2,
+            "rules": [{"id": "explicit-space", "enabled": true, "from": null,
+                "when": {"kind": "site", "host": "outside.test"},
+                "profileId": a.as_str(), "open": "tab"}]
+        })),
+    });
+    assert_eq!(
+        w.state
+            .route_link("https://outside.test/", &source)
+            .profile_id,
+        a
+    );
+    check_invariants(&w.state);
+}
 
 #[test]
 fn independent_spaces_are_people_in_first_space_order() {

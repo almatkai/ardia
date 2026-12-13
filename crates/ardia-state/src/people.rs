@@ -44,6 +44,10 @@ pub fn people(state: &BrowserState) -> Vec<Person> {
     grouped.into_values().collect()
 }
 
+pub fn space_order(state: &BrowserState, current: &ProfileId) -> Vec<ProfileId> {
+    person_of(state, current).map_or_else(|| vec![current.clone()], |person| person.spaces)
+}
+
 pub fn person_of(state: &BrowserState, space: &ProfileId) -> Option<Person> {
     let original;
     let space = if space.is_incognito() {

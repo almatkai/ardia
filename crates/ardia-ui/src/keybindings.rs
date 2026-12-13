@@ -208,6 +208,9 @@ impl MouseShortcutTable {
 }
 
 pub fn profile_shortcut_index(state: &BrowserState, id: &str) -> Option<usize> {
+    if let Some(index) = ardia_state::shortcuts::space_shortcut_index(id) {
+        return Some(index);
+    }
     let (command, profile) = id.split_once(':')?;
     if command != Command::SwitchProfile.id() {
         return None;
@@ -934,6 +937,7 @@ fn profile_window_bindings(
     let predicates = predicates();
     sources
         .iter()
+        .filter(|source| ardia_state::shortcuts::space_shortcut_index(&source.id).is_none())
         .filter_map(|source| source.id.strip_prefix(switch.as_str()))
         .filter_map(|profile| {
             let alternate = profile_window_alternate(map, profile)??;
@@ -1870,7 +1874,13 @@ mod tests {
             ardia_state::ProfileId::new("p2"),
         ];
         let sources = default_sources(platform, &profiles);
-        let map = ShortcutMap::resolve(&sources, &Default::default());
+        let mut custom = BrowserState::default().settings.shortcuts.clone();
+        custom.clear();
+        custom.insert(
+            "switchProfile:p1".to_owned(),
+            vec!["1".to_owned(), "control".to_owned()],
+        );
+        let map = ShortcutMap::resolve(&sources, &custom);
         let alternate = profile_window_alternate(&map, "p1").flatten();
         assert_eq!(
             alternate.map(|s| s.format(platform)).as_deref(),
@@ -1885,7 +1895,9 @@ mod tests {
             );
             map
         };
-        let taken = ShortcutMap::resolve(&sources, &with("newTab", &["1", "control", "option"]));
+        let mut overrides = with("newTab", &["1", "control", "option"]);
+        overrides.extend(custom);
+        let taken = ShortcutMap::resolve(&sources, &overrides);
         assert_eq!(profile_window_alternate(&taken, "p1"), None);
         let keyless = ShortcutMap::resolve(&sources, &with("switchProfile:p2", &[""]));
         assert_eq!(profile_window_alternate(&keyless, "p2"), Some(None));

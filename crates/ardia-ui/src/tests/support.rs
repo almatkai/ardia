@@ -95,6 +95,17 @@ impl Drop for SteppedClock {
 
 pub const CLICK_REACH: std::time::Duration = std::time::Duration::from_millis(200);
 
+pub fn share_spaces(host: &MockUiHost) {
+    let state = host.store().snapshot();
+    let first = state.profile_order.first().expect("the first space");
+    for profile in state.profile_order.iter().skip(1) {
+        host.dispatch(Action::ShareProfileData {
+            profile: profile.clone(),
+            with: first.clone(),
+        });
+    }
+}
+
 pub struct Browser {
     pub host: Arc<MockUiHost>,
     pub window: WindowId,
@@ -152,7 +163,7 @@ impl Browser {
         Self::show(cx, host, self.window)
     }
 
-    fn show(cx: &mut TestAppContext, host: Arc<MockUiHost>, window: WindowId) -> Browser {
+    pub fn show(cx: &mut TestAppContext, host: Arc<MockUiHost>, window: WindowId) -> Browser {
         let shared: Arc<dyn UiHost> = host.clone();
         let handle = cx
             .update(|cx| {

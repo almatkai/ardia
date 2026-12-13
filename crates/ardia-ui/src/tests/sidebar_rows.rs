@@ -547,6 +547,8 @@ fn a_profile_swipe_that_ends_over_the_page_still_settles_on_a_page(cx: &mut Test
         },
     );
     b.redraw(cx);
+    super::support::share_spaces(&b.host);
+    b.redraw(cx);
     let (over_sidebar, over_page) = (b.rect(cx, "sidebar").center(), b.rect(cx, "page").center());
     let mut v = b.visual(cx);
     v.simulate_mouse_move(over_sidebar, None, Modifiers::none());

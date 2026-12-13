@@ -644,6 +644,7 @@ fn chrome_surfaces_and_narrow_sidebar_never_overflow_or_clip(cx: &mut TestAppCon
                         icon: Some("🏠".into()),
                     });
                 }
+                super::support::share_spaces(host);
                 seed_downloads_for_all_profiles(host);
             });
             let visual = VisualTestContext::from_window(browser.handle.into(), cx);

@@ -191,6 +191,7 @@ fn the_active_profile_keeps_its_icon_when_the_others_fall_back_to_dots(cx: &mut 
             },
         );
     }
+    super::support::share_spaces(&browser.host);
     let order = browser.state().profile_order.clone();
     assert!(
         order.len() >= 8,
@@ -232,6 +233,7 @@ fn a_pressed_profile_dot_shrinks_on_the_press_like_the_old_switcher(cx: &mut Tes
             icon: None,
         },
     );
+    super::support::share_spaces(&browser.host);
     browser.redraw(cx);
     let mark = browser
         .bounds(cx, "profile-dot-mark")

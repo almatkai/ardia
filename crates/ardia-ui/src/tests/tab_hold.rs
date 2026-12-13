@@ -908,6 +908,8 @@ fn a_tab_held_on_a_profile_dot_switches_once_the_motion_clock_catches_up(cx: &mu
         color: Some(ardia_theme::ProfileColor::Green),
         icon: None,
     });
+    super::support::share_spaces(&h.host);
+    h.cx.run_until_parked();
     let work = h
         .state()
         .profile_order

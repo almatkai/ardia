@@ -29,6 +29,7 @@ fn two_profiles(cx: &mut TestAppContext) -> TwoProfiles {
             icon: None,
         },
     );
+    super::support::share_spaces(&browser.host);
     let work: ProfileId = browser
         .state()
         .profile_order
@@ -195,6 +196,7 @@ fn top_apps_over_a_collapsed_pinned_row(cx: &mut TestAppContext) -> (Browser, Ta
             profile: home,
         },
     );
+    super::support::share_spaces(&browser.host);
     browser.act(
         cx,
         Action::ActivateTab {

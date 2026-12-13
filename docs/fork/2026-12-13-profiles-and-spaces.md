@@ -144,7 +144,7 @@ The new layer is a small, separately stored **profile record** (name, icon, colo
 **Interfaces:**
 - Produces `pub fn space_order(state: &BrowserState, current: &ProfileId) -> Vec<ProfileId>` in `people.rs`, used by the pager, the dots, the shortcuts and next/previous.
 
-- [ ] **Step 1:** Failing UI tests, copying the setup from `src/tests/space_swipe_top_apps.rs`:
+- [x] **Step 1:** Failing UI tests, copying the setup from `src/tests/space_swipe_top_apps.rs`:
   - profile Roky with spaces A and B, and profile Max with space C;
   - the dots show 2;
   - swiping from B never reaches C;
@@ -152,10 +152,22 @@ The new layer is a small, separately stored **profile record** (name, icon, colo
   - during the A→B swipe, every Favorites tile keeps its drawn frame, so only pinned and open rows move (reuse `check_rows`, `film`);
   - a link from another app opened into Roky goes to Roky's last-used space;
   - an incognito window from space B pages only between A and B.
-- [ ] **Step 2:** The tests fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** The tests pass. Record a video of a swipe in a hidden instance.
-- [ ] **Step 5:** Commit `Sidebar: swipe between a profile's spaces only`.
+- [x] **Step 2:** The tests fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** The state and UI tests pass.
+- [ ] Record a before/after swipe video in a hidden instance before landing; explicitly deferred by the owner for this task.
+- [ ] Extend stationary Favorites to oversized/scrolled grids: the inherited anchoring path still requires `top_apps_fit`. The current regression proves the fitting grid through a held swipe, release and settle; overflowing Favorites still slide with the page. This remaining P3 behavior needs follow-up before claiming all grid sizes are covered.
+- [x] **Step 5:** Commit `Sidebar: swipe between a profile's spaces only`.
+
+**P3 implementation notes (2026-12-13):**
+
+- Sidebar and strip swipes, wheel input, dots, mouse paging, backdrop tint and the shared player's page indexing use `people::space_order`. Swipes stop at either end; Next/Previous keep the existing wrap behavior, now within the current person's spaces. Explicit switches between people jump rather than sliding their different Favorites across the sidebar. Dot reordering replaces only this person's positions in the global order.
+- Default number keys use stable positional IDs `switchProfile:space-1` through `switchProfile:space-9`; an out-of-range position does nothing. Settings shows these as “Space N in Current Profile” and retains named, initially unbound `switchProfile:<id>` rows for custom shortcuts. Explicit named commands and their custom Option/new-window alternates remain supported. Positional commands do not create new-window alternates with invalid profile IDs. The existing config parser accepts both positional and explicit IDs, and the control-socket's explicit profile-switch path is unchanged.
+- Incognito already refuses profile changes and paging; the new test opens it from B and proves it stays there with no dots. Little Ardia's Next/Previous and number keys now use its person's spaces; its existing promotion test still passes.
+- External-link routing already returns a concrete space ID: `last_active_profile()` for default/no-profile routes, or the explicit Air Traffic Control target. No routing behavior was changed. A state test proves last-used B is the default target and an explicit rule targeting A remains A, per Review Focus 4's specific-space exception.
+- Red: the state test failed to compile without `space_order`; the UI regression tests failed on the foreign dot and out-of-range number key. Green: the final `scripts/agent/run --local -- env CARGO_BUILD_JOBS=1 scripts/gpui-checks.sh --crates ardia-state,ardia-ui test` passed: state 1179 passed, 1 ignored; UI 3770 passed, 10 ignored, including all five new UI tests and the scale harness.
+- `scripts/agent/run --local -- env CARGO_BUILD_JOBS=1 scripts/gpui-checks.sh --touched fmt lint clippy test` passed fmt, lint and strict clippy for ardia-app, ardia-state and ardia-ui; all state/UI tests passed. The full command remains red on the live keyboard-layout assertion, native watched/utility-window synchronous cleanup, and WebKit pinned-page reopening/audibility, the same app paths recorded under P2. These app failures were not baseline-verified or changed. Checks used `target/profiles-spaces`, runtime shaders and npm ast-grep 0.51.3. No app was launched against a real profile; the before/after video remains owed.
+- Existing paging/dot fixtures were mechanically made spaces of one person using a shared test-only helper. Independent-profile fixtures retain separate Favorites and data; their expectations now require no cross-person swipe, or unbound explicit shortcut defaults. The five-existing-test limit applied only to P1's last-space refusal; the coordinator approved these P3 fixture updates.
 
 ### Task P4: Profile name in the header and the profile switcher (UI)
 

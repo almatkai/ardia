@@ -667,12 +667,12 @@ fn holding_option_in_the_profiles_menu_opens_a_profile_in_a_new_window(cx: &mut 
         [
             (
                 "Personal \u{2197}".to_owned(),
-                Some("⌃⌥1".to_owned()),
+                None,
                 Some(format!("newWindow:{}", ids[0])),
             ),
             (
                 "Work \u{2197}".to_owned(),
-                Some("⌃⌥2".to_owned()),
+                None,
                 Some(format!("newWindow:{}", ids[1])),
             ),
         ]

@@ -31,6 +31,7 @@ fn add_profiles(host: &MockUiHost) {
 
 fn three_profiles(cx: &mut TestAppContext) -> (Browser, Vec<ProfileId>) {
     let browser = Browser::open_with(cx, add_profiles);
+    super::support::share_spaces(&browser.host);
     browser.redraw(cx);
     let order = browser.state().profile_order.clone();
     assert_eq!(order.len(), 3);

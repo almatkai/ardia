@@ -35,7 +35,7 @@ pub fn neighbours(
     state: &BrowserState,
     current: &ProfileId,
 ) -> (Option<ProfileId>, Option<ProfileId>) {
-    let order = &state.profile_order;
+    let order = ardia_state::people::space_order(state, current);
     let Some(at) = order.iter().position(|id| id == current) else {
         return (None, None);
     };
