@@ -167,6 +167,27 @@ Build Boosts first: it's self-contained and conflict-free.
   - load `https://example.com` and confirm the heading is red.
 - [ ] **Step 6:** Commit `Boosts plugin: register boosts as page styles and scripts`.
 
+### Task B4a: Multi-line plugin TextInput (small core change)
+
+The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-line text (`TextInput::multiline()` builder, `crates/ardia-ui/src/primitives/text_input.rs:1647`), but the plugin widget `TextInputWidget` (`crates/ardia-ui/src/shell_widgets.rs:~405`) only exposes `{ value?: string; placeholder?: string }` and documents itself as single-line. The input limit is `MAX_INPUT_BYTES` = 64 KiB.
+
+**Files:**
+- Modify: `crates/ardia-ui/src/shell_widgets.rs` (`TextInputWidget`, `ShellInput::new`). Keep the diff minimal; it's a candidate to upstream.
+- Test: next to the existing shell widget tests (find them with `rg -n 'shell-text-input|TextInputWidget' crates/ardia-ui`).
+
+**Interfaces:**
+- Produces: the props type `"{ value?: string; placeholder?: string; multiline?: boolean; minLines?: number }"`.
+  - `multiline: true` builds the primitive with `.multiline()`, wraps long lines, and renders it with `multiline_text_field`-style sizing, growing from `minLines` (default 6, clamped to 1–40).
+  - Enter inserts a newline, ⌘↩ emits `submit`, and `change` fires as today.
+  - Because the primitive's options are fixed at construction, the keyed state must include the multiline flag in its key, so toggling the prop rebuilds the input.
+  - The doc string says single-line by default, multi-line with `multiline`.
+
+- [ ] **Step 1:** Failing GPUI test: a `TextInput` mounted with `multiline: true`, then typing `a`, Enter, `b`, emits `change` with `"a\nb"`. A test with no `multiline` prop keeps Enter emitting `submit` (today's behaviour).
+- [ ] **Step 2:** `scripts/agent/run scripts/gpui-checks.sh --crates ardia-ui test` fails.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** The tests pass. Then run `scripts/agent/run scripts/gpui-checks.sh --touched fmt lint clippy test`.
+- [ ] **Step 5:** Commit `Plugins: multi-line TextInput widget`.
+
 ### Task B4: Boost panel (editor) and commands
 
 **Files:**
@@ -352,5 +373,6 @@ Build Boosts first: it's self-contained and conflict-free.
 - Boost gallery and sharing.
 
 ## Status log
+- 2026-12-13: B3 done (Pi, `7476cdc93b`); manual app check still owed. B4 spike: plugin TextInput is single-line, so Task B4a added.
 - 2026-12-13: B1, B2 done (Codex, `a269150373`, `cd4cda4198`); zap rules split per selector after review.
 - 2026-12-13: Plan written. Branch `feat/arc-spaces-boosts` cut from `main` = upstream `cbba76a8ce`.
