@@ -1227,6 +1227,15 @@
   "synced": true
  },
  {
+  "key": "peopleFavoritesShared",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": false,
+  "writable": true,
+  "synced": false
+ },
+ {
   "key": "pageScrollBars",
   "schema": {
    "type": "string",

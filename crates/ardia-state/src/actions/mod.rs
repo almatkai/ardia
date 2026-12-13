@@ -1021,6 +1021,7 @@ impl BrowserState {
                 tx.adopt_parked_pins(window, profile);
             }
         }
+        tx.share_people_favorites_at_load();
         tx.window_restore = Some(WindowRestore::Session);
         tx.settle_pins(&empty, &HashSet::new());
         match tx.s.settings.on_launch() {

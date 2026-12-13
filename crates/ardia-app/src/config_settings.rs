@@ -127,6 +127,7 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("adaptiveDarkMode", "must be true or false"),
     ("adaptiveDarkModeSites", "must be an object"),
     ("people", "must be an object of profile metadata"),
+    ("peopleFavoritesShared", "must be true or false"),
     ("pageScrollBars", "must be system or thin"),
     ("addressBar", "must be toolbar or sidebar"),
     ("compactToolbar", "must be true or false"),

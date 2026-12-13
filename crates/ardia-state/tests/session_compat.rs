@@ -39,6 +39,9 @@ fn launch_stamped(doc: &Value, state: &ardia_state::state::BrowserState) -> Valu
     if let Some(settings) = out.get_mut("settings").and_then(Value::as_object_mut) {
         settings.entry("people").or_insert_with(|| json!({}));
         settings
+            .entry("peopleFavoritesShared")
+            .or_insert_with(|| json!(true));
+        settings
             .entry("tabStripMode")
             .or_insert_with(|| json!("classic"));
     }

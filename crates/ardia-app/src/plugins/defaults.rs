@@ -98,6 +98,7 @@ pub const CONFIG_SETTING_KEYS: &[&str] = &[
     "adaptiveDarkMode",
     "adaptiveDarkModeSites",
     "people",
+    "peopleFavoritesShared",
     "pageScrollBars",
     "addressBar",
     "compactToolbar",

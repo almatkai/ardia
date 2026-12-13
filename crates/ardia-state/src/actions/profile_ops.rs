@@ -483,7 +483,8 @@ impl Tx<'_> {
         profile.data_id = Some(data_id);
         self.out.changes.note(Topics::PROFILES, false);
         push_unique(&mut self.out.changes.profiles, id);
-        Ok(())
+        let spaces = crate::profile_circles::shared_with(self.s, id);
+        self.share_space_favorites(&spaces)
     }
 
     pub(super) fn reorder_profiles(&mut self, order: Vec<ProfileId>) -> Result<(), ActionError> {

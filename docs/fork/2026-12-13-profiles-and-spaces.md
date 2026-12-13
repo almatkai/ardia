@@ -103,21 +103,33 @@ The new layer is a small, separately stored **profile record** (name, icon, colo
 ### Task P2: Favorites are shared by every space of a profile (state + upgrade)
 
 **Files:**
-- Modify: `actions/people_ops.rs`, `persistence/migrations.rs` (one new migration step, appended)
-- Test: `crates/ardia-state/tests/people_favorites.rs`
+- Modify: `actions/people_ops.rs`, `actions/profile_ops.rs`, `actions/mod.rs`, `settings.rs`, and the app's config/plugin allowlists and setting schema.
+- Test: `crates/ardia-state/tests/people_favorites.rs`; update setting-count/session compatibility expectations and import/settings behavior tests.
 
 **Interfaces:**
 - Invariant: every space in a group of 2 or more has `share_top_apps = true`. `CreateSpace` sets it, and `ShareProfileData` (used by import and the CLI) sets it too.
-- Migration: for each existing group of 2 or more spaces, turn on `share_top_apps` for all of them through the same code path as `UpdateProfile { share_top_apps: Some(true) }`. That path already merges Top Apps (`pin_share.rs`). Lone spaces are untouched.
+- Post-load fix-up: for each existing group of 2 or more spaces, turn on `share_top_apps` for all of them through the same code path as `UpdateProfile { share_top_apps: Some(true) }`. That path already merges Top Apps (`pin_share.rs`). Lone spaces are untouched.
+- The local, unsynced `peopleFavoritesShared` setting guards the one-time fix-up. Do not add a persistence migration or change `SESSION_VERSION` / `WRITTEN_SESSION_VERSION`: fork-only version bumps would collide with upstream's session migrations on each sync.
 
-- [ ] **Step 1:** Failing tests:
-  - a session with 2 sharing spaces holding Top Apps {A,B} and {B,C} migrates to both showing {A,B,C}, in the first space's order then the new ones, with no tab lost;
-  - 9 independent spaces migrate unchanged;
-  - after `CreateSpace`, a Top App pinned in one space appears in the other.
-- [ ] **Step 2:** The tests fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** The tests pass.
-- [ ] **Step 5:** Commit `State: a profile's spaces share Favorites`.
+- [x] **Step 1:** Failing tests:
+  - a session with 2 sharing spaces holding Top Apps {A,B} and {B,C} loads with both showing {A,B,C}, in the first space's order then the new ones, with no tab lost;
+  - 9 independent spaces load unchanged;
+  - loading the upgraded session twice changes nothing further;
+  - after `CreateSpace`, a Top App pinned in one space appears in the other, while row pins remain separate;
+  - `ShareProfileData` on lone spaces enables sharing on both and merges their Favorites.
+- [x] **Step 2:** The tests fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** The tests pass.
+- [x] **Step 5:** Commit `State: a profile's spaces share Favorites`.
+
+**P2 implementation notes (2026-12-13):**
+
+- `BrowserState::settled_at_load` calls the guarded fix-up after adopting parked pins and before `settle_pins`. The fix-up uses `Tx::update_profile`; the existing Top Apps settlement merges in profile order. It records the internal flag without marking a user-chosen setting. Both settings allowlists and the control schema include the flag.
+- `ShareProfileData` enables Favorites for the complete resulting group; `CreateSpace` now relies on that path instead of repeating the updates.
+- Red: the reload/merge test failed on disabled sharing; after that was implemented, the `ShareProfileData` test failed on the same assertion. Green: all five new tests pass, including preservation of every original tab and each space's row pins.
+- Existing test changes: two setting-count assertions now expect 148; `session_compat::launch_stamped` accounts for the upgrade flag without rewriting fixtures; Arc's six-space import expects 24 tabs rather than 20 because Favorites now have one replica per space, and verifies each space's Favorites; the settings toggle test starts enabled and explicitly toggles off and back on. Existing `UpdateProfile` toggle behavior is unchanged.
+- `scripts/agent/run --local -- env CARGO_BUILD_JOBS=1 scripts/gpui-checks.sh --crates ardia-state test` passed: 1177 passed, 1 ignored. The touched fmt/lint/strict-clippy steps passed for ardia-app, ardia-state and ardia-ui, with ast-grep 0.51.3 and runtime shaders in `target/profiles-spaces`. The first combined run exceeded the 1800-second tool budget after compiling; subsequent full runs completed. The final UI suite passed: 3765 passed, 10 ignored. The full touched command remains red on unchanged app paths: the live US keyboard-layout assertion (`None` versus `Some('[')`), native watched/utility-window synchronous cleanup, and two WebKit pinned-page reopen/audibility assertions. The WebKit assertions passed in the preceding full run; none of these failures has been baseline-verified or changed for P2.
+- No Ardia app instance was launched against a profile. A before/after behavior video is still owed before landing.
 
 ### Task P3: Swipe, dots and ⌃1–9 stay inside the profile (UI)
 

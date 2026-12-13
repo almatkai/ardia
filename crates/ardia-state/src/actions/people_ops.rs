@@ -2,6 +2,34 @@ use super::*;
 use crate::people::{Person, PersonMeta, people};
 
 impl Tx<'_> {
+    pub(super) fn share_space_favorites(
+        &mut self,
+        spaces: &[ProfileId],
+    ) -> Result<(), ActionError> {
+        for space in spaces {
+            self.update_profile(
+                space,
+                ProfilePatch {
+                    share_top_apps: Some(true),
+                    ..ProfilePatch::default()
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn share_people_favorites_at_load(&mut self) {
+        if self.s.settings.people_favorites_shared {
+            return;
+        }
+        for person in people(self.s).into_iter().filter(|p| p.spaces.len() > 1) {
+            self.share_space_favorites(&person.spaces)
+                .expect("loaded spaces exist");
+        }
+        Arc::make_mut(&mut self.s.settings).people_favorites_shared = true;
+        self.out.changes.note(Topics::SETTINGS, false);
+    }
+
     fn require_person(&self, key: &str) -> Result<Person, ActionError> {
         people(self.s)
             .into_iter()
@@ -37,15 +65,6 @@ impl Tx<'_> {
             .ok_or(ActionError::Invalid("a profile needs a space"))?;
         let id = self.create_profile(name, None, None, None)?;
         self.share_profile_data(&id, last)?;
-        for space in person.spaces.iter().chain(std::iter::once(&id)) {
-            self.update_profile(
-                space,
-                ProfilePatch {
-                    share_top_apps: Some(true),
-                    ..ProfilePatch::default()
-                },
-            )?;
-        }
         let mut order = self.s.profile_order.as_ref().clone();
         order.retain(|space| *space != id);
         let index = order
