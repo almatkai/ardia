@@ -4,6 +4,8 @@ import { registerHooks } from "node:module";
 import { runInNewContext } from "node:vm";
 import { cdpModule } from "./fakeCdp.ts";
 import type { PickedNode } from "../src/zap.ts";
+import { BoostStore } from "../src/store.ts";
+import { emptyBoost } from "../src/boost.ts";
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -259,6 +261,15 @@ test("page identifiers cannot escape a hide rule, including hostile classes and 
   const selector = selectorFor([node({ tag: "1a;{}", id: hostile, classes: [hostile, "md:flex"] })]);
   assert.equal(selector, "\\31 a\\3b \\7b \\7d .x\\7d \\3b body\\7b color\\3a red\\3b \\7d \\2f \\2a \\a .md\\3a flex");
   assert.doesNotMatch(selector, /[{};\r\n]|\/\*/);
+  const entries = new Map<string, unknown>();
+  const store = new BoostStore({
+    get: (key) => entries.get(key), set: (key, value) => { entries.set(key, value); },
+    remove: (key) => { entries.delete(key); }, keys: () => [...entries.keys()],
+  }, () => 1);
+  store.put({ ...emptyBoost("example.com", 1), zaps: [selector] });
+  assert.deepEqual(store.get("example.com")?.zaps, [selector]);
+  assert.deepEqual(store.importJson(store.exportJson()), { added: 0, replaced: 1, skipped: 0 });
+  assert.deepEqual(store.get("example.com")?.zaps, [selector]);
   assert.equal(selectorFor([node({ id: "safe_id-1" })]), "#safe_id-1");
   for (const id of ["bad\\", "a\u0000b", "a\r\nb", "--", "123", "a".repeat(42)]) {
     assert.equal(selectorFor([node({ id })]), "div:nth-of-type(3)");

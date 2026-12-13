@@ -1,13 +1,50 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { emptyBoost } from "../src/boost.ts";
-import { initialPanel, reducePanel } from "../src/panelModel.ts";
+import { boostRows, initialPanel, reducePanel } from "../src/panelModel.ts";
 
 test("opening a new site creates a clean draft with JavaScript off", () => {
   const state = reducePanel(initialPanel, { kind: "open", site: "example.com", existing: null, now: 42 });
   assert.deepEqual(state.draft, emptyBoost("example.com", 42));
   assert.equal(state.dirty, false);
   assert.equal(state.error, null);
+});
+
+test("All Boosts filters by site case-insensitively and sorts recent edits first without mutating input", () => {
+  const boosts = [emptyBoost("old.example", 1), emptyBoost("other.test", 9), emptyBoost("new.example", 5)];
+  const rows = boostRows(boosts, " EXAMPLE ");
+  assert.deepEqual(rows.items.map((boost) => boost.site), ["new.example", "old.example"]);
+  assert.equal(rows.total, 2);
+  assert.deepEqual(boosts.map((boost) => boost.updatedAt), [1, 9, 5]);
+  assert.deepEqual(boostRows([], ""), { items: [], total: 0 });
+  assert.deepEqual(boostRows(boosts, "absent"), { items: [], total: 0 });
+});
+
+test("the 200 row cap is applied after search and sorting", () => {
+  const boosts = Array.from({ length: 250 }, (_, i) => emptyBoost(`site${i}.example`, i));
+  const rows = boostRows(boosts, "");
+  assert.equal(rows.total, 250);
+  assert.equal(rows.items.length, 200);
+  assert.equal(rows.items[0].site, "site249.example");
+  assert.equal(rows.items.at(-1)?.site, "site50.example");
+  assert.equal(boostRows(boosts, "site0.").items[0].site, "site0.example");
+});
+
+test("switching views preserves unsaved drafts and selecting a row opens that site without following tab updates", () => {
+  const opened = reducePanel(initialPanel, { kind: "open", site: "active.example", existing: null, now: 1 });
+  const dirty = reducePanel(opened, { kind: "edit", patch: { css: "unsaved" } });
+  const all = reducePanel(dirty, { kind: "view", view: "all" });
+  assert.equal(all.view, "all");
+  assert.equal(all.draft, dirty.draft);
+  assert.equal(all.dirty, true);
+  assert.equal(reducePanel(all, { kind: "view", view: "editor" }).draft, dirty.draft);
+  const boost = emptyBoost("selected.example", 2);
+  const selected = reducePanel(all, { kind: "select", boost });
+  assert.equal(selected.view, "editor");
+  assert.equal(selected.draft, boost);
+  assert.equal(selected.followActive, false);
+  assert.equal(selected.dirty, false);
+  assert.equal(reducePanel(selected, { kind: "open", site: "active.example", existing: null, now: 3 }).followActive, true);
 });
 
 test("opening an existing site uses its saved boost and clears previous errors", () => {

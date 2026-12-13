@@ -83,19 +83,50 @@ test("global switch defaults on and persists off", () => {
   assert.equal(store.globalOn(), true);
 });
 
-test("export and import preserve boosts and their timestamps", () => {
+test("export and import preserve boost content and timestamps but never enable JavaScript", () => {
   const { store } = setup();
   store.put(emptyBoost("example.com", 0));
   store.put({ ...emptyBoost("github.com", 0), enabled: false, jsEnabled: true, jsWorld: "MAIN" });
   const target = setup(() => 999).store;
-  assert.deepEqual(target.importJson(store.exportJson()), { added: 2, skipped: 0 });
-  assert.deepEqual(target.all(), store.all());
+  assert.deepEqual(target.importJson(store.exportJson()), { added: 2, replaced: 0, skipped: 0 });
+  assert.deepEqual(target.all(), store.all().map((boost) => ({ ...boost, jsEnabled: false })));
 });
 
 test("import tolerates invalid JSON and counts invalid entries", () => {
   const { store } = setup();
-  assert.deepEqual(store.importJson("garbage"), { added: 0, skipped: 0 });
-  assert.deepEqual(store.importJson("null"), { added: 0, skipped: 0 });
-  assert.deepEqual(store.importJson(JSON.stringify([emptyBoost("example.com", 12), 42, { site: "broken" }])), { added: 1, skipped: 2 });
+  assert.deepEqual(store.importJson("garbage"), { added: 0, replaced: 0, skipped: 0 });
+  assert.deepEqual(store.importJson("null"), { added: 0, replaced: 0, skipped: 0 });
+  assert.deepEqual(store.importJson(JSON.stringify([emptyBoost("example.com", 12), 42, { site: "broken" }])), { added: 1, replaced: 0, skipped: 2 });
   assert.equal(store.get("example.com")?.updatedAt, 12);
+});
+
+test("import skips noncanonical and invalid sites using siteOf rules", () => {
+  const { store } = setup();
+  const sites = ["example.com", "mail.google.com", "localhost", "localhost:80", "127.0.0.1:443", "[::1]:3000"];
+  const invalid = ["", "not a site", "https://example.com", "example.com/path", "example.com?x=1", "example.com#x", "user@example.com",
+    "www.example.com", "EXAMPLE.COM", "example.com:8443", "127.0.0.1", "[::1]", "localhost:99999", "*.example.com"];
+  assert.deepEqual(store.importJson(JSON.stringify([...sites, ...invalid].map((site) => emptyBoost(site, 1)))),
+    { added: sites.length, replaced: 0, skipped: invalid.length });
+  assert.deepEqual(store.all().map((boost) => boost.site).sort(), [...sites].sort());
+});
+
+test("replacing an opted-in boost disables JavaScript and reports replacements including duplicate sites", () => {
+  const { store } = setup();
+  store.put({ ...emptyBoost("example.com", 1), jsEnabled: true, js: "old()" });
+  const imported = { ...emptyBoost("example.com", 7), jsEnabled: true, js: "new()", jsWorld: "MAIN" };
+  assert.deepEqual(store.importJson(JSON.stringify([imported, imported, emptyBoost("new.example", 2)])),
+    { added: 1, replaced: 2, skipped: 0 });
+  assert.deepEqual(store.get("example.com"), { ...imported, jsEnabled: false });
+});
+
+test("stored and imported boosts drop unsafe zaps while retaining safe hex escapes and boundary lengths", () => {
+  const { kv, store } = setup();
+  const safe = ["#ad", ".promo > div", ".x\\7b ", "a".repeat(1024)];
+  const unsafe = ["x{", "x}", "x;", "x<", "x/*", "x*/", "x\\q", "x\\", "x\ny", "x\ry", "a".repeat(1025)];
+  const boost = { ...emptyBoost("example.com", 1), zaps: [...safe, ...unsafe] };
+  kv.set("boost:example.com", boost);
+  assert.deepEqual(store.get("example.com")?.zaps, safe);
+  assert.deepEqual(JSON.parse(store.exportJson())[0].zaps, safe);
+  assert.deepEqual(store.importJson(JSON.stringify([boost])), { added: 0, replaced: 1, skipped: 0 });
+  assert.deepEqual(store.get("example.com")?.zaps, safe);
 });

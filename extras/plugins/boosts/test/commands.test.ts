@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
-import { emptyBoost, styleIdFor } from "../src/boost.ts";
+import { emptyBoost, scriptIdFor, styleIdFor } from "../src/boost.ts";
 import { cdpModule } from "./fakeCdp.ts";
 
 const modules = {
@@ -46,7 +46,7 @@ registerHooks({
   },
 });
 
-const { runCommand, store, ready, refresh } = await import("../src/main.ts");
+const { runCommand, store, ready, refresh, manageBoost } = await import("../src/main.ts");
 const { styles, scripts, refusals } = await import("ardia/scripts");
 const cdp = await import("ardia/cdp");
 const drain = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -69,6 +69,29 @@ test("commands use the active site, persist toggles and apply/remove its CSS", a
   await runCommand("boosts.toggleSite");
   assert.equal(loaded.get("example.com")?.enabled, true);
   assert.ok(styles.has(styleIdFor("example.com")));
+});
+
+test("All Boosts On/Off and Delete use refresh to remove both registrations, even away from the active site", async () => {
+  const loaded = await store;
+  const site = "managed.example";
+  loaded.put({ ...emptyBoost(site, 1), css: "body{color:red}", js: "trusted()", jsEnabled: true });
+  await refresh();
+  assert.ok(styles.has(styleIdFor(site)));
+  assert.ok(scripts.has(scriptIdFor(site)));
+  assert.deepEqual((await manageBoost(site, "toggle")).errors, []);
+  assert.equal(loaded.get(site)?.enabled, false);
+  assert.equal(styles.has(styleIdFor(site)), false);
+  assert.equal(scripts.has(scriptIdFor(site)), false);
+  await manageBoost(site, "toggle");
+  assert.ok(styles.has(styleIdFor(site)));
+  assert.ok(scripts.has(scriptIdFor(site)));
+  assert.deepEqual((await manageBoost(site, "delete")).errors, []);
+  assert.equal(loaded.get(site), null);
+  assert.equal(styles.has(styleIdFor(site)), false);
+  assert.equal(scripts.has(scriptIdFor(site)), false);
+  const before = loaded.all();
+  await manageBoost("absent.example", "toggle");
+  assert.deepEqual(loaded.all(), before);
 });
 
 test("the global command unregisters boosts and reports its on/off state", async () => {

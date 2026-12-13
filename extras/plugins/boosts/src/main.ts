@@ -18,6 +18,16 @@ export async function refresh(): Promise<SyncReport> {
   return applier.sync(loaded.all(), loaded.globalOn());
 }
 
+export async function manageBoost(site: string, action: "toggle" | "delete"): Promise<SyncReport> {
+  const loaded = await store;
+  if (action === "delete") loaded.remove(site);
+  else {
+    const boost = loaded.get(site);
+    if (boost) loaded.put({ ...boost, enabled: !boost.enabled });
+  }
+  return refresh();
+}
+
 export const ready = refresh();
 void ready.catch(() => {});
 

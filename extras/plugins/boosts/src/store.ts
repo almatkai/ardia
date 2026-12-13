@@ -1,4 +1,4 @@
-import { emptyBoost } from "./boost.ts";
+import { emptyBoost, siteOf } from "./boost.ts";
 import type { Boost, Look } from "./boost.ts";
 
 export type Kv = {
@@ -26,6 +26,7 @@ function readBoost(value: unknown): Boost | null {
       typeof value.jsEnabled !== "boolean" || (value.jsWorld !== "ISOLATED" && value.jsWorld !== "MAIN") ||
       !Array.isArray(value.zaps) || !value.zaps.every((zap) => typeof zap === "string") ||
       typeof value.updatedAt !== "number" || !Number.isFinite(value.updatedAt) || !isRecord(value.look)) return null;
+  if (value.site.includes("*") || siteOf(`http://${value.site}`) !== value.site) return null;
   const look: Look = emptyBoost(value.site, value.updatedAt).look;
   for (const field of ["font", "accent", "background", "text"] as const) {
     if (!Object.hasOwn(value.look, field)) continue;
@@ -39,7 +40,9 @@ function readBoost(value: unknown): Boost | null {
   }
   return {
     site: value.site, enabled: value.enabled, css: value.css, js: value.js,
-    jsEnabled: value.jsEnabled, jsWorld: value.jsWorld, zaps: [...value.zaps], look, updatedAt: value.updatedAt,
+    jsEnabled: value.jsEnabled, jsWorld: value.jsWorld,
+    zaps: value.zaps.filter((zap: string) => zap.length <= 1024 && !/[{};<\r\n]|\/\*|\*\/|\\(?![0-9a-f])/i.test(zap)),
+    look, updatedAt: value.updatedAt,
   };
 }
 
@@ -87,20 +90,21 @@ export class BoostStore {
     return JSON.stringify(this.all(), null, 2);
   }
 
-  importJson(text: string): { added: number; skipped: number } {
+  importJson(text: string): { added: number; replaced: number; skipped: number } {
     let entries: unknown;
     try {
       entries = JSON.parse(text);
     } catch {
-      return { added: 0, skipped: 0 };
+      return { added: 0, replaced: 0, skipped: 0 };
     }
-    const report = { added: 0, skipped: 0 };
+    const report = { added: 0, replaced: 0, skipped: 0 };
     if (!Array.isArray(entries)) return report;
     for (const entry of entries) {
       const boost = readBoost(entry);
       if (boost) {
-        this.kv.set(`boost:${boost.site}`, boost);
-        report.added++;
+        if (this.get(boost.site)) report.replaced++;
+        else report.added++;
+        this.kv.set(`boost:${boost.site}`, { ...boost, jsEnabled: false });
       } else {
         report.skipped++;
       }

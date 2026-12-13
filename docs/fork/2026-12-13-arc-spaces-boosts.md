@@ -259,10 +259,10 @@ The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-
 - Modify: `extras/plugins/boosts/src/panel.tsx`, adding an "All Boosts" view with a searchable `VirtualList` of sites, each with an On/Off switch, Edit and Delete, plus Export…/Import… through `ardia/storage` files.
 - Modify: `extras/plugins/boosts/README.md`, covering install (symlink), what each tab does, the JS safety note, and Export/Import.
 
-- [ ] **Step 1:** Add a store-level test: `importJson` skips entries whose `site` fails `siteOf`-style validation and counts them in `skipped`.
-- [ ] **Step 2:** Implement the list view and Export/Import.
-- [ ] **Step 3:** Run `node --test extras/plugins/boosts/test/*.test.ts` and `node apps/browser/src/conventions.test.mjs`; both pass.
-- [ ] **Step 4:** Commit `Boosts plugin: manage all boosts, export and import`.
+- [x] **Step 1:** Add a store-level test: `importJson` skips entries whose `site` fails `siteOf`-style validation and counts them in `skipped`.
+- [x] **Step 2:** Implement the list view and Export/Import.
+- [x] **Step 3:** Run `node --test extras/plugins/boosts/test/*.test.ts` and `node apps/browser/src/conventions.test.mjs`; both pass.
+- [x] **Step 4:** Commit `Boosts plugin: manage all boosts, export and import`.
 
 ---
 
@@ -378,6 +378,8 @@ The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-
 - A plugin API to open its own dock panel (`ardia/chrome` has none), so ⇧⌥⌘B can open the Boost panel directly instead of showing a notice. Small core change; offer it upstream.
 
 ## Status log
+
+- 2026-12-13: B6 implemented test-first; 77 plugin tests, 23 conventions tests, TSX bundling and 4 bundled-panel fake-host smoke tests pass. All Boosts uses mapped controls with search, recent-first order and a 200-row cap; On/Off and Delete use refresh. Downloads export avoids existing names; imports count replacements, validate sites/zaps and always disable JS. README updated; manual hidden-app verification skipped as requested.
 - 2026-12-13: B5 implemented test-first; 64 plugin tests and 23 conventions tests pass. Picker uses an isolated main-frame world, with a notified main-world fallback on isolation refusal (both paths fake-host tested); payloads are bounded and identifiers CSS-escaped. Off boosts stay off to avoid reactivating opted-in JS; picks are saved with explicit guidance. Hidden-app reload/removal verification remains owed, so B5 Step 4's manual portion is unchecked.
 - 2026-12-13: Part S superseded by the profiles-and-spaces plan; P0 and P1 done on `feat/profiles-spaces` (`1540f26096`, `aaac312e92`).
 - 2026-12-13: B4a (`5dbeb7d1d2`) and B4 done; 45 plugin tests, 23 conventions tests and both GPUI runs pass (runtime shaders; lint uses CI-pinned ast-grep 0.51.3). Shortcut ⇧⌥⌘B; `boosts.edit` gives dock guidance because no public dock-open API exists. Hidden-app visual verification remains owed.
