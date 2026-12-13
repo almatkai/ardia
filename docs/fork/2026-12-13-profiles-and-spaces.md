@@ -1,0 +1,183 @@
+# Profiles → Spaces (fork plan, replaces "Part S" of `2026-12-13-arc-spaces-boosts.md`)
+
+> **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development or superpowers:executing-plans. Read `AGENTS.md` first: no code comments, no attribution lines, never touch live user data, hidden test instances only.
+
+**Goal:** Two levels, as in Arc, decided by the owner on 2026-12-13:
+- A **Profile** is a person: their own accounts, cookies and logins, and their own **Favorites**.
+- A profile holds one or more **Spaces**. Each space has its own name, icon, colour, **Pinned** tabs and open tabs.
+- Spaces of one profile share its logins and its Favorites.
+
+**What the sidebar shows**, from the owner's screenshot:
+
+```
+┌ "Roky"  (PROFILE name, in the header) ┐
+│ Favorites grid (red)  ← same for every space of Roky; does not move on swipe
+│ ── space name row ──  (which space you're in)
+│ Pinned (green)        ← this space only
+│ Open tabs (blue)      ← this space only
+│ · · · ● · ·  dots     ← the spaces of Roky only
+└──────────────────────────────────────┘
+```
+
+Swiping, the dots and ⌃1–9 move between the **spaces of the current profile only**. The Favorites grid and the profile name stay where they are, and only Pinned and open tabs slide. Switching to another profile is a separate, deliberate action.
+
+**Architecture:** reuse what exists, rather than a new tab-ownership model, so upstream merges stay cheap.
+
+| Concept | Existing code it maps to |
+|---|---|
+| Space | today's Ardia `Profile` struct (`crates/ardia-state/src/profiles.rs:175`): name, icon, colour, theme, pinned, tabs (`Tab.profile_id`) |
+| Profile (person) | the group of spaces sharing one engine profile: `Profile.data_id` / `engine_profile()` (`profiles.rs:313`), grouped by `profile_circles::shared_with` (`crates/ardia-state/src/profile_circles.rs`) |
+| Favorites | Top Apps (`TabPin::TILE`) with `share_top_apps = true` on every space of the group (`top_app_mirror.rs`, `pin_share.rs`, `profile_circles::top_app_siblings`) |
+| Pinned | the space's pinned rows (already per space) |
+
+The new layer is a small, separately stored **profile record** (name, icon, colour), keyed by the group's `data_id`, plus rules that keep every space of a group sharing logins and Favorites.
+
+## Global Constraints
+- No code comments. No attribution lines. Prefer new files; keep edits to upstream files minimal.
+- Rust checks: `scripts/agent/run scripts/gpui-checks.sh --touched fmt lint clippy test`. State tests use `crates/ardia-state/tests/common` (`World`); UI tests use `crates/ardia-ui/src/tests/support::Browser`.
+- Every user-visible change needs a before/after video from a hidden instance before landing (`AGENTS.md`).
+- No data loss on upgrade. Existing users must keep every tab, pin and Top App.
+
+## Review Focus
+1. **Upgrade of existing data.**
+   - A user with 9 independent Ardia profiles (like the owner's dots) must come out with 9 Profiles of one Space each, and nothing moved.
+   - Existing groups that share data become one Profile with several Spaces.
+   - If those spaces had *different* Top Apps, the Favorites are merged by the existing `pin_share` logic, never dropped (P2 test).
+2. **Deleting the last space of a profile** is refused, and the user is pointed to Delete Profile. Deleting a profile deletes its spaces and their tabs only after confirmation (P1 test).
+3. **Swipe at the ends of a profile's spaces** (first and last) must not page into another profile's space (P3 test).
+4. **A link opened from another app** (default browser, Air Traffic Control) into a profile with several spaces lands in that profile's last-used space (P3 test).
+5. **Private windows and Little Ardia** keep working. They belong to a space and therefore to its profile (P3 test, using an incognito window on a 2-space profile).
+
+---
+
+### Task P0: Space name row (the owner's existing branch)
+- [ ] Rebase `origin/fix/sidebar-space-name` (`c561e2877f`, `crates/ardia-ui/src/sidebar/space_title.rs`, +6 lines in `sidebar/mod.rs`) onto the current branch. It draws the space name under Favorites when the address bar lives in the sidebar. Change it to show **whenever the profile has 2 or more spaces**, whatever the address bar setting.
+- [ ] Run `scripts/agent/run scripts/gpui-checks.sh --crates ardia-ui test`.
+- [ ] Commit `Sidebar: name the space under Favorites`.
+
+### Task P1: Profile record and actions (state)
+
+**Files:**
+- Create: `crates/ardia-state/src/people.rs`, `crates/ardia-state/tests/people.rs`, `crates/ardia-state/src/actions/people_ops.rs`
+- Modify:
+  - `lib.rs` (a `mod` line)
+  - `actions/action.rs` (variants)
+  - `settings.rs` (one `settings!` entry)
+  - `crates/ardia-app/src/config_settings.rs` and `control_ops/setting_schemas.json` (allowlist, per `spec/config.md:35-60`)
+
+**Interfaces:**
+- `pub struct Person { pub key: String, pub name: String, pub icon: Option<String>, pub color: ColorChoice, pub spaces: Vec<ProfileId> }`, where `key` is the group's engine profile id, i.e. `engine_profile()` of its spaces.
+- Setting: `people: "people" => IndexMap<String, PersonMeta> = IndexMap::new(), <validator like adaptiveDarkModeSites>, synced;`, with `pub struct PersonMeta { name: String, icon: Option<String>, color: Option<ColorChoice> }` and serde camelCase.
+- `pub fn people(state: &BrowserState) -> Vec<Person>`: groups `profile_order` by engine profile, in order of each group's first space. With no meta, the name is the first space's name.
+- `pub fn person_of(state: &BrowserState, space: &ProfileId) -> Option<Person>`
+- Actions:
+  - `CreatePerson { name: String }`: creates a new space named "Space" with a fresh engine profile, and the meta.
+  - `CreateSpace { person: String, name: String }`: a new space with `data_id = person` and `share_top_apps = true`, placed after the person's last space in `profile_order`.
+  - `UpdatePerson { person: String, name: Option<String>, icon: Option<Option<String>>, color: Option<ColorChoice> }`
+  - `DeletePerson { person: String }`: deletes every space of the group through the existing `DeleteProfile` path, and the meta.
+  - `DeleteProfile` on the last space of a group returns a new `ActionError::LastSpace`.
+  - Every delete prunes meta for keys no space uses.
+
+- [ ] **Step 1:** Failing tests in `tests/people.rs` using `World`:
+  - two independent spaces give 2 people;
+  - `CreateSpace` on the first gives 1 person with 2 spaces, the new space has `share_top_apps == true` and the same `engine_profile()`;
+  - `UpdatePerson` renames it;
+  - `DeleteProfile` on a lone space returns `LastSpace`;
+  - `DeletePerson` removes all of its spaces and the meta;
+  - `check_invariants` passes after each step.
+- [ ] **Step 2:** Run `scripts/agent/run scripts/gpui-checks.sh --crates ardia-state test`; it fails.
+- [ ] **Step 3:** Implement. The handlers reuse `create_profile`, `share_profile_data` and `delete_profile` in `actions/profile_ops.rs`.
+- [ ] **Step 4:** The tests pass.
+- [ ] **Step 5:** Commit `State: profiles that hold spaces`.
+
+### Task P2: Favorites are shared by every space of a profile (state + upgrade)
+
+**Files:**
+- Modify: `actions/people_ops.rs`, `persistence/migrations.rs` (one new migration step, appended)
+- Test: `crates/ardia-state/tests/people_favorites.rs`
+
+**Interfaces:**
+- Invariant: every space in a group of 2 or more has `share_top_apps = true`. `CreateSpace` sets it, and `ShareProfileData` (used by import and the CLI) sets it too.
+- Migration: for each existing group of 2 or more spaces, turn on `share_top_apps` for all of them through the same code path as `UpdateProfile { share_top_apps: Some(true) }`. That path already merges Top Apps (`pin_share.rs`). Lone spaces are untouched.
+
+- [ ] **Step 1:** Failing tests:
+  - a session with 2 sharing spaces holding Top Apps {A,B} and {B,C} migrates to both showing {A,B,C}, in the first space's order then the new ones, with no tab lost;
+  - 9 independent spaces migrate unchanged;
+  - after `CreateSpace`, a Top App pinned in one space appears in the other.
+- [ ] **Step 2:** The tests fail.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** The tests pass.
+- [ ] **Step 5:** Commit `State: a profile's spaces share Favorites`.
+
+### Task P3: Swipe, dots and ⌃1–9 stay inside the profile (UI)
+
+**Files:**
+- Modify (minimal):
+  - `crates/ardia-ui/src/window/profile_pager.rs` and `sidebar/pager.rs`: the page order becomes `person_of(current).spaces`.
+  - `sidebar/footer.rs`: `dots()` lists only those spaces.
+  - `crates/ardia-state/src/shortcuts.rs` (`switchProfile:<id>` defaults): ⌃N is the N-th space **of the current profile**.
+  - `window/commands.rs:1236-1250`: Next/Previous stay inside the profile.
+- Create: `crates/ardia-ui/src/tests/profile_spaces_swipe.rs`
+
+**Interfaces:**
+- Produces `pub fn space_order(state: &BrowserState, current: &ProfileId) -> Vec<ProfileId>` in `people.rs`, used by the pager, the dots, the shortcuts and next/previous.
+
+- [ ] **Step 1:** Failing UI tests, copying the setup from `src/tests/space_swipe_top_apps.rs`:
+  - profile Roky with spaces A and B, and profile Max with space C;
+  - the dots show 2;
+  - swiping from B never reaches C;
+  - ⌃2 from A goes to B, and ⌃3 does nothing;
+  - during the A→B swipe, every Favorites tile keeps its drawn frame, so only pinned and open rows move (reuse `check_rows`, `film`);
+  - a link from another app opened into Roky goes to Roky's last-used space;
+  - an incognito window from space B pages only between A and B.
+- [ ] **Step 2:** The tests fail.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** The tests pass. Record a video of a swipe in a hidden instance.
+- [ ] **Step 5:** Commit `Sidebar: swipe between a profile's spaces only`.
+
+### Task P4: Profile name in the header and the profile switcher (UI)
+
+**Files:**
+- Modify: `crates/ardia-ui/src/sidebar/header.rs`, the title text only: it shows `person_of(current).name` ("Roky").
+- Create: `crates/ardia-ui/src/sidebar/profile_menu.rs` and `crates/ardia-ui/src/tests/profile_menu.rs`
+
+**Interfaces:**
+- Clicking the profile name opens a menu:
+  - the list of profiles (icon, name, a check on the current one);
+  - New Space… (in this profile), New Profile…, Profile Settings….
+- Picking a profile switches the window to that profile's last-used space, via the existing `SwitchProfile` with that space's id.
+- Command bar entries: "Switch to Profile ‹name›", "New Space", "New Profile".
+
+- [ ] **Step 1:** Failing tests:
+  - the header shows the profile name, not the space name;
+  - the menu lists 2 profiles;
+  - choosing Max dispatches `SwitchProfile` to Max's last-used space;
+  - New Space dispatches `CreateSpace` with the current person key.
+- [ ] **Step 2:** The tests fail.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** The tests pass. Record a video.
+- [ ] **Step 5:** Commit `Sidebar: profile name and profile switcher in the header`.
+
+### Task P5: Settings › Profiles shows profiles with their spaces (UI)
+
+**Files:**
+- Modify: the Settings › Profiles page (`crates/ardia-ui/src/settings/` profiles subpage, `settings/extras.rs:~1217` share-data code, `profiles/create.rs`). Create new files for the new rows where possible.
+
+**Interfaces:**
+- The list shows profiles, each with an icon, a name, Rename and Delete Profile…, and its spaces indented under it (each with Rename, icon, colour and Delete Space, the last one disabled), plus "New Space".
+- "New Profile…" is at the bottom.
+- The old "Share data with…" choice in Create Profile goes away, because it's now "New Space" inside a profile.
+- Search keywords go in `settings/keyword_phrases.json`.
+
+- [ ] Write the tests first (copy `src/tests/settings_profiles.rs`), then implement, check and record a video.
+- [ ] Commit `Settings: profiles and their spaces`.
+
+### Task P6: Wording (English UI)
+- [ ] Every user-visible "Profile" that means today's sidebar page becomes "Space". "Profile" now means the person.
+  - Find the strings with `rg -n '"[^"]*[Pp]rofile[^"]*"' crates/ardia-ui/src crates/ardia-app/src/menu*`.
+  - Change only the English source strings and follow the i18n system's key rules (`crates/ardia-ui/src/i18n/`). Where a translation is keyed by the English text, update the keys so the other languages don't silently fall back.
+- [ ] This step causes the most upstream merge conflicts. Keep it last, and keep it in one commit, `UI: call sidebar pages Spaces inside Profiles`, so it can be redone quickly after a big upstream change.
+
+## Out of scope (later)
+- Moving a space to another profile, which needs every tab reloaded in another engine profile.
+- A different theme per profile on top of per-space colours.
