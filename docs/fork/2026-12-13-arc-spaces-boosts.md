@@ -50,6 +50,7 @@ Ardia already has Arc Spaces under the name **profile**:
 3. **JS boosts run in the `ISOLATED` world by default.** A per-boost "Run in page" switch selects `MAIN`. JS stays off until the user turns it on for that site, so pasted code never runs by surprise.
 4. **Zap** stores CSS selectors in the Boost and hides them with `display:none !important` through the Boost's style.
 5. **Fork hygiene:** every change goes on a `feat/*` branch, and `main` stays an exact mirror of upstream. Sync with `git fetch upstream && git merge --ff-only upstream/main && git push origin main`, then rebase the feature branches.
+6. **B4 host constraints:** `ardia/chrome` exposes dock registration but no dock-open/show API (`host/chrome.rs:129–147`, `v3/ui.rs:211–236`). `boosts.edit` therefore notifies the user to open Boost in the right dock rail; the panel follows `ardia/tabs.active()`, `activeChanged` and `updated`. Use `mod-alt-shift-b` (⇧⌥⌘B): `shortcuts.rs:432–443` gets stock keys from `commands.rs`, where `commands.rs:685` reserves `mod-alt-b` for Manage Bookmarks.
 
 ## Global Constraints
 
@@ -182,11 +183,11 @@ The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-
   - Because the primitive's options are fixed at construction, the keyed state must include the multiline flag in its key, so toggling the prop rebuilds the input.
   - The doc string says single-line by default, multi-line with `multiline`.
 
-- [ ] **Step 1:** Failing GPUI test: a `TextInput` mounted with `multiline: true`, then typing `a`, Enter, `b`, emits `change` with `"a\nb"`. A test with no `multiline` prop keeps Enter emitting `submit` (today's behaviour).
-- [ ] **Step 2:** `scripts/agent/run scripts/gpui-checks.sh --crates ardia-ui test` fails.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** The tests pass. Then run `scripts/agent/run scripts/gpui-checks.sh --touched fmt lint clippy test`.
-- [ ] **Step 5:** Commit `Plugins: multi-line TextInput widget`.
+- [x] **Step 1:** Failing GPUI test: a `TextInput` mounted with `multiline: true`, then typing `a`, Enter, `b`, emits `change` with `"a\nb"`. A test with no `multiline` prop keeps Enter emitting `submit` (today's behaviour).
+- [x] **Step 2:** The baseline binary built by `scripts/agent/run --local -- scripts/gpui-checks.sh --crates ardia-ui test` fails the new multiline regression; the default single-line test passes. The full crate test command passes after implementation.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** The tests pass. Then run `scripts/agent/run scripts/gpui-checks.sh --touched fmt lint clippy test`.
+- [x] **Step 5:** Commit `Plugins: multi-line TextInput widget`.
 
 ### Task B4: Boost panel (editor) and commands
 
@@ -195,7 +196,7 @@ The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-
 - Modify: `extras/plugins/boosts/plugin.json`, adding:
   - `contributes.docks`: `[{id:"boosts.panel", title:"Boost", edge:"right", view:"src/panel.tsx"}]`
   - `contributes.commands`: `boosts.edit` "Boost This Site", `boosts.toggleSite` "Turn Boost On/Off for This Site", `boosts.toggleAll` "Turn All Boosts On/Off", `boosts.zap` "Zap Element"
-  - `contributes.shortcuts`: `boosts.edit` → `mod-alt-b`. Before choosing, check that `mod-alt-b` doesn't collide with a stock shortcut in `crates/ardia-state/src/shortcuts.rs`, and pick a free chord if it does.
+  - `contributes.shortcuts`: `boosts.edit` → `mod-alt-shift-b` (⇧⌥⌘B). Before choosing, check that `mod-alt-b` doesn't collide with a stock shortcut in `crates/ardia-state/src/shortcuts.rs`, and pick a free chord if it does.
 
 **Interfaces:**
 - Consumes: `BoostStore`, `Applier`, `siteOf`, and `ardia/tabs.active()` for the current tab URL.
@@ -212,21 +213,22 @@ The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-
   6. A footer with Save, Delete Boost, and the error line.
   7. On a page with no site (`siteOf` returns `null`), the panel says Boosts work on websites only.
 - Commands:
-  - `boosts.edit` opens the dock for the active tab's site.
+  - `boosts.edit` directs the user to the Boost dock for the active tab's site; the current public host has no dock-open API (Decision 6).
   - `boosts.toggleSite` flips `enabled` and applies.
   - `boosts.toggleAll` flips `globalOn`, syncs, and shows a notification ("Boosts off") through `ardia/chrome.notify`.
 
-- [ ] **Step 0 (spike, no commit):** confirm `ardia/widgets` `TextInput` supports multi-line text. Read `crates/ardia-shell/src/widgets.rs` and the `TextInput` props there. If it's single-line only, stop and record it in this plan under Decisions. The fallback is an "Open in editor" button: write `<storage>/boosts/<slug>.css|.js` through `ardia/storage.writeFile`, open it with `ardia/process` (`open -t`), and watch it with `ardia/fs.watch`, so the user edits in their own editor and saves apply live.
-- [ ] **Step 1: Failing reducer tests:**
+- [x] **Step 0 (spike, no commit; resolved by B4a):** confirm `ardia/widgets` `TextInput` supports multi-line text. Read `crates/ardia-shell/src/widgets.rs` and the `TextInput` props there. If it's single-line only, stop and record it in this plan under Decisions. The fallback is an "Open in editor" button: write `<storage>/boosts/<slug>.css|.js` through `ardia/storage.writeFile`, open it with `ardia/process` (`open -t`), and watch it with `ardia/fs.watch`, so the user edits in their own editor and saves apply live.
+- [x] **Step 1: Failing reducer tests:**
   - `open` with no existing boost gives an `emptyBoost` draft and `dirty:false`;
   - `edit` sets `dirty:true`;
   - `saved` clears `dirty` and `error`;
   - `failed` keeps the draft and sets `error`;
   - `open` with `site:null` gives a `null` draft.
-- [ ] **Step 2:** The tests fail.
-- [ ] **Step 3:** Implement `panelModel.ts`, then `panel.tsx` (copy the patterns from `kitchen-sink/src/panel.tsx`), and the command handlers in `main.ts` (`command.on`, as in `kitchen-sink/src/main.ts`).
-- [ ] **Step 4:** The tests pass. Manual check in a hidden instance: ⌥⌘B on github.com, type CSS, Save, and the page changes without a reload.
-- [ ] **Step 5:** Commit `Boosts plugin: editor panel and commands`.
+- [x] **Step 2:** The tests fail.
+- [x] **Step 3:** Implement `panelModel.ts`, then `panel.tsx` (copy the patterns from `kitchen-sink/src/panel.tsx`), and the command handlers in `main.ts` (`command.on`, as in `kitchen-sink/src/main.ts`).
+- [x] **Step 4:** All 45 plugin tests pass; the TSX bundle and mocked-host panel smoke check also pass.
+- [ ] **Manual check:** In a hidden instance, ⇧⌥⌘B on github.com, open Boost from the right dock rail, type CSS, Save, and confirm the page changes without a reload. Visual verification remains owed before landing.
+- [x] **Step 5:** Commit `Boosts plugin: editor panel and commands`.
 
 ### Task B5: Zap (pick an element to hide)
 
@@ -373,6 +375,7 @@ The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-
 - Boost gallery and sharing.
 
 ## Status log
+- 2026-12-13: B4a (`5dbeb7d1d2`) and B4 done; 45 plugin tests, 23 conventions tests and both GPUI runs pass (runtime shaders; lint uses CI-pinned ast-grep 0.51.3). Shortcut ⇧⌥⌘B; `boosts.edit` gives dock guidance because no public dock-open API exists. Hidden-app visual verification remains owed.
 - 2026-12-13: B3 done (Pi, `7476cdc93b`); manual app check still owed. B4 spike: plugin TextInput is single-line, so Task B4a added.
 - 2026-12-13: B1, B2 done (Codex, `a269150373`, `cd4cda4198`); zap rules split per selector after review.
 - 2026-12-13: Plan written. Branch `feat/arc-spaces-boosts` cut from `main` = upstream `cbba76a8ce`.

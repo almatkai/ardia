@@ -10,6 +10,41 @@
     "storage": true,
     "tabs": true,
     "chrome": true,
-    "cdp": true
+    "cdp": true,
+    "shortcuts": true
+  },
+  "contributes": {
+    "docks": [
+      {
+        "id": "boosts.panel",
+        "title": "Boost",
+        "edge": "right",
+        "view": "src/panel.tsx"
+      }
+    ],
+    "commands": [
+      {
+        "id": "boosts.edit",
+        "title": "Boost This Site"
+      },
+      {
+        "id": "boosts.toggleSite",
+        "title": "Turn Boost On/Off for This Site"
+      },
+      {
+        "id": "boosts.toggleAll",
+        "title": "Turn All Boosts On/Off"
+      },
+      {
+        "id": "boosts.zap",
+        "title": "Zap Element"
+      }
+    ],
+    "shortcuts": [
+      {
+        "command": "boosts.edit",
+        "keys": "mod-alt-shift-b"
+      }
+    ]
   }
 }

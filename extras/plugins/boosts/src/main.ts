@@ -1,3 +1,6 @@
+import { command, notify } from "ardia/chrome";
+import { active } from "ardia/tabs";
+import { emptyBoost, siteOf } from "./boost.ts";
 import * as storage from "ardia/storage";
 import * as scripts from "ardia/scripts";
 import { Applier } from "./apply.ts";
@@ -15,3 +18,42 @@ export async function refresh(): Promise<SyncReport> {
 
 export const ready = refresh();
 void ready.catch(() => {});
+
+export async function runCommand(id: string): Promise<void> {
+  if (id === "boosts.zap") {
+    await notify("Zap Element", "Element picking is coming soon.");
+    return;
+  }
+  if (id === "boosts.edit") {
+    const site = siteOf(active()?.url ?? "");
+    await notify("Boost This Site", site
+      ? `Open Boost in the right dock rail to edit ${site}.`
+      : "Boosts work on websites only.");
+    return;
+  }
+  if (id !== "boosts.toggleSite" && id !== "boosts.toggleAll") return;
+  const site = id === "boosts.toggleSite" ? siteOf(active()?.url ?? "") : null;
+  if (id === "boosts.toggleSite" && site === null) {
+    await notify("Boosts", "Boosts work on websites only.");
+    return;
+  }
+  const loaded = await store;
+  if (site !== null) {
+    const boost = loaded.get(site) ?? emptyBoost(site, Date.now());
+    loaded.put({ ...boost, enabled: !boost.enabled });
+  } else {
+    loaded.setGlobalOn(!loaded.globalOn());
+  }
+  const report = await refresh();
+  if (report.errors.length) {
+    await notify("Boost could not be applied", report.errors.map((error) => error.message).join("\n"));
+  } else if (site === null) {
+    await notify(loaded.globalOn() ? "Boosts on" : "Boosts off", "");
+  }
+}
+
+command.on((event: { command: string }) => {
+  void runCommand(event.command).catch((error: unknown) => {
+    void notify("Boosts", String(error)).catch(() => {});
+  });
+});
