@@ -23,8 +23,7 @@ impl Tx<'_> {
             return;
         }
         for person in people(self.s).into_iter().filter(|p| p.spaces.len() > 1) {
-            self.share_space_favorites(&person.spaces)
-                .expect("loaded spaces exist");
+            let _ = self.share_space_favorites(&person.spaces);
         }
         Arc::make_mut(&mut self.s.settings).people_favorites_shared = true;
         self.out.changes.note(Topics::SETTINGS, false);
