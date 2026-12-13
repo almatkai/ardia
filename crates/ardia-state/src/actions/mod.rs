@@ -37,6 +37,7 @@ mod layout_restore;
 mod library;
 mod move_tabs;
 mod peek;
+mod people_ops;
 mod pin_homes;
 mod pin_mirror;
 mod placement;
@@ -78,6 +79,8 @@ pub enum ActionError {
     NoSplit(String),
     #[error("there is no container {0}")]
     NoContainer(String),
+    #[error("the last space can't be deleted; use Delete Profile instead")]
+    LastSpace,
     #[error("{0}")]
     Invalid(&'static str),
     #[error("{at}: {why}")]
@@ -795,6 +798,15 @@ impl<'a> Tx<'a> {
             Action::ReplaceSplitPane { pane, tab } => self.replace_split_pane(&pane, &tab),
             Action::PutTabInPane { pane, tab } => self.put_tab_in_pane(&pane, &tab),
             Action::RemoveEmptySplitPane { tab } => self.remove_empty_split_pane(&tab),
+            Action::CreatePerson { name } => self.create_person(&name),
+            Action::CreateSpace { person, name } => self.create_space(&person, &name),
+            Action::UpdatePerson {
+                person,
+                name,
+                icon,
+                color,
+            } => self.update_person(&person, name, icon, color),
+            Action::DeletePerson { person } => self.delete_person(&person),
             Action::CreateProfile { name, color, icon } => {
                 self.create_profile(&name, color, icon, None).map(|_| ())
             }

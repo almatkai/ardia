@@ -36,6 +36,7 @@ pub mod new_tab_extensions;
 pub mod new_tab_home;
 pub mod ntp_extras;
 pub mod omnibox;
+pub mod people;
 pub mod persistence;
 pub mod pin_handoff;
 pub mod pin_share;

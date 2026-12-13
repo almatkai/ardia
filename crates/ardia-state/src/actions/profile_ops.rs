@@ -276,6 +276,7 @@ impl Tx<'_> {
         );
         push_unique(&mut self.out.changes.profiles, id);
         self.note_sync_retired(id);
+        self.prune_people();
         Ok(())
     }
 
