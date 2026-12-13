@@ -1,0 +1,15 @@
+{
+  "manifest": 3,
+  "id": "boosts",
+  "name": "Boosts",
+  "version": "1.0.0",
+  "description": "Customize websites with CSS, JavaScript, fonts, colors and hidden elements.",
+  "main": "src/main.ts",
+  "capabilities": {
+    "scripts": true,
+    "storage": true,
+    "tabs": true,
+    "chrome": true,
+    "cdp": true
+  }
+}
