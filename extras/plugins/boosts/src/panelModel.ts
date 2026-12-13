@@ -12,6 +12,7 @@ export type PanelState = {
 export type PanelAction =
   | { kind: "open"; site: string | null; existing: Boost | null; now: number }
   | { kind: "edit"; patch: Partial<Boost> }
+  | { kind: "zapped"; boost: Boost; selector: string }
   | { kind: "saved" }
   | { kind: "failed"; message: string }
   | { kind: "tab"; tab: PanelState["tab"] };
@@ -28,6 +29,11 @@ export function reducePanel(state: PanelState, action: PanelAction): PanelState 
       };
     case "edit":
       return state.draft === null ? state : { ...state, draft: { ...state.draft, ...action.patch }, dirty: true, error: null };
+    case "zapped":
+      if (state.site !== action.boost.site || state.draft === null) return state;
+      return state.dirty
+        ? { ...state, draft: { ...state.draft, zaps: [...new Set([...state.draft.zaps, action.selector])] } }
+        : { ...state, draft: action.boost, error: null };
     case "saved":
       return { ...state, dirty: false, error: null };
     case "failed":

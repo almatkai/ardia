@@ -242,16 +242,16 @@ The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-
   - `startZap(tabId: number, onPicked: (selector: string) => void): Promise<() => void>`. It attaches CDP, evaluates `zapPicker.js` with `Runtime.evaluate`, receives the pick through `Runtime.addBinding("ardiaBoostZap")`, and returns a cancel function. Esc cancels.
 - Picker behaviour: a hover outline of 2 px in the accent colour, with the candidate selector in a small label; click picks; Esc cancels. While the picker is active the page sees no click.
 
-- [ ] **Step 1: Failing tests for `selectorFor`:**
+- [x] **Step 1: Failing tests for `selectorFor`:**
   - a stable id gives `#main`;
   - an auto-generated id like `ember12345` falls through to classes;
   - classes are capped at 2;
   - an `nth` fallback gives `div:nth-of-type(3)`;
   - a 6-level path is cut to 5.
-- [ ] **Step 2:** The tests fail.
-- [ ] **Step 3:** Implement `zap.ts`, `zapPicker.js`, and wire "Zap an element…" plus the `boosts.zap` command so a pick is added to `boost.zaps`, saved and applied.
+- [x] **Step 2:** The tests fail.
+- [x] **Step 3:** Implement `zap.ts`, `zapPicker.js`, and wire "Zap an element…" plus the `boosts.zap` command so a pick is added to `boost.zaps`, saved and applied.
 - [ ] **Step 4:** The tests pass. Manual check: zap a banner on a test site, reload, and it stays hidden; remove it in the Zaps tab and it comes back.
-- [ ] **Step 5:** Commit `Boosts plugin: zap elements into the site's boost`.
+- [x] **Step 5:** Commit `Boosts plugin: zap elements into the site's boost`.
 
 ### Task B6: Boost management and install docs
 
@@ -378,6 +378,7 @@ The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-
 - A plugin API to open its own dock panel (`ardia/chrome` has none), so ⇧⌥⌘B can open the Boost panel directly instead of showing a notice. Small core change; offer it upstream.
 
 ## Status log
+- 2026-12-13: B5 implemented test-first; 64 plugin tests and 23 conventions tests pass. Picker uses an isolated main-frame world, with a notified main-world fallback on isolation refusal (both paths fake-host tested); payloads are bounded and identifiers CSS-escaped. Off boosts stay off to avoid reactivating opted-in JS; picks are saved with explicit guidance. Hidden-app reload/removal verification remains owed, so B5 Step 4's manual portion is unchecked.
 - 2026-12-13: Part S superseded by the profiles-and-spaces plan; P0 and P1 done on `feat/profiles-spaces` (`1540f26096`, `aaac312e92`).
 - 2026-12-13: B4a (`5dbeb7d1d2`) and B4 done; 45 plugin tests, 23 conventions tests and both GPUI runs pass (runtime shaders; lint uses CI-pinned ast-grep 0.51.3). Shortcut ⇧⌥⌘B; `boosts.edit` gives dock guidance because no public dock-open API exists. Hidden-app visual verification remains owed.
 - 2026-12-13: B3 done (Pi, `7476cdc93b`); manual app check still owed. B4 spike: plugin TextInput is single-line, so Task B4a added.

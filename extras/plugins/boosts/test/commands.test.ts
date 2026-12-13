@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { emptyBoost, styleIdFor } from "../src/boost.ts";
+import { cdpModule } from "./fakeCdp.ts";
 
 const modules = {
+  "ardia/cdp": cdpModule,
   "ardia/storage": `
     const values = new Map();
     export const keys = async () => [...values.keys()];
@@ -14,8 +16,9 @@ const modules = {
   "ardia/scripts": `
     export const styles = new Map();
     export const scripts = new Map();
+    export const refusals = new Set();
     export const list = () => ({ styles: [...styles.keys()].map(id => ({ id })), scripts: [...scripts.keys()].map(id => ({ id })) });
-    export const registerStyle = (spec) => { styles.set(spec.id, spec); };
+    export const registerStyle = (spec) => { if (refusals.has(spec.id)) throw new Error('style refused'); styles.set(spec.id, spec); };
     export const updateStyle = (id, css) => { styles.set(id, { ...styles.get(id), css }); };
     export const unregisterStyle = (id) => styles.delete(id);
     export const registerScript = (spec) => { scripts.set(spec.id, spec); };
@@ -28,9 +31,9 @@ const modules = {
     export const notify = async (title, body) => { notifications.push({ title, body }); };
   `,
   "ardia/tabs": `
-    let tab = { url: "https://example.com/" };
+    let tab = { id: 'active-tab', url: "https://example.com/" };
     export const active = () => tab;
-    export const navigate = (url) => { tab = url === null ? null : { url }; };
+    export const navigate = (url) => { tab = url === null ? null : { id: 'active-tab', url }; };
   `,
 };
 
@@ -44,7 +47,13 @@ registerHooks({
 });
 
 const { runCommand, store, ready, refresh } = await import("../src/main.ts");
-const { styles } = await import("ardia/scripts");
+const { styles, scripts, refusals } = await import("ardia/scripts");
+const cdp = await import("ardia/cdp");
+const drain = () => new Promise<void>((resolve) => setImmediate(resolve));
+const pickAd = () => {
+  const session = cdp.calls.findLast((call: { method: string }) => call.method === "attach").session;
+  cdp.binding(session, { kind: "pick", path: [{ tag: "div", id: "ad", classes: [], nth: 1 }], counts: [1] });
+};
 const { notifications, handlers } = await import("ardia/chrome");
 const { navigate } = await import("ardia/tabs");
 await ready;
@@ -84,14 +93,69 @@ test("internal pages and absent active tabs cannot create boosts", async () => {
   assert.deepEqual((await store).all(), before);
 });
 
-test("edit points to the contributed dock and Zap uses the coming-soon stub", async () => {
-  navigate("https://www.example.com/other");
+test("edit points to the dock and Zap creates, saves and immediately applies a site's CSS without JS", async () => {
+  navigate("https://new.example/other");
   await runCommand("boosts.edit");
-  assert.match(notifications.at(-1)?.body, /Open Boost in the right dock rail to edit example.com/);
+  assert.match(notifications.at(-1)?.body, /Open Boost in the right dock rail to edit new.example/);
   await runCommand("boosts.zap");
-  assert.match(notifications.at(-1)?.body, /coming soon/);
+  pickAd();
+  await drain();
+  const boost = (await store).get("new.example");
+  assert.deepEqual(boost?.zaps, ["#ad"]);
+  assert.equal(boost?.jsEnabled, false);
+  assert.match(styles.get(styleIdFor("new.example"))?.css, /#ad \{ display: none !important; \}/);
+  assert.equal(scripts.size, 0);
   assert.equal(handlers.length, 1);
   handlers[0]({ command: "boosts.zap" });
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.match(notifications.at(-1)?.body, /coming soon/);
+  await drain();
+  pickAd();
+  await drain();
+  assert.deepEqual((await store).get("new.example")?.zaps, ["#ad"]);
+});
+
+test("Zap on an off boost saves but never reactivates its CSS or opted-in JavaScript", async () => {
+  const loaded = await store;
+  navigate("https://off.example/");
+  loaded.put({ ...emptyBoost("off.example", 1), enabled: false, jsEnabled: true, js: "danger()" });
+  await runCommand("boosts.zap");
+  pickAd();
+  await drain();
+  const boost = loaded.get("off.example");
+  assert.equal(boost?.enabled, false);
+  assert.equal(boost?.jsEnabled, true);
+  assert.deepEqual(boost?.zaps, ["#ad"]);
+  assert.equal(styles.has(styleIdFor("off.example")), false);
+  assert.equal(scripts.size, 0);
+  assert.match(notifications.at(-1)?.body, /off/);
+});
+
+test("Zap reports apply failures while keeping the saved selector", async () => {
+  navigate("https://refused.example/");
+  refusals.add(styleIdFor("refused.example"));
+  await runCommand("boosts.zap");
+  pickAd();
+  await drain();
+  assert.deepEqual((await store).get("refused.example")?.zaps, ["#ad"]);
+  assert.equal(notifications.at(-1)?.title, "Boost could not be applied");
+  assert.equal(notifications.at(-1)?.body, "style refused");
+  refusals.clear();
+});
+
+test("Zap respects global off and rejects non-web tabs", async () => {
+  const loaded = await store;
+  loaded.setGlobalOn(false);
+  navigate("https://global-off.example/");
+  await runCommand("boosts.zap");
+  pickAd();
+  await drain();
+  assert.match(notifications.at(-1)?.body, /off/);
+  assert.equal(styles.has(styleIdFor("global-off.example")), false);
+  loaded.setGlobalOn(true);
+  for (const url of ["ardia://settings", null]) {
+    navigate(url);
+    const before = cdp.calls.length;
+    await runCommand("boosts.zap");
+    assert.equal(notifications.at(-1)?.body, "Boosts work on websites only.");
+    assert.equal(cdp.calls.length, before);
+  }
 });

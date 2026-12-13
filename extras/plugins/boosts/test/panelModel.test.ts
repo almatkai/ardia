@@ -50,6 +50,21 @@ test("non-web pages clear drafts and edits cannot create a draft", () => {
   assert.equal(reducePanel(state, { kind: "edit", patch: { css: "x" } }), state);
 });
 
+test("a saved zap refreshes clean panels while merging into dirty drafts without losing edits or pending removals", () => {
+  const boost = { ...emptyBoost("example.com", 1), zaps: ["#old", "#ad"] };
+  const opened = reducePanel(initialPanel, { kind: "open", site: boost.site, existing: null, now: 42 });
+  const action = { kind: "zapped" as const, boost, selector: "#ad" };
+  assert.deepEqual(reducePanel(opened, action).draft, boost);
+  assert.equal(reducePanel(opened, action).dirty, false);
+  const dirty = reducePanel(opened, { kind: "edit", patch: { css: "unsaved", zaps: ["#draft"] } });
+  const updated = reducePanel(dirty, action);
+  assert.equal(updated.draft?.css, "unsaved");
+  assert.deepEqual(updated.draft?.zaps, ["#draft", "#ad"]);
+  assert.equal(updated.dirty, true);
+  assert.deepEqual(reducePanel(updated, action).draft?.zaps, ["#draft", "#ad"]);
+  assert.equal(reducePanel(initialPanel, action), initialPanel);
+});
+
 test("changing sites discards the previous site's draft and preserves the selected editor tab", () => {
   const state = reducePanel({ ...initialPanel, tab: "look", dirty: true }, { kind: "open", site: "other.com", existing: null, now: 42 });
   assert.equal(state.draft?.site, "other.com");

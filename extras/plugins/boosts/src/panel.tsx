@@ -4,7 +4,8 @@ import { active, activeChanged, updated } from "ardia/tabs";
 import { command } from "ardia/chrome";
 import { siteOf, styleIdFor, scriptIdFor } from "./boost.ts";
 import type { Boost, Look } from "./boost.ts";
-import { store, refresh, runCommand } from "./main.ts";
+import { store, refresh, runCommand, zapResult } from "./main.ts";
+import type { ZapResult } from "./main.ts";
 import type { BoostStore } from "./store.ts";
 import { initialPanel, reducePanel } from "./panelModel.ts";
 import type { PanelAction, PanelState } from "./panelModel.ts";
@@ -19,6 +20,9 @@ export default function BoostPanel(_props: {}, cx: ViewContext<{}>) {
   const wired = cx.useRef(false);
   const dispatch = (action: PanelAction) => setState((previous) => reducePanel(previous, action));
   const currentSite = () => siteOf(active()?.url ?? "");
+  const followZap = (result: Promise<ZapResult | null>) => result.then((value) => {
+    if (value) dispatch({ kind: "zapped", ...value });
+  });
   const open = (force = false) => {
     if (!loaded.current) return;
     const site = currentSite();
@@ -32,6 +36,10 @@ export default function BoostPanel(_props: {}, cx: ViewContext<{}>) {
     activeChanged.on(() => open());
     updated.on(() => open());
     command.on((event: { command: string }) => {
+      if (event.command === "boosts.zap") {
+        void followZap(zapResult);
+        return;
+      }
       if (event.command !== "boosts.toggleSite") return;
       void store.then((value) => {
         const site = currentSite();
@@ -119,8 +127,9 @@ export default function BoostPanel(_props: {}, cx: ViewContext<{}>) {
               <div class="text-xs truncate">{selector}</div>
               <div class={button} onClick={() => edit({ zaps: draft.zaps.filter((_, at) => at !== index) })}>Remove</div>
             </div>)}
-            <div key="boosts.zap" class={button} onClick={() => runCommand("boosts.zap").catch((error: unknown) => dispatch({ kind: "failed", message: String(error) }))}>Zap an element…</div>
-            <div class="text-xs text-muted">Element picking is coming soon.</div>
+            <div key="boosts.zap" class={button} onClick={() => runCommand("boosts.zap").then(() => followZap(zapResult))
+              .catch((error: unknown) => dispatch({ kind: "failed", message: String(error) }))}>Zap an Element…</div>
+            <div class="text-xs text-muted">Click an element to hide it. Press Esc to cancel.</div>
           </div> : null}
           <div class="flex flex-row gap-2">
             <div class={button} onClick={() => persist(false)}>Save</div>
