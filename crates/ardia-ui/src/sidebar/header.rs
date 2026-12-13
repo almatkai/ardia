@@ -12,7 +12,7 @@ use crate::content::find_bar::with_shortcut;
 use crate::content::nav_buttons::{HistoryButton, NavPlace, ReloadButton, back_msgs, history_of};
 use crate::keybindings::hint;
 use crate::msg::{MenuTarget, Msg};
-use crate::primitives::a11y::Accessible;
+use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{IconButton, progress_ring, tooltip};
 use crate::primitives::icons::{Icon, icon};
 use crate::window::chrome::Chrome;
@@ -387,7 +387,16 @@ fn indicator_plate(c: &Chrome, id: &'static str, incognito: bool) -> gpui::State
                 .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
         })
         .when(!incognito, |this| {
-            this.hover(move |style| style.bg(p.tab_hover))
+            let name = ardia_state::people::person_of(c.state, &c.window.profile_id)
+                .map_or_else(String::new, |person| person.name);
+            this.a11y_raw(Role::Button, name)
+                .tab_index(0)
+                .on_key_down(|event: &gpui::KeyDownEvent, _, cx| {
+                    if crate::primitives::controls::presses_focused_button(&event.keystroke) {
+                        cx.stop_propagation();
+                    }
+                })
+                .hover(move |style| style.bg(p.tab_hover))
                 .active(move |style| style.bg(p.tab_pressed))
                 .tooltip(tooltip("Switch between profiles".into(), c.p))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -432,9 +441,8 @@ pub fn profile_indicator(c: &Chrome, room: f32) -> AnyElement {
         SharedString::new_static("Incognito")
     } else {
         SharedString::from(
-            c.state
-                .profile(c.window.profile_id.as_str())
-                .map_or_else(String::new, |profile| profile.name.clone()),
+            ardia_state::people::person_of(c.state, &c.window.profile_id)
+                .map_or_else(String::new, |person| person.name),
         )
     };
     let color = if incognito { p.text } else { p.profile_name };

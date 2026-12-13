@@ -1711,26 +1711,7 @@ pub fn group_menu_with(
 }
 
 pub fn profile_menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
-    let mut out = profile_switch_items(state, window, true);
-    if out.is_empty() {
-        return out;
-    }
-    out.push(MenuEntry::Separator);
-    out.push(
-        MenuItem::new("new", "New Profile…")
-            .icon(Icon::Plus)
-            .msg(Msg::command("newProfile"))
-            .entry(),
-    );
-    out.push(
-        MenuItem::new("edit", "Manage Profiles…")
-            .icon(Icon::Gear)
-            .msg(Msg::SettingsTo(
-                crate::settings::SettingsDestination::profile(window.profile_id.clone()),
-            ))
-            .entry(),
-    );
-    out
+    crate::sidebar::profile_menu::menu(state, window)
 }
 
 pub fn profile_switch_items(

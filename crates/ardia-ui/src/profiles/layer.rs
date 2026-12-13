@@ -32,6 +32,8 @@ pub enum ProfilePlace {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PeopleMsg {
     CreateProfile,
+    CreatePerson,
+    CreateSpace(String),
     CreateProfileMovingTabs(Vec<ardia_state::TabId>),
     Rename(ProfileId),
     OpenIconPicker {
@@ -43,7 +45,14 @@ pub enum PeopleMsg {
     OpenLiveIconPicker(String),
 }
 
+enum CreateKind {
+    Legacy,
+    Person,
+    Space(String),
+}
+
 struct CreateSheet {
+    kind: CreateKind,
     input: Entity<TextInput>,
     form: CreateForm,
     moving: Vec<ardia_state::TabId>,
@@ -139,6 +148,10 @@ impl PeopleLayer {
     pub fn handle(&mut self, msg: PeopleMsg, window: &mut Window, cx: &mut Context<Self>) {
         match msg {
             PeopleMsg::CreateProfile => self.open_create(Vec::new(), window, cx),
+            PeopleMsg::CreatePerson => self.open_named(CreateKind::Person, window, cx),
+            PeopleMsg::CreateSpace(person) => {
+                self.open_named(CreateKind::Space(person), window, cx)
+            }
             PeopleMsg::CreateProfileMovingTabs(tabs) => self.open_create(tabs, window, cx),
             PeopleMsg::Rename(profile) => self.open_rename(profile, window, cx),
             PeopleMsg::OpenIconPicker { profile, place } => {
@@ -183,6 +196,7 @@ impl PeopleLayer {
             .map(|w| w.profile_id.clone())
             .or_else(|| Some(ProfileId::from(state.settings.default_profile_id.clone())));
         self.create = Some(CreateSheet {
+            kind: CreateKind::Legacy,
             input,
             form: CreateForm {
                 color: unused_profile_color(&state),
@@ -192,6 +206,27 @@ impl PeopleLayer {
             moving,
             _input: subscription,
         });
+    }
+
+    fn open_named(&mut self, kind: CreateKind, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.host.store().snapshot();
+        if state
+            .window(self.window_id.as_str())
+            .is_none_or(|window| window.kind == ardia_state::windows::WindowKind::Incognito)
+        {
+            return;
+        }
+        self.open_create(Vec::new(), window, cx);
+        if let Some(sheet) = self.create.as_mut() {
+            let placeholder = match &kind {
+                CreateKind::Space(_) => "Space name",
+                _ => "Profile name",
+            };
+            sheet
+                .input
+                .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+            sheet.kind = kind;
+        }
     }
 
     pub fn set_share(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -207,12 +242,25 @@ impl PeopleLayer {
         };
         let typed = sheet.input.read(cx).text().to_owned();
         let state = self.host.store().snapshot();
-        let name = chosen_name(&typed, state.profile_order.len());
-        self.host.dispatch(Action::CreateProfile {
-            name,
-            color: Some(sheet.form.color),
-            icon: None,
-        });
+        let action = match &sheet.kind {
+            CreateKind::Legacy => Action::CreateProfile {
+                name: chosen_name(&typed, state.profile_order.len()),
+                color: Some(sheet.form.color),
+                icon: None,
+            },
+            CreateKind::Person | CreateKind::Space(_) if typed.trim().is_empty() => {
+                self.create = Some(sheet);
+                return;
+            }
+            CreateKind::Person => Action::CreatePerson {
+                name: typed.trim().to_owned(),
+            },
+            CreateKind::Space(person) => Action::CreateSpace {
+                person: person.clone(),
+                name: typed.trim().to_owned(),
+            },
+        };
+        self.host.dispatch(action);
         let after = self.host.store().snapshot();
         if let Some(created) = after
             .profile_order
@@ -220,7 +268,7 @@ impl PeopleLayer {
             .find(|id| !state.profile_order.contains(id))
             .cloned()
         {
-            if sheet.form.share {
+            if matches!(sheet.kind, CreateKind::Legacy) && sheet.form.share {
                 let groups = create::groups(&state);
                 if let Some(with) = selected_group(&groups, sheet.form.share_with.as_ref())
                     .and_then(|g| g.profile_ids.first().cloned())
@@ -469,6 +517,33 @@ impl PeopleLayer {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if !matches!(sheet.kind, CreateKind::Legacy) {
+            let (title, confirm) = match sheet.kind {
+                CreateKind::Space(_) => ("New Space", "Create Space"),
+                _ => ("New Profile", "Create Profile"),
+            };
+            return sheet_frame(
+                "create-profile",
+                p,
+                cx,
+                vec![
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(space::L))
+                        .child(create::title_block(title, None, p))
+                        .child(create::field(&sheet.input, p))
+                        .into_any_element(),
+                    actions(
+                        p,
+                        ("create-cancel", "Cancel"),
+                        ("create-confirm", confirm),
+                        cx.listener(|layer, _, _, cx| layer.close(cx)),
+                        cx.listener(|layer, _, window, cx| layer.submit_create(window, cx)),
+                    ),
+                ],
+            );
+        }
         let state = self.host.store().snapshot();
         let groups = create::groups(&state);
         let single = groups.len() == 1;

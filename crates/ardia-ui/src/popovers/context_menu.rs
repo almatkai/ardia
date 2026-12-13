@@ -31,6 +31,7 @@ pub struct MenuItem {
     pub trailing_icon: Option<Icon>,
     pub icon: Option<Icon>,
     pub symbol: Option<SharedString>,
+    pub emoji: Option<SharedString>,
     pub shortcut: Option<String>,
     pub enabled: bool,
     pub checked: bool,
@@ -584,6 +585,10 @@ impl NativeBuilder {
         } else {
             crate::i18n::tr(&item.title)
         };
+        let title = match &item.emoji {
+            Some(emoji) => format!("{emoji} {title}"),
+            None => title.to_owned(),
+        };
         let mut native = NativeMenuItem::new(&id, title, symbol.as_deref().unwrap_or(""))
             .enabled(enabled)
             .checked(item.checked);
@@ -782,7 +787,10 @@ pub fn entries_menu_with(
 }
 
 pub fn takes_keyboard_focus(target: &MenuTarget) -> bool {
-    matches!(target, MenuTarget::App | MenuTarget::PaneToolbar(_))
+    matches!(
+        target,
+        MenuTarget::App | MenuTarget::Profile | MenuTarget::PaneToolbar(_)
+    )
 }
 
 struct CachedMenu {
@@ -1880,7 +1888,10 @@ impl MenuColumns {
                     for form in std::iter::once(item).chain(item.alternate.as_deref()) {
                         checked |= form.checked;
                         swatch |= form.swatch.is_some();
-                        icon |= form.icon.is_some() || form.image.is_some();
+                        icon |= form.icon.is_some()
+                            || form.image.is_some()
+                            || form.symbol.is_some()
+                            || form.emoji.is_some();
                     }
                 }
                 MenuEntry::Submenu(sub) => icon |= sub.icon.is_some(),
@@ -2056,6 +2067,12 @@ fn item_row(
     .disabled(!pickable);
     if let Some(image) = &item.image {
         row = row.image(image.clone());
+    } else if let Some(emoji) = &item.emoji {
+        row = row.emoji(emoji.clone());
+    } else if item.icon.is_none()
+        && let Some(symbol) = &item.symbol
+    {
+        row = row.symbol(symbol.clone());
     } else if let Some(glyph) = item.icon {
         row = row.icon(glyph);
     }

@@ -638,6 +638,14 @@ impl BrowserWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(msg) = self
+            .state
+            .window(self.window_id.as_str())
+            .and_then(|browser| crate::sidebar::profile_menu::run(&self.state, browser, id))
+        {
+            self.handle(msg, window, cx);
+            return;
+        }
         if id == crate::sidebar::strip_modes::STRIP_LIST_COMMAND {
             ardia_telemetry::counts::count("tab_strip_list_opens_from_count");
             crate::sidebar::search_tabs::open(self, window, cx);
@@ -1257,7 +1265,7 @@ impl BrowserWindowView {
                 }
             }
             Command::NewProfile => self.handle(
-                Msg::People(crate::profiles::layer::PeopleMsg::CreateProfile),
+                Msg::People(crate::profiles::layer::PeopleMsg::CreatePerson),
                 window,
                 cx,
             ),

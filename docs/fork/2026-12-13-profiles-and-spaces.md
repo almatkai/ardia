@@ -182,15 +182,26 @@ The new layer is a small, separately stored **profile record** (name, icon, colo
 - Picking a profile switches the window to that profile's last-used space, via the existing `SwitchProfile` with that space's id.
 - Command bar entries: "Switch to Profile ‹name›", "New Space", "New Profile".
 
-- [ ] **Step 1:** Failing tests:
+- [x] **Step 1:** Failing tests:
   - the header shows the profile name, not the space name;
   - the menu lists 2 profiles;
   - choosing Max dispatches `SwitchProfile` to Max's last-used space;
-  - New Space dispatches `CreateSpace` with the current person key.
-- [ ] **Step 2:** The tests fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** The tests pass. Record a video.
-- [ ] **Step 5:** Commit `Sidebar: profile name and profile switcher in the header`.
+  - New Space dispatches `CreateSpace` with the current person key;
+  - incognito has no menu, the command bar offers the new entries, and New Profile dispatches `CreatePerson`.
+- [x] **Step 2:** The tests fail.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** The tests pass.
+- [ ] Record a before/after video before landing; explicitly deferred by the owner for this task.
+- [x] **Step 5:** Commit `Sidebar: profile name and profile switcher in the header`.
+
+**P4 implementation notes (2026-12-13):**
+
+- The existing `MenuTarget::Profile` context menu now lists people rather than spaces. It reuses `context_menu::{MenuItem, MenuList}` and `controls::MenuRow`, with their existing layout, colours, keyboard navigation, native-menu path and accessibility roles. Small extensions let the existing icon slot draw a person's SF Symbol or emoji. The header's geometry and incognito cue are unchanged; its name is now a verbatim, focusable button. Enter/Space opens it, arrows select entries, and Escape restores its opener.
+- Last-used destinations reuse existing records: focused main-window spaces and `last_profile_id`, then remembered active tabs' `last_active_at`; with no remembered destination, the person's first space is used. Picks dispatch the existing `SwitchProfile`, retaining P3's cross-person jump. Existing Option/new-window alternates remain available.
+- New Space and New Profile reuse `PeopleLayer`'s existing create-sheet frame, name field, focus handling and submit/cancel flow, dispatching `CreateSpace` or `CreatePerson` and switching to the new space. The legacy colour/share-data creation path stays intact for Settings and move-tab flows pending P5. Profile Settings targets the existing Profiles pane. Command-bar entries resolve person destinations when invoked; new English strings use the existing i18n path and have Simplified Chinese entries for completeness.
+- Red: nine of the initial ten tests failed on the old header/menu/actions; incognito already passed. Green: all 13 P4 tests pass, including name entry/cancellation, a non-default person's New Space, native emoji/check data, Settings destination, keyboard activation/navigation and focus restoration. Three existing expectations were updated: the New Profile command now creates a person with a first space named `Space`, the legacy sharing test explicitly opens its retained legacy flow, and the profile-menu footer names the new actions.
+- The final `CARGO_TARGET_DIR=target/profiles-spaces CARGO_BUILD_JOBS=1 scripts/agent/run --local -- scripts/gpui-checks.sh --crates ardia-state,ardia-ui fmt lint clippy test` passed: state 1179 passed, 1 ignored; UI 3783 passed, 10 ignored. It used runtime shaders and npm ast-grep 0.51.3. Existing lint warnings remain; strict clippy passed. The unrelated app suite was not selected. XERJ indexing hit its server memory circuit breaker, so exact source checks used `rg`.
+- No app bundle was built and no Ardia instance was launched against any profile. Video remains owed before landing. No push was performed; P5/P6 remain untouched.
 
 ### Task P5: Settings › Profiles shows profiles with their spaces (UI)
 

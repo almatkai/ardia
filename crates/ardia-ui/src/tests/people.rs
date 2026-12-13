@@ -27,7 +27,11 @@ fn new_profile_opens_the_sheet_and_creates_and_switches(cx: &mut TestAppContext)
     let created = state.profile_order.last().cloned().expect("a new profile");
     assert_eq!(
         state.profile(created.as_str()).map(|p| p.name.as_str()),
-        Some("Work")
+        Some("Space")
+    );
+    assert_eq!(
+        ardia_state::people::person_of(&state, &created).map(|person| person.name),
+        Some("Work".to_owned())
     );
     assert_eq!(
         state
@@ -120,7 +124,7 @@ fn app_menu_commands_reach_the_window(cx: &mut TestAppContext) {
 #[gpui::test]
 fn sharing_links_the_new_profile_to_the_chosen_data(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
-    send(&browser, cx, Msg::command("newProfile"));
+    send(&browser, cx, Msg::People(PeopleMsg::CreateProfile));
     let layer = browser.view(cx, |view| view.people.clone());
     layer.update(cx, |layer, cx| layer.set_share(true, cx));
     browser.typed(cx, "Shared");

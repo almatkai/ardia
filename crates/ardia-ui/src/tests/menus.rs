@@ -328,8 +328,8 @@ fn the_sidebar_and_profile_menus_match_the_old_ones(cx: &mut TestAppContext) {
     );
     let profiles = titles(&profile_menu(&state, &window));
     assert_eq!(
-        profiles[profiles.len() - 3..],
-        ["-", "New Profile…", "Manage Profiles…"]
+        profiles[profiles.len() - 4..],
+        ["-", "New Space…", "New Profile…", "Profile Settings…"]
     );
 }
 
