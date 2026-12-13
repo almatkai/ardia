@@ -51,7 +51,7 @@ test("new boosts have safe independent defaults", () => {
 });
 
 test("zap selectors compile into one hide rule", () => {
-  assert.equal(zapCss(["#ad", ".promo > div"]), "#ad, .promo > div { display: none !important; }\n");
+  assert.equal(zapCss(["#ad", ".promo > div"]), "#ad { display: none !important; }\n.promo > div { display: none !important; }\n");
   assert.equal(zapCss([]), "");
 });
 

@@ -81,7 +81,7 @@ export function lookCss(look: Look): string {
 }
 
 export function zapCss(zaps: string[]): string {
-  return zaps.length ? `${zaps.join(", ")} { display: none !important; }\n` : "";
+  return zaps.map((zap) => `${zap} { display: none !important; }\n`).join("");
 }
 
 export function compileCss(boost: Boost): string {

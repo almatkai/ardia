@@ -96,7 +96,7 @@ Build Boosts first: it's self-contained and conflict-free.
   - `siteOf("https://www.Mail.Google.com/x")` returns `"mail.google.com"`; `siteOf("http://localhost:3000/")` returns `"localhost:3000"`; `siteOf("ardia://settings")` returns `null`; `siteOf("not a url")` returns `null`.
   - `matchesFor("github.com")` equals the 4 patterns above, in order; `matchesFor("localhost:3000")` equals `["http://localhost/*"]`.
   - `styleIdFor("a".repeat(200)).length <= 64` and matches `/^[A-Za-z0-9_-]+$/`; two different 200-character sites give different ids.
-  - `zapCss(["#ad", ".promo > div"])` equals `"#ad, .promo > div { display: none !important; }\n"`, and `zapCss([])` equals `""`.
+  - `zapCss(["#ad", ".promo > div"])` equals `"#ad { display: none !important; }\n.promo > div { display: none !important; }\n"` (one rule per selector, so one bad selector never disables the others), and `zapCss([])` equals `""`.
   - `lookCss({font:"Inter",accent:null,background:"#101010",text:null,invert:false})` contains `font-family: "Inter"` and `background-color: #101010 !important`.
   - `lookCss` with `invert:true` contains `filter: invert(1) hue-rotate(180deg)` on `html`, and the same filter on `img, video, picture, canvas` to undo it there.
   - `compileCss` puts the user CSS before the look and zap rules.
@@ -148,7 +148,9 @@ Build Boosts first: it's self-contained and conflict-free.
     - `sync` also unregisters every `boost-` id the host lists that no boost owns.
     - A throw from the API becomes an `errors` entry, and the other boosts still apply.
 
-- [ ] **Step 1: Failing tests** with a recording fake `ScriptsApi`:
+  - `ardia/storage` calls are **async** (Promises) while `BoostStore` is synchronous: add `loadKv(storage: { get(key): Promise<unknown>; set(key, value): Promise<void>; remove(key): Promise<boolean>; keys(): Promise<string[]> }): Promise<Kv>` in `src/kv.ts`. It reads every key once into a `Map`, then serves reads from memory and writes through in the background (errors are swallowed into an `onError` callback). `ardia/scripts` functions are synchronous.
+
+- [ ] **Step 1: Failing tests** with a recording fake `ScriptsApi`, plus `test/kv.test.ts` (loads existing keys; `set` is visible immediately and reaches the backing store; a rejected backing `set` calls `onError` and doesn't throw):
   - turning a site on registers style and script with `matchesFor(site)`;
   - editing CSS calls `updateStyle`, not register;
   - turning the site off unregisters both ids;
@@ -350,4 +352,5 @@ Build Boosts first: it's self-contained and conflict-free.
 - Boost gallery and sharing.
 
 ## Status log
+- 2026-12-13: B1, B2 done (Codex, `a269150373`, `cd4cda4198`); zap rules split per selector after review.
 - 2026-12-13: Plan written. Branch `feat/arc-spaces-boosts` cut from `main` = upstream `cbba76a8ce`.
