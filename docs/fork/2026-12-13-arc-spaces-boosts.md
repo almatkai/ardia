@@ -268,6 +268,8 @@ The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-
 
 ## Part S: Arc Spaces ↔ login profiles (core)
 
+> **Superseded.** The owner wants profiles that hold spaces, not login-profile labels. Spaces work lives in `docs/fork/2026-12-13-profiles-and-spaces.md` on branch `feat/profiles-spaces`. Tasks S0–S4 below are kept for history only; do not implement them.
+
 ### Task S0: Land the space title row
 
 **Files:** the fork branch `origin/fix/sidebar-space-name` (`crates/ardia-ui/src/sidebar/space_title.rs`, plus 6 lines in `sidebar/mod.rs`).
@@ -373,8 +375,10 @@ The B4 Step 0 spike was done on 2026-12-13. The native primitive supports multi-
 - Arc-style "Space" wording as an option. It touches i18n across all languages, so it can only be done with an upstream-friendly approach.
 - Syncing boosts across Macs, which would need Ardia Sync support for plugin storage.
 - Boost gallery and sharing.
+- A plugin API to open its own dock panel (`ardia/chrome` has none), so ⇧⌥⌘B can open the Boost panel directly instead of showing a notice. Small core change; offer it upstream.
 
 ## Status log
+- 2026-12-13: Part S superseded by the profiles-and-spaces plan; P0 and P1 done on `feat/profiles-spaces` (`1540f26096`, `aaac312e92`).
 - 2026-12-13: B4a (`5dbeb7d1d2`) and B4 done; 45 plugin tests, 23 conventions tests and both GPUI runs pass (runtime shaders; lint uses CI-pinned ast-grep 0.51.3). Shortcut ⇧⌥⌘B; `boosts.edit` gives dock guidance because no public dock-open API exists. Hidden-app visual verification remains owed.
 - 2026-12-13: B3 done (Pi, `7476cdc93b`); manual app check still owed. B4 spike: plugin TextInput is single-line, so Task B4a added.
 - 2026-12-13: B1, B2 done (Codex, `a269150373`, `cd4cda4198`); zap rules split per selector after review.
