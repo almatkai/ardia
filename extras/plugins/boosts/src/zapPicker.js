@@ -4,9 +4,9 @@ export function installZapPicker(selectorFor) {
   host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none";
   const shadow = host.attachShadow({ mode: "closed" });
   const outline = document.createElement("div");
-  outline.style.cssText = "position:fixed;box-sizing:border-box;border:2px solid #8b5cf6;pointer-events:none;display:none";
+  outline.style.cssText = "position:fixed;box-sizing:border-box;border:2px solid #d93036;pointer-events:none;display:none";
   const label = document.createElement("div");
-  label.style.cssText = "position:fixed;max-width:480px;padding:4px 6px;border-radius:4px;background:#8b5cf6;color:white;font:12px monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;display:none";
+  label.style.cssText = "position:fixed;max-width:480px;padding:4px 6px;border-radius:4px;background:#d93036;color:white;font:12px monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;display:none";
   shadow.append(outline, label);
   const listeners = [];
   let active = true;
