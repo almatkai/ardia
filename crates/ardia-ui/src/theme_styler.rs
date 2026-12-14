@@ -129,6 +129,54 @@ impl ThemeStyler {
         cx.notify();
     }
 
+    pub(crate) fn edit_art(
+        &mut self,
+        edit: impl FnOnce(&mut ThemeArt),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        edit(&mut self.art);
+        self.apply(window, cx);
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn choose_photo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Choose Photo".into()),
+        });
+        let host = Arc::clone(&self.host);
+        cx.spawn_in(window, async move |view, cx| {
+            let Some(source) = crate::file_prompt::chosen_path(paths, "theme photo").await else {
+                return;
+            };
+            let result = cx.background_executor().spawn(async move { host.import_theme_photo(&source) }).await;
+            let prompt = view.update_in(cx, |this, window, cx| {
+                let Ok(file) = result else {
+                    return Some(window.prompt(
+                        gpui::PromptLevel::Warning,
+                        "Couldn’t import this photo",
+                        Some("Choose a readable image up to 30 MB and check that storage is available."),
+                        &["OK"],
+                        cx,
+                    ));
+                };
+                this.edit_art(|art| art.photo.get_or_insert_default().file = file, window, cx);
+                None
+            });
+            if let Ok(Some(prompt)) = prompt {
+                let _ = prompt.await;
+            }
+        }).detach();
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn clear_photo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit_art(|art| art.photo = None, window, cx);
+    }
+
     pub(crate) fn close(&self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {
         if cancel && self.dirty {
             self.emit.send(
