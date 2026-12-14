@@ -16,6 +16,7 @@ mod settings;
 mod sidebar;
 mod sidebar_text;
 mod site_controls;
+mod space_title;
 mod splits;
 mod tab_hover;
 mod tab_motion;
@@ -441,6 +442,7 @@ pub fn main() {
             "theme-menu-hover",
             theme_ink::film_menu_hover_under_a_theme_file,
         ),
+        ("space-title", space_title::shoot_the_space_title_icons),
         (
             "theme-find",
             theme_ink::film_little_ardia_find_under_a_theme_file,
