@@ -2325,5 +2325,13 @@
  "New Boost": "新建 Boost",
  "New Split": "新建分屏",
  "Separate your tabs for life, work and projects. Spaces share this profile's logins and Favorites.": "按生活、工作和项目分开你的标签页。空间共享此个人资料的登录信息和收藏。",
- "A profile is a separate person, with their own logins, accounts and Favorites.": "个人资料代表另一个人，拥有自己的登录信息、账户和收藏。"
+ "A profile is a separate person, with their own logins, accounts and Favorites.": "个人资料代表另一个人，拥有自己的登录信息、账户和收藏。",
+ "Change Space Icon…": "更改空间图标…",
+ "Rename Space…": "重命名空间…",
+ "Edit Theme Color": "编辑主题颜色",
+ "Set Profile": "设置个人资料",
+ "Manage Spaces…": "管理空间…",
+ "Space Options": "空间选项",
+ "Show Pinned Tabs": "显示固定标签页",
+ "Hide Pinned Tabs": "隐藏固定标签页"
 }

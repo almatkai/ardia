@@ -457,6 +457,12 @@ pub fn menu_entries(c: &Chrome, target: &MenuTarget) -> Option<Vec<MenuEntry>> {
             profile,
             crate::profiles::menu::anchor_at(c.ui.menu.as_ref().map(|menu| menu.1)),
         ),
+        MenuTarget::Space(space) => crate::sidebar::space_menu::menu(
+            state,
+            window,
+            space,
+            crate::profiles::menu::anchor_at(c.ui.menu.as_ref().map(|menu| menu.1)),
+        ),
         MenuTarget::Create => crate::sidebar::create_menu::menu(state, window),
         MenuTarget::NewTab => menu_items::with_symbols(
             menu_items::sidebar_menu_with(

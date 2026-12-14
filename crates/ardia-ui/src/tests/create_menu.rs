@@ -114,3 +114,33 @@ fn the_create_profile_page_gives_the_person_their_icon(cx: &mut TestAppContext) 
         .expect("the profile exists");
     assert_eq!(person.icon.as_deref(), Some("🦊"));
 }
+
+#[gpui::test]
+fn the_space_menu_follows_arcs_order(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let state = browser.state();
+    let window = state.window(browser.window.as_str()).unwrap();
+    let menu = crate::sidebar::space_menu::menu(&state, window, &window.profile_id, None);
+    assert_eq!(
+        titles(&menu),
+        [
+            "Change Space Icon…",
+            "Rename Space…",
+            "Edit Theme Color",
+            "Set Profile",
+            "-",
+            "New Folder",
+            "-",
+            "Manage Spaces…",
+            "-",
+            "Delete Space",
+        ]
+    );
+    let Some(MenuEntry::Item(delete)) = find(&menu, &["Delete Space"]) else {
+        panic!("no delete");
+    };
+    assert!(
+        !delete.enabled,
+        "the only space of a profile cannot be deleted"
+    );
+}
