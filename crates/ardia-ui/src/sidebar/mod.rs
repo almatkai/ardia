@@ -2012,6 +2012,23 @@ pub(crate) fn swipe_handler(
                 if outcome.detent {
                     host.haptic_alignment();
                 }
+                if outcome.alignment {
+                    crate::primitives::haptics::wall(crate::primitives::haptics::Wall::Tap);
+                }
+                if outcome.level_change {
+                    crate::primitives::haptics::wall(crate::primitives::haptics::Wall::Break);
+                }
+                if outcome.create_space
+                    && let Some(person) = order.get(index).and_then(|space| {
+                        ardia_state::people::person_of(&host.store().snapshot(), space)
+                    })
+                {
+                    emit.send(
+                        Msg::People(crate::profiles::layer::PeopleMsg::CreateSpace(person.key)),
+                        window,
+                        cx,
+                    );
+                }
                 if moving || outcome.target.is_some() {
                     crate::sidebar::hover_card::interrupt(window_id.as_str(), window, cx);
                     crate::sidebar::strip_hover::interrupt(window_id.as_str(), window);

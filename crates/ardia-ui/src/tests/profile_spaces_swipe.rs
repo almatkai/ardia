@@ -352,3 +352,56 @@ fn an_incognito_window_from_b_does_not_page(cx: &mut TestAppContext) {
     assert!(!crate::sidebar::pager::paging(browser.window.as_str()));
     assert!(browser.bounds(cx, "profile-switcher").is_none());
 }
+
+fn pull(
+    browser: &Browser,
+    cx: &mut TestAppContext,
+    fraction: f32,
+) -> Vec<crate::primitives::haptics::Wall> {
+    crate::primitives::haptics::take_walls();
+    let sidebar = browser.bounds(cx, "sidebar").unwrap();
+    let at = sidebar.center();
+    let width = f32::from(sidebar.size.width);
+    let steps = 24;
+    let step = -fraction * width / steps as f32;
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_move(at, None, Modifiers::none());
+    visual.simulate_event(swipe_event(at, 0.0, gpui::ScrollPhase::Began));
+    for _ in 0..steps {
+        motion_clock::advance(Duration::from_millis(40));
+        visual.simulate_event(swipe_event(at, step, gpui::ScrollPhase::Changed));
+    }
+    motion_clock::advance(Duration::from_millis(200));
+    visual.simulate_event(swipe_event(at, 0.0, gpui::ScrollPhase::Ended));
+    visual.run_until_parked();
+    motion_clock::advance(Duration::from_millis(800));
+    browser.redraw(cx);
+    crate::primitives::haptics::take_walls()
+}
+
+#[gpui::test]
+fn pulling_past_the_last_space_taps_then_breaks_into_create_space(cx: &mut TestAppContext) {
+    use crate::primitives::haptics::Wall;
+    let _clock = SteppedClock::start();
+    let s = spaces(cx);
+    switch(&s.browser, cx, &s.b);
+    assert!(pull(&s.browser, cx, 0.08).is_empty());
+    assert!(s.browser.bounds(cx, "create-confirm").is_none());
+    assert_eq!(profile_of(&s.browser), s.b);
+    assert_eq!(pull(&s.browser, cx, 0.3), vec![Wall::Tap]);
+    assert!(s.browser.bounds(cx, "create-confirm").is_none());
+    assert_eq!(profile_of(&s.browser), s.b);
+    assert_eq!(pull(&s.browser, cx, 0.6), vec![Wall::Tap, Wall::Break]);
+    assert!(s.browser.bounds(cx, "create-confirm").is_some());
+    assert!(s.browser.bounds(cx, "create-person-selector").is_some());
+}
+
+#[gpui::test]
+fn pulling_toward_an_existing_space_switches_without_wall_haptics(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let s = spaces(cx);
+    assert_eq!(profile_of(&s.browser), s.a);
+    assert!(pull(&s.browser, cx, 0.6).is_empty());
+    assert_eq!(profile_of(&s.browser), s.b);
+    assert!(s.browser.bounds(cx, "create-confirm").is_none());
+}

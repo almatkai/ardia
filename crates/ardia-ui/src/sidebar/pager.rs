@@ -13,6 +13,9 @@ use crate::swipe_pager::{REST, SwipePager, Track, WheelBurst};
 
 pub const TRACKING_SCALE: f32 = crate::swipe_pager::TRACKING_SCALE;
 pub const WHEEL_THRESHOLD: f32 = 1.0;
+const ALIGN_PULL: f32 = 0.18;
+const CREATE_PULL: f32 = 0.45;
+const FLING_WIDTHS: f32 = 2.0;
 
 pub fn drag_bounds(home: usize, position: f32, pages: usize) -> (usize, usize) {
     let last = pages.saturating_sub(1);
@@ -29,6 +32,9 @@ pub fn drag_bounds(home: usize, position: f32, pages: usize) -> (usize, usize) {
 pub struct SwipeOutcome {
     pub target: Option<usize>,
     pub detent: bool,
+    pub alignment: bool,
+    pub level_change: bool,
+    pub create_space: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -37,6 +43,28 @@ struct Pages {
     lo: usize,
     hi: usize,
     detent: usize,
+    last: bool,
+    peak_pull: f32,
+}
+
+impl Pages {
+    fn resist(&mut self, swipe: &mut SwipePager, outcome: &mut SwipeOutcome) -> f32 {
+        let home = self.home as f32;
+        if !self.last || swipe.last_position() <= home {
+            return 0.0;
+        }
+        let pull = (swipe.last_position() - home) / TRACKING_SCALE;
+        outcome.alignment = self.peak_pull < ALIGN_PULL && pull >= ALIGN_PULL;
+        outcome.level_change = self.peak_pull < CREATE_PULL && pull >= CREATE_PULL;
+        self.peak_pull = self.peak_pull.max(pull);
+        let offset = if super::motion_clock::still() {
+            0.0
+        } else {
+            0.35 * pull / (1.0 + pull)
+        };
+        swipe.place(home + offset);
+        pull
+    }
 }
 
 fn profile_wheel() -> WheelBurst {
@@ -173,7 +201,7 @@ impl Pager {
         event_time: Option<Duration>,
     ) -> SwipeOutcome {
         let none = SwipeOutcome::default();
-        if width <= 0.0 || pages < 2 {
+        if width <= 0.0 || pages == 0 {
             return none;
         }
         let rest = self.index as f32;
@@ -186,31 +214,51 @@ impl Pager {
                 let position = self.position(now);
                 let home = self.index.min(pages - 1);
                 let (lo, hi) = drag_bounds(home, position, pages);
-                self.swipe.begin(lo as f32, hi as f32, now, event_time);
+                let last = home == pages - 1;
+                let limit = if last { hi + 1 } else { hi };
+                self.swipe.begin(lo as f32, limit as f32, now, event_time);
                 self.pages = Some(Pages {
                     home,
                     lo,
                     hi,
                     detent: (position.round().max(lo as f32) as usize).min(hi),
+                    last,
+                    peak_pull: 0.0,
                 });
                 self.track(dx, dy, width, now, event_time)
             }
             Phase::Moved => self.track(dx, dy, width, now, event_time),
             Phase::Ended | Phase::Cancelled => {
-                let Some(release) = self.swipe.end(dx, dy, width, rest, now) else {
+                let drag = self.pages.take();
+                let Some(mut release) = self.swipe.end(dx, dy, width, rest, now) else {
                     return none;
                 };
-                let home = self.pages.take().map_or(self.index, |pages| pages.home);
-                let target = if phase == Phase::Cancelled {
-                    home
+                let Some(mut drag) = drag else {
+                    return none;
+                };
+                let mut outcome = SwipeOutcome::default();
+                let pull = drag.resist(&mut self.swipe, &mut outcome);
+                let target = if pull > 0.0 {
+                    let fling = release.velocity >= FLING_WIDTHS * width;
+                    outcome.create_space = phase == Phase::Ended
+                        && drag.home + 1 == pages
+                        && (pull >= CREATE_PULL || (pull >= ALIGN_PULL && fling));
+                    release.velocity = 0.0;
+                    drag.home
+                } else if phase == Phase::Cancelled {
+                    drag.home
                 } else {
-                    release_target(release.position, release.velocity, home, pages)
+                    release_target(release.position, release.velocity, drag.home, pages)
                 };
                 self.swipe.land(target as f32, release, width, now);
-                SwipeOutcome {
-                    target: Some(target),
-                    detent: false,
+                if pull > 0.0 && super::motion_clock::still() {
+                    self.swipe.place(target as f32);
                 }
+                if phase == Phase::Cancelled {
+                    outcome = SwipeOutcome::default();
+                }
+                outcome.target = Some(target);
+                outcome
             }
         }
     }
@@ -238,10 +286,12 @@ impl Pager {
                 let nearest = (position.round().max(pages.lo as f32) as usize).min(pages.hi);
                 let detent = nearest != pages.detent;
                 pages.detent = nearest;
-                SwipeOutcome {
-                    target: None,
+                let mut outcome = SwipeOutcome {
                     detent,
-                }
+                    ..SwipeOutcome::default()
+                };
+                pages.resist(&mut self.swipe, &mut outcome);
+                outcome
             }
         }
     }
