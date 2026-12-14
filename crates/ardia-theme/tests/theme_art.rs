@@ -219,7 +219,7 @@ fn sidebar_shading_guarantees_contrast_and_keeps_ink_near_a_tie() {
             .all(|surface| ink.contrast_ratio(surface) >= 4.499)
     );
     assert!((0.0..=1.0).contains(&treatment.shade.a));
-    let mut neutral = art.clone();
+    let mut neutral = art;
     neutral.points.truncate(1);
     neutral.points[0].color = ThemeColor::new(0.46, 0.46, 0.46, 1.0);
     assert!(neutral.sidebar(1.5, 0.3, 0.16, Some(true)).dark_ink);
