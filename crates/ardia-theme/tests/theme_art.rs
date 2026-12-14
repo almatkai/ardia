@@ -1,4 +1,6 @@
-use ardia_theme::theme_art::ThemeArt;
+use ardia_theme::theme_art::{
+    PatternInk, PatternKind, PhotoFilter, ThemeArt, ThemePattern, ThemePhoto,
+};
 use ardia_theme::{ProfileTheme, ThemeColor, ThemeStop};
 use serde_json::json;
 
@@ -19,6 +21,8 @@ fn art() -> ThemeArt {
         hardness: 10.0,
         transparency: 0.0,
         edges: None,
+        photo: None,
+        pattern: None,
     }
 }
 
@@ -56,6 +60,83 @@ fn sanitation_limits_points_and_keeps_the_rest_of_a_theme() {
     theme.look.stops = art().classic_stops();
     assert_eq!(ProfileTheme::sanitize(&theme.to_value()).unwrap(), theme);
     assert!(original.get("art").is_none());
+}
+
+#[test]
+fn layers_are_optional_bounded_and_independently_validated() {
+    let mut raw = json!(art());
+    assert!(raw.get("photo").is_none() && raw.get("pattern").is_none());
+    raw["pattern"] = json!({"kind":"grid", "scale":500, "opacity":-1, "ink":"dark"});
+    for file in [
+        "../x.jpg",
+        "/abs.jpg",
+        "a.gif",
+        "a\\b.png",
+        "a b.jpg",
+        &format!("{}.jpg", "a".repeat(93)),
+    ] {
+        raw["photo"] = json!({"file": file});
+        let result = ThemeArt::sanitize(&raw).unwrap();
+        assert_eq!(result.photo, None);
+        assert_eq!(
+            result.pattern,
+            Some(ThemePattern {
+                kind: PatternKind::Grid,
+                opacity: 0.0,
+                scale: 200.0,
+                ink: PatternInk::Dark
+            })
+        );
+    }
+    raw["pattern"] = json!({"kind":"unknown"});
+    raw["photo"] = json!({"file":"A_2-3.jpeg", "filterMode":"unknown", "blur":80, "filter":-2});
+    let result = ThemeArt::sanitize(&raw).unwrap();
+    assert_eq!(result.pattern, None);
+    assert_eq!(
+        result.photo,
+        Some(ThemePhoto {
+            file: "A_2-3.jpeg".into(),
+            blur: 40.0,
+            filter: 0.0,
+            filter_mode: PhotoFilter::Tint
+        })
+    );
+    raw["photo"] = json!({"file":"x.png"});
+    raw["pattern"] = json!({"kind":"dots"});
+    let result = ThemeArt::sanitize(&raw).unwrap();
+    assert_eq!(
+        result.photo,
+        Some(ThemePhoto {
+            file: "x.png".into(),
+            ..Default::default()
+        })
+    );
+    assert_eq!(result.pattern, Some(ThemePattern::default()));
+}
+
+#[test]
+fn layers_round_trip_through_json_and_profile_looks() {
+    let mut theme = ProfileTheme::starting(ardia_theme::ProfileColor::Green.spec().swatch);
+    for kind in PatternKind::ALL {
+        assert_eq!(PatternKind::from_key(kind.key()), Some(kind));
+        for filter_mode in PhotoFilter::ALL {
+            assert_eq!(PhotoFilter::from_key(filter_mode.key()), Some(filter_mode));
+            let mut art = art();
+            art.photo = Some(ThemePhoto {
+                file: "test.jpg".into(),
+                filter_mode,
+                ..Default::default()
+            });
+            art.pattern = Some(ThemePattern {
+                kind,
+                ..Default::default()
+            });
+            assert_eq!(serde_json::from_value::<ThemeArt>(json!(art)).unwrap(), art);
+            theme.look.stops = art.classic_stops();
+            theme.look.art = Some(art);
+            assert_eq!(ProfileTheme::sanitize(&theme.to_value()).unwrap(), theme);
+        }
+    }
 }
 
 #[test]

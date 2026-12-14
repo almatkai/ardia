@@ -915,6 +915,8 @@ fn preset(index: usize) -> ThemeArt {
         hardness: 10.0,
         transparency: 0.0,
         edges: Some(8.0),
+        photo: None,
+        pattern: None,
     }
 }
 
