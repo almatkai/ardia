@@ -7,7 +7,7 @@ pub use layers::{PatternInk, PatternKind, PhotoFilter, ThemePattern, ThemePhoto}
 
 pub const MAX_POINTS: usize = 10;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ThemeArt {
     pub points: Vec<ThemeStop>,
     pub hardness: f64,
@@ -18,6 +18,13 @@ pub struct ThemeArt {
     pub photo: Option<ThemePhoto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pattern: Option<ThemePattern>,
+}
+
+impl<'de> Deserialize<'de> for ThemeArt {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::sanitize(&Value::deserialize(deserializer)?)
+            .ok_or_else(|| serde::de::Error::custom("theme art needs at least one color point"))
+    }
 }
 
 fn unit(value: f64) -> f64 {

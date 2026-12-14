@@ -93,6 +93,10 @@ fn layers_are_optional_bounded_and_independently_validated() {
     let result = ThemeArt::sanitize(&raw).unwrap();
     assert_eq!(result.pattern, None);
     assert_eq!(
+        serde_json::from_value::<ThemeArt>(raw.clone()).unwrap(),
+        result
+    );
+    assert_eq!(
         result.photo,
         Some(ThemePhoto {
             file: "A_2-3.jpeg".into(),
