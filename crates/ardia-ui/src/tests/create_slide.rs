@@ -243,14 +243,13 @@ fn create_slide_theme_retargets_smoothly_and_cancel_restores_the_backdrop(cx: &m
         browser.window.as_str(),
         ardia_theme::ProfileColor::Green,
     );
+    let host = browser.host.clone();
     browser
         .handle
         .update(cx, |_, window, _| {
             let look =
                 crate::look::Look::new(&draft_state, browser.window.as_str(), window.appearance());
-            let viewport = window.viewport_size();
-            let expected =
-                look.backdrop_gradients([f32::from(viewport.width), f32::from(viewport.height)]);
+            let expected = look.backdrop_gradients(window, &*host);
             assert_eq!(green.gradients, expected);
         })
         .unwrap();

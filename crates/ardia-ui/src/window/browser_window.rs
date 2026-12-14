@@ -2874,6 +2874,7 @@ impl BrowserWindowView {
             window,
             crate::window::looks_active_in(window, cx),
             backdrop_frame(window, self.layout.as_ref()),
+            self.host.as_ref(),
         ) {
             self.backdrop.aim(spec, false, now);
             self.backdrop.override_gradients(Some(gradients));

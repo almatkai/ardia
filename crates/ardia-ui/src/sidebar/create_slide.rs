@@ -486,6 +486,7 @@ pub fn backdrop(
     window: &Window,
     active: bool,
     frame: [f32; 4],
+    host: &dyn crate::UiHost,
 ) -> Option<(gpui::BackdropLayerSpec, gpui::BackdropGradients)> {
     let draft = self::frame(window_id, state.sidebar_width(None))?;
     let [width, height, x, y] = frame;
@@ -495,10 +496,10 @@ pub fn backdrop(
         state,
         window_id,
         &draft.original,
-        window.appearance(),
+        window,
         active,
         frame,
-        viewport,
+        host,
     )?;
     let mut target = own.clone();
     let mut total = 0.0;
@@ -510,7 +511,7 @@ pub fn backdrop(
         let look = crate::look::Look::new(&state, window_id, window.appearance());
         let next = (
             look.backdrop_in(active, [width, height], [x, y]),
-            look.backdrop_gradients(viewport),
+            look.backdrop_gradients(window, host),
         );
         total += weight;
         target = crate::window::backdrop::blend_looks(
