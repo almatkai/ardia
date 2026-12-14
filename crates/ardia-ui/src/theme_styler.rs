@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use ardia_state::{ProfileId, WindowId};
 use ardia_theme::theme_art::{
-    MAX_POINTS, PatternInk, PatternKind, PhotoFilter, ThemeArt, ThemePattern,
+    MAX_POINTS, PatternInk, PatternKind, PhotoFilter, ThemeArt, ThemeEffects, ThemePattern,
 };
 use ardia_theme::{ProfileTheme, ThemeColor, ThemeTexture};
 use gpui::{
@@ -31,7 +31,7 @@ const PAD: f32 = 16.0;
 const LEFT: f32 = 300.0;
 const GUTTER: f32 = 20.0;
 const RIGHT: f32 = PANEL - PAD * 2.0 - LEFT - GUTTER;
-const PRESETS: usize = 8;
+pub(crate) const PRESETS: usize = 8;
 const TILE_GAP: f32 = 6.0;
 const TILE_W: f32 = 36.0;
 const TILE_H: f32 = 30.0;
@@ -45,11 +45,22 @@ enum Tab {
     Colour,
     Photo,
     Pattern,
-    Grain,
+    Effects,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Colour, Tab::Photo, Tab::Pattern, Tab::Grain];
+    const ALL: [Tab; 4] = [Tab::Colour, Tab::Photo, Tab::Pattern, Tab::Effects];
+}
+
+pub type DraftSink = Rc<dyn Fn(Option<ProfileTheme>, &mut Window, &mut App)>;
+
+pub fn open_draft(window_id: &WindowId, target: ThemeTarget, sink: DraftSink, cx: &mut App) {
+    let Some(handle) = crate::window::WindowRegistry::get(window_id, cx) else {
+        return;
+    };
+    let _ = handle.update(cx, |browser, window, cx| {
+        browser.open_theme_styler_for(target, Some(sink), window, cx);
+    });
 }
 
 pub fn open(window_id: &WindowId, profile: &ProfileId, cx: &mut App) {
@@ -83,6 +94,7 @@ pub struct ThemeStyler {
     presets: Option<(f64, Vec<Arc<gpui::Image>>)>,
     pattern_tiles: Option<(PatternInk, Vec<Arc<gpui::Image>>)>,
     tab: Tab,
+    draft: Option<DraftSink>,
 }
 
 impl ThemeStyler {
@@ -131,6 +143,21 @@ impl ThemeStyler {
             presets: None,
             pattern_tiles: None,
             tab: Tab::Colour,
+            draft: None,
+        }
+    }
+
+    pub fn drafting(mut self, sink: Option<DraftSink>) -> Self {
+        self.draft = sink;
+        self
+    }
+
+    fn store(&self, theme: Option<ProfileTheme>, window: &mut Window, cx: &mut Context<Self>) {
+        match &self.draft {
+            Some(sink) => sink(theme, window, cx),
+            None => self
+                .emit
+                .send(store_theme(&self.target.profile, theme), window, cx),
         }
     }
 
@@ -151,8 +178,7 @@ impl ThemeStyler {
         } else {
             next.look = self.theme.look.clone();
         }
-        self.emit
-            .send(store_theme(&self.target.profile, Some(next)), window, cx);
+        self.store(Some(next), window, cx);
         cx.notify();
     }
 
@@ -215,11 +241,7 @@ impl ThemeStyler {
 
     pub(crate) fn close(&self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {
         if cancel && self.dirty {
-            self.emit.send(
-                store_theme(&self.target.profile, self.target.stored.as_deref().cloned()),
-                window,
-                cx,
-            );
+            self.store(self.target.stored.as_deref().cloned(), window, cx);
         }
         self.emit.send(Msg::Command(CLOSE.into()), window, cx);
     }
@@ -395,6 +417,7 @@ impl ThemeStyler {
                         scale: 200.0,
                         ink,
                     }),
+                    effects: ThemeEffects::default(),
                 };
                 let big = crate::theme_mesh::raster(&art, [400.0, 250.0]);
                 let width = ((TILE_W * 2.0) as usize).min(big.width);
@@ -570,13 +593,13 @@ impl ThemeStyler {
                 ),
         )
         .child(self.slider(
-            "Blur",
-            photo.blur,
-            40.0,
-            " px",
+            "Opacity",
+            photo.opacity,
+            100.0,
+            "%",
             |this, v| {
                 if let Some(photo) = &mut this.art.photo {
-                    photo.blur = v;
+                    photo.opacity = v;
                 }
             },
             cx,
@@ -757,15 +780,54 @@ impl ThemeStyler {
         pane.into_any_element()
     }
 
-    fn grain_pane(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn effects_pane(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let texture = ThemeTexture::ALL
             .iter()
             .position(|texture| *texture == self.theme.look.texture)
             .unwrap_or(0);
-        div()
+        let effects = self.art.effects;
+        let background = div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(6.0))
+            .child(self.group_label("Whole background", None))
+            .child(self.slider(
+                "Blur",
+                effects.blur,
+                40.0,
+                " px",
+                |this, v| this.art.effects.blur = v,
+                cx,
+            ))
+            .child(self.slider(
+                "Transparency",
+                self.art.transparency,
+                100.0,
+                "%",
+                |this, v| this.art.transparency = v,
+                cx,
+            ))
+            .child(self.ranged(
+                "Brightness",
+                effects.brightness,
+                -50.0,
+                50.0,
+                "%",
+                |this, v| this.art.effects.brightness = v,
+                cx,
+            ))
+            .child(self.slider(
+                "Saturation",
+                effects.saturation,
+                200.0,
+                "%",
+                |this, v| this.art.effects.saturation = v,
+                cx,
+            ));
+        let grain = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
             .child(self.group_label("Texture", None))
             .child(self.choice_row(
                 "styler-texture",
@@ -787,7 +849,13 @@ impl ThemeStyler {
                 "%",
                 |this, v| this.theme.look.grain = v / 100.0,
                 cx,
-            ))
+            ));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(20.0))
+            .child(background)
+            .child(grain)
             .into_any_element()
     }
 
@@ -1386,14 +1454,6 @@ impl Render for ThemeStyler {
                 cx,
             ))
             .child(self.slider(
-                "Transparency",
-                self.art.transparency,
-                100.0,
-                "%",
-                |this, v| this.art.transparency = v,
-                cx,
-            ))
-            .child(self.slider(
                 "Edges",
                 self.art.edges.unwrap_or(self.target.default_edges),
                 20.0,
@@ -1411,7 +1471,7 @@ impl Render for ThemeStyler {
             Tab::Colour => right.child(colour).child(blend),
             Tab::Photo => right.child(self.photo_pane(cx)),
             Tab::Pattern => right.child(self.pattern_pane(window, cx)),
-            Tab::Grain => right.child(self.grain_pane(cx)),
+            Tab::Effects => right.child(self.effects_pane(cx)),
         };
         let tabs = {
             let entity = cx.entity().downgrade();
@@ -1429,7 +1489,7 @@ impl Render for ThemeStyler {
                         .option("Colour", None)
                         .option("Photo", None)
                         .option("Pattern", None)
-                        .option("Grain", None)
+                        .option("Effects", None)
                         .on_select(move |index, _, cx| {
                             let _ = entity.update(cx, |this, cx| {
                                 this.tab = Tab::ALL[index];
@@ -1617,7 +1677,15 @@ impl Render for ThemeStyler {
     }
 }
 
-fn preset(index: usize) -> ThemeArt {
+pub(crate) fn preset_theme(index: usize, color: ardia_theme::ProfileColor) -> ProfileTheme {
+    let mut theme = ProfileTheme::starting(color.spec().swatch);
+    let art = preset(index);
+    theme.look.stops = art.classic_stops();
+    theme.look.art = Some(art);
+    theme
+}
+
+pub(crate) fn preset(index: usize) -> ThemeArt {
     let colors = [
         [0xe5484d, 0xf2913a, 0x67c95a, 0x3b7cf0, 0xf0c24a],
         [0xf3cfa8, 0xe58f6a, 0x8d3f45, 0x3a2430, 0x8d3f45],
@@ -1654,6 +1722,7 @@ fn preset(index: usize) -> ThemeArt {
         edges: Some(8.0),
         photo: None,
         pattern: None,
+        effects: ThemeEffects::default(),
     }
 }
 

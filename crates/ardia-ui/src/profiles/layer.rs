@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::Arc;
 
 use ardia_state::{Action, ProfileId, ProfilePatch, WindowId};
@@ -235,7 +236,7 @@ impl PeopleLayer {
         let draft = crate::sidebar::create_slide::draft_state(
             &state,
             self.window_id.as_str(),
-            sheet.form.color,
+            sheet.form.draft(),
         );
         let look = Look::new(&draft, self.window_id.as_str(), window.appearance());
         let p = &look.ink().p;
@@ -290,6 +291,8 @@ impl PeopleLayer {
                 share_with: current,
                 icon: None,
                 person: None,
+                preset: None,
+                theme: None,
             },
             moving,
             person_expanded: false,
@@ -399,11 +402,53 @@ impl PeopleLayer {
             edit(&mut sheet.form);
             crate::sidebar::create_slide::edit(
                 self.window_id.as_str(),
-                sheet.form.color,
+                sheet.form.draft(),
                 sheet.form.icon.clone(),
             );
             cx.notify();
         }
+    }
+
+    pub fn customize_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.create.as_ref() else {
+            return;
+        };
+        let state = self.host.store().snapshot();
+        let Some(profile) = state
+            .window(self.window_id.as_str())
+            .map(|w| w.profile_id.clone())
+        else {
+            return;
+        };
+        let Some(mut target) = crate::settings::theme_section::ThemeTarget::from_state(
+            &state,
+            &profile,
+            crate::look::system_dark(window.appearance()),
+        ) else {
+            return;
+        };
+        let typed = sheet.input.read(cx).text().trim().to_owned();
+        target.name = if typed.is_empty() {
+            crate::i18n::t("New Space").to_string()
+        } else {
+            typed
+        };
+        target.preset = sheet.form.color;
+        target.original = ardia_theme::ProfileTheme::starting(sheet.form.color.spec().swatch);
+        target.stored = sheet.form.draft().theme();
+        let layer = cx.entity().downgrade();
+        let sink: crate::theme_styler::DraftSink = Rc::new(move |theme, _, cx| {
+            let _ = layer.update(cx, |layer, cx| {
+                layer.edit_form(
+                    |form| {
+                        form.theme = theme.map(Arc::new);
+                        form.preset = None;
+                    },
+                    cx,
+                )
+            });
+        });
+        crate::theme_styler::open_draft(&self.window_id, target, sink, cx);
     }
 
     pub fn open_form_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -508,6 +553,7 @@ impl PeopleLayer {
                         color: Some(sheet.form.color),
                         icon: matches!(sheet.kind, CreateKind::Space(_))
                             .then(|| sheet.form.icon.clone()),
+                        theme: sheet.form.draft().theme().map(Some),
                         ..ProfilePatch::default()
                     },
                 });

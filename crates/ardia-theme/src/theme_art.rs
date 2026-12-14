@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod layers;
-pub use layers::{PatternInk, PatternKind, PhotoFilter, ThemePattern, ThemePhoto};
+pub use layers::{PatternInk, PatternKind, PhotoFilter, ThemeEffects, ThemePattern, ThemePhoto};
 
 pub const MAX_POINTS: usize = 10;
 
@@ -18,6 +18,8 @@ pub struct ThemeArt {
     pub photo: Option<ThemePhoto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pattern: Option<ThemePattern>,
+    #[serde(default, skip_serializing_if = "ThemeEffects::is_plain")]
+    pub effects: ThemeEffects,
 }
 
 impl<'de> Deserialize<'de> for ThemeArt {
@@ -74,6 +76,13 @@ impl ThemeArt {
             points,
             photo: fields.get("photo").and_then(ThemePhoto::sanitize),
             pattern: fields.get("pattern").and_then(ThemePattern::sanitize),
+            effects: ThemeEffects::sanitize(
+                fields.get("effects"),
+                fields
+                    .get("photo")
+                    .and_then(|photo| photo.get("blur"))
+                    .and_then(Value::as_f64),
+            ),
             hardness: percent("hardness", 10.0),
             transparency: percent("transparency", 0.0),
             edges: fields
@@ -101,6 +110,7 @@ impl ThemeArt {
             edges: None,
             photo: None,
             pattern: None,
+            effects: ThemeEffects::default(),
         }
     }
 

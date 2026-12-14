@@ -259,3 +259,68 @@ fn choosing_another_profile_preserves_the_space_draft_and_existing_spaces(cx: &m
         );
     }
 }
+
+#[gpui::test]
+fn a_preset_chosen_on_the_page_becomes_the_new_space_theme(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    let owner = people(&browser.state())[0].clone();
+    for msg in item(&browser, "New Space…").msgs {
+        send(&browser, cx, msg);
+    }
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(800));
+    browser.redraw(cx);
+    for index in 0..crate::theme_styler::PRESETS {
+        let selector = Box::leak(format!("create-preset:{index}").into_boxed_str());
+        assert!(browser.bounds(cx, selector).is_some(), "{selector}");
+    }
+    browser.click(cx, "create-preset:3");
+    browser.click(cx, "create-color:green");
+    browser.click(cx, "create-preset:2");
+    browser.click(cx, "create-person-selector");
+    let selector = Box::leak(format!("create-person:{}", owner.key).into_boxed_str());
+    browser.click(cx, selector);
+    browser.typed(cx, "Drone");
+    browser.click(cx, "create-confirm");
+    let state = browser.state();
+    let created = state
+        .profiles
+        .values()
+        .find(|space| space.name == "Drone")
+        .unwrap();
+    let theme = created.theme.as_deref().unwrap();
+    assert_eq!(
+        theme.look.art.as_ref().unwrap().points,
+        crate::theme_styler::preset(2).points
+    );
+    assert_eq!(
+        created.color,
+        ardia_state::profiles::ColorChoice::Preset(ardia_theme::ProfileColor::Green)
+    );
+}
+
+#[gpui::test]
+fn a_colour_dot_clears_the_preset_and_creates_a_plain_space(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    let owner = people(&browser.state())[0].clone();
+    for msg in item(&browser, "New Space…").msgs {
+        send(&browser, cx, msg);
+    }
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(800));
+    browser.redraw(cx);
+    browser.click(cx, "create-preset:5");
+    browser.click(cx, "create-color:green");
+    browser.click(cx, "create-person-selector");
+    let selector = Box::leak(format!("create-person:{}", owner.key).into_boxed_str());
+    browser.click(cx, selector);
+    browser.typed(cx, "Plain");
+    browser.click(cx, "create-confirm");
+    let state = browser.state();
+    let created = state
+        .profiles
+        .values()
+        .find(|space| space.name == "Plain")
+        .unwrap();
+    assert!(created.theme.is_none());
+}

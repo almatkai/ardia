@@ -89,7 +89,7 @@ fn photo_endpoints_match_source_and_mesh_and_bad_files_fall_back() {
 }
 
 #[test]
-fn blur_smooths_local_variation_and_survives_filter_and_pattern_edits() {
+fn blur_smooths_the_whole_background_and_survives_filter_and_pattern_edits() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("checker.png");
     checker(&file);
@@ -100,8 +100,7 @@ fn blur_smooths_local_variation_and_survives_filter_and_pattern_edits() {
         ..Default::default()
     });
     let sharp = layers(&art, SIZE, Some(&file));
-    art.photo.as_mut().unwrap().blur = 40.0;
-    let before = photo::BLUR_COUNT.get();
+    art.effects.blur = 40.0;
     let soft = layers(&art, SIZE, Some(&file));
     let variation = |image: &BackdropRaster| {
         image
@@ -120,7 +119,82 @@ fn blur_smooths_local_variation_and_survives_filter_and_pattern_edits() {
     let tinted = layers(&art, SIZE, Some(&file));
     assert_ne!(tinted.rgba, patterned.rgba);
     assert!(Arc::ptr_eq(&tinted, &layers(&art, SIZE, Some(&file))));
-    assert_eq!(photo::BLUR_COUNT.get(), before + 1);
+    art.photo = None;
+    art.pattern = Some(ThemePattern {
+        opacity: 100.0,
+        ..Default::default()
+    });
+    let crisp_dots = {
+        let mut plain = art.clone();
+        plain.effects.blur = 0.0;
+        layers(&plain, SIZE, None)
+    };
+    assert!(variation(&layers(&art, SIZE, None)) < variation(&crisp_dots) / 2);
+}
+
+#[test]
+fn photo_opacity_fades_the_photo_into_the_colours() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("checker.png");
+    checker(&file);
+    let mut art = art();
+    let mesh = layers(&art, SIZE, None);
+    art.photo = Some(ThemePhoto {
+        file: "checker.png".into(),
+        filter: 0.0,
+        ..Default::default()
+    });
+    let full = layers(&art, SIZE, Some(&file));
+    art.photo.as_mut().unwrap().opacity = 0.0;
+    assert_eq!(layers(&art, SIZE, Some(&file)).rgba, mesh.rgba);
+    art.photo.as_mut().unwrap().opacity = 50.0;
+    let half = layers(&art, SIZE, Some(&file));
+    for ((h, f), m) in half
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(full.rgba.as_chunks::<4>().0)
+        .zip(mesh.rgba.as_chunks::<4>().0)
+    {
+        for c in 0..3 {
+            let expected = (f32::from(f[c]) + f32::from(m[c])) / 2.0;
+            assert!((f32::from(h[c]) - expected).abs() <= 1.0);
+        }
+    }
+}
+
+#[test]
+fn brightness_and_saturation_tone_every_layer_and_keep_alpha() {
+    let mut art = art();
+    art.transparency = 40.0;
+    let mesh = raster(&art, SIZE);
+    let mean = |image: &BackdropRaster| {
+        image
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2]))
+            .sum::<u64>()
+    };
+    art.effects.brightness = 30.0;
+    let bright = raster(&art, SIZE);
+    assert!(mean(&bright) > mean(&mesh));
+    art.effects.brightness = 0.0;
+    art.effects.saturation = 0.0;
+    let gray = raster(&art, SIZE);
+    for (g, m) in gray
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(mesh.rgba.as_chunks::<4>().0)
+    {
+        assert_eq!(g[3], m[3]);
+        assert!(g[0].abs_diff(g[1]) <= 1 && g[1].abs_diff(g[2]) <= 1);
+        assert!(g[..3].iter().all(|&v| v <= g[3]));
+    }
 }
 
 #[test]
@@ -161,9 +235,9 @@ fn layered_raster_timing() {
     let mut art = art();
     art.photo = Some(ThemePhoto {
         file: "checker.png".into(),
-        blur: 24.0,
         ..Default::default()
     });
+    art.effects.blur = 24.0;
     art.pattern = Some(ThemePattern::default());
     let mut times = Vec::new();
     for i in 0..31 {

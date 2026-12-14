@@ -6,7 +6,7 @@ use ardia_theme::ProfileColor;
 use ardia_theme::tokens::{radius, space};
 use gpui::{
     AnyElement, Context, Entity, FontWeight, IntoElement, ParentElement, SharedString, Styled, div,
-    prelude::*,
+    img, prelude::*,
 };
 
 use crate::host::UiHost;
@@ -26,6 +26,31 @@ pub const CHOICE_SIZE: f32 = 30.0;
 pub const CHOICE_GAP: f32 = 4.0;
 pub const PERSON_ROW: f32 = 30.0;
 pub const PERSON_BADGE: f32 = 18.0;
+pub const PRESET_COLUMNS: usize = 4;
+pub const PRESET_GAP: f32 = 6.0;
+pub const PRESET_RING: f32 = 2.0;
+pub const PRESET_ASPECT: f32 = 0.62;
+
+thread_local! {
+    static PRESET_TILES: std::cell::RefCell<Vec<std::sync::Arc<gpui::Image>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn preset_tiles() -> Vec<std::sync::Arc<gpui::Image>> {
+    PRESET_TILES.with_borrow_mut(|tiles| {
+        if tiles.is_empty() {
+            *tiles = (0..crate::theme_styler::PRESETS)
+                .map(|index| {
+                    crate::theme_mesh::image(crate::theme_mesh::raster(
+                        &crate::theme_styler::preset(index),
+                        [160.0, 160.0 * PRESET_ASPECT],
+                    ))
+                })
+                .collect();
+        }
+        tiles.clone()
+    })
+}
 
 pub const SPACE_ICONS: [&str; 15] = [
     "💼", "🏠", "🎨", "📚", "🎮", "🎧", "✈️", "🧪", "💡", "🛒", "🌿", "🍳", "🏃", "⭐", "🔥",
@@ -323,12 +348,61 @@ pub fn render(
     });
 
     let color = form.color;
+    let custom = form.theme.is_some();
+    let chosen = form.preset.filter(|_| !custom);
+    let tile_width =
+        ((inner - PRESET_GAP * (PRESET_COLUMNS as f32 - 1.0)) / PRESET_COLUMNS as f32).floor();
+    let preset_grid = div().flex().flex_wrap().gap(px(PRESET_GAP)).children(
+        preset_tiles()
+            .into_iter()
+            .enumerate()
+            .map(|(index, image)| {
+                let selected = chosen == Some(index);
+                div()
+                    .id(SharedString::from(format!("create-preset:{index}")))
+                    .debug_selector(move || format!("create-preset:{index}"))
+                    .a11y(
+                        Role::Button,
+                        format!("{} {}", crate::i18n::t("Preset"), index + 1),
+                    )
+                    .w(px(tile_width))
+                    .h(px((tile_width * PRESET_ASPECT).round()))
+                    .p(px(PRESET_RING))
+                    .rounded(px(radius::control() + PRESET_RING))
+                    .border(px(PRESET_RING))
+                    .border_color(if selected {
+                        p.text
+                    } else {
+                        p.text.opacity(0.0)
+                    })
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .size_full()
+                            .rounded(px(radius::control() - 1.0))
+                            .overflow_hidden()
+                            .border(px(1.))
+                            .border_color(p.hairline)
+                            .child(img(image).size_full().object_fit(gpui::ObjectFit::Cover)),
+                    )
+                    .on_click(cx.listener(move |layer, _, _, cx| {
+                        layer.edit_form(
+                            |form| {
+                                form.preset = Some(index);
+                                form.theme = None;
+                            },
+                            cx,
+                        )
+                    }))
+            }),
+    );
     let swatches = div()
         .flex_none()
         .flex()
         .flex_col()
         .gap(px(space::S))
         .child(label("Theme", p))
+        .child(preset_grid)
         .child(
             div()
                 .flex()
@@ -340,14 +414,40 @@ pub fn render(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .child(create::swatch(choice, color == choice))
+                        .child(create::swatch(
+                            choice,
+                            !custom && chosen.is_none() && color == choice,
+                        ))
                         .id(SharedString::from(format!("create-color:{}", choice.key())))
                         .debug_selector(move || format!("create-color:{}", choice.key()))
                         .cursor_pointer()
                         .on_click(cx.listener(move |layer, _, _, cx| {
-                            layer.edit_form(|form| form.color = choice, cx)
+                            layer.edit_form(
+                                |form| {
+                                    form.color = choice;
+                                    form.preset = None;
+                                    form.theme = None;
+                                },
+                                cx,
+                            )
                         }))
                 })),
+        )
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .debug_selector(|| "create-customize-theme".into())
+                .child(
+                    PushButton::new("create-customize-theme", "Customize Theme…", p)
+                        .icon(crate::primitives::icons::Icon::Sliders)
+                        .height(ardia_theme::layout::sidebar::row_height())
+                        .corner(radius::tile())
+                        .on_click(
+                            cx.listener(|layer, _, window, cx| layer.customize_theme(window, cx)),
+                        ),
+                ),
         );
 
     let buttons = div()

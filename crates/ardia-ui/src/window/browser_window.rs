@@ -647,6 +647,16 @@ impl BrowserWindowView {
         ) else {
             return;
         };
+        self.open_theme_styler_for(target, None, window, cx);
+    }
+
+    pub fn open_theme_styler_for(
+        &mut self,
+        target: crate::settings::theme_section::ThemeTarget,
+        draft: Option<crate::theme_styler::DraftSink>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.close_panel(window, cx);
         let emit = self.emit.clone();
         let p = self.look.surface().p;
@@ -659,6 +669,7 @@ impl BrowserWindowView {
                 window,
                 cx,
             )
+            .drafting(draft)
         }));
         cx.notify();
     }

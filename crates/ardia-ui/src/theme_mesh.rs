@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use rayon::prelude::*;
 
+mod effects;
 mod pattern;
 mod photo;
 
@@ -56,17 +57,19 @@ pub(super) fn layers(art: &ThemeArt, size: [f32; 2], path: Option<&Path>) -> Arc
         let mut mesh = art.clone();
         mesh.photo = None;
         mesh.pattern = None;
+        mesh.effects = Default::default();
         let base = enlarged(&mesh, dims);
         let mut image = (*base).clone();
         if let Some(layer) = &art.photo
             && let Some(path) = path
-            && let Some(photo) = photo::load(path, dims, layer.blur)
+            && let Some(photo) = photo::load(path, dims)
         {
             photo::composite(&mut image.rgba, &photo, layer);
         }
         if let Some(layer) = art.pattern.filter(|p| p.opacity > 0.0) {
             pattern::draw(&mut image.rgba, dims, layer);
         }
+        effects::apply(&mut image.rgba, dims, art.effects);
         let image = Arc::new(image);
         remember(
             cache,
@@ -149,7 +152,7 @@ fn plain(art: &ThemeArt, size: [f32; 2]) -> Arc<BackdropRaster> {
         let image = Arc::new(BackdropRaster {
             width,
             height,
-            rgba: art.render(width, height),
+            rgba: rendered(art, width, height),
         });
         remember(
             &mut cache,
@@ -158,6 +161,14 @@ fn plain(art: &ThemeArt, size: [f32; 2]) -> Arc<BackdropRaster> {
         );
         image
     })
+}
+
+fn rendered(art: &ThemeArt, width: usize, height: usize) -> Vec<u8> {
+    let mut mesh = art.clone();
+    mesh.effects = Default::default();
+    let mut rgba = mesh.render(width, height);
+    effects::apply(&mut rgba, [width, height], art.effects);
+    rgba
 }
 
 pub fn sample(image: &BackdropRaster, x: f32, y: f32) -> gpui::Rgba {

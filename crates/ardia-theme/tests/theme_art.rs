@@ -1,5 +1,5 @@
 use ardia_theme::theme_art::{
-    PatternInk, PatternKind, PhotoFilter, ThemeArt, ThemePattern, ThemePhoto,
+    PatternInk, PatternKind, PhotoFilter, ThemeArt, ThemeEffects, ThemePattern, ThemePhoto,
 };
 use ardia_theme::{ProfileTheme, ThemeColor, ThemeStop};
 use serde_json::json;
@@ -23,6 +23,7 @@ fn art() -> ThemeArt {
         edges: None,
         photo: None,
         pattern: None,
+        effects: ThemeEffects::default(),
     }
 }
 
@@ -100,11 +101,25 @@ fn layers_are_optional_bounded_and_independently_validated() {
         result.photo,
         Some(ThemePhoto {
             file: "A_2-3.jpeg".into(),
-            blur: 40.0,
+            opacity: 100.0,
             filter: 0.0,
             filter_mode: PhotoFilter::Tint
         })
     );
+    assert_eq!(result.effects.blur, 40.0);
+    let mut fresh = raw.clone();
+    fresh["effects"] = json!({"blur": 12, "brightness": 90, "saturation": -4});
+    fresh["photo"] = json!({"file":"x.png", "blur": 30, "opacity": 140});
+    let fresh = ThemeArt::sanitize(&fresh).unwrap();
+    assert_eq!(
+        fresh.effects,
+        ThemeEffects {
+            blur: 12.0,
+            brightness: 50.0,
+            saturation: 0.0
+        }
+    );
+    assert_eq!(fresh.photo.unwrap().opacity, 100.0);
     raw["photo"] = json!({"file":"x.png"});
     raw["pattern"] = json!({"kind":"dots"});
     let result = ThemeArt::sanitize(&raw).unwrap();

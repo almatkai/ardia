@@ -26,14 +26,40 @@ struct WindowState {
     landing: Option<ProfileId>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct DraftLook {
+    pub color: ProfileColor,
+    pub preset: Option<usize>,
+    pub theme: Option<Arc<ardia_theme::ProfileTheme>>,
+}
+
+impl From<ProfileColor> for DraftLook {
+    fn from(color: ProfileColor) -> Self {
+        Self {
+            color,
+            preset: None,
+            theme: None,
+        }
+    }
+}
+
+impl DraftLook {
+    pub fn theme(&self) -> Option<Arc<ardia_theme::ProfileTheme>> {
+        self.theme.clone().or_else(|| {
+            self.preset
+                .map(|index| Arc::new(crate::theme_styler::preset_theme(index, self.color)))
+        })
+    }
+}
+
 struct Slide {
     original: ProfileId,
     person: bool,
-    color: ProfileColor,
+    color: DraftLook,
     icon: Option<String>,
     committed: Option<ProfileId>,
     order: Vec<ProfileId>,
-    color_from: Vec<(ProfileColor, f32)>,
+    color_from: Vec<(DraftLook, f32)>,
     color_motion: SwipePager,
     motion: SwipePager,
     closing: bool,
@@ -67,7 +93,7 @@ impl Render for CreatePage {
 pub struct Frame {
     pub progress: f32,
     pub person: bool,
-    pub colors: Vec<(ProfileColor, f32)>,
+    pub colors: Vec<(DraftLook, f32)>,
     pub original: ProfileId,
     pub icon: Option<String>,
     pub committed: Option<ProfileId>,
@@ -126,11 +152,11 @@ pub fn open(
         states.entry(window.to_owned()).or_default().slide = Some(Slide {
             original,
             person,
-            color,
+            color: color.into(),
             icon: None,
             committed: None,
             order,
-            color_from: vec![(color, 1.0)],
+            color_from: vec![(color.into(), 1.0)],
             color_motion: SwipePager::new(1.0, 1.0),
             motion,
             closing: false,
@@ -235,11 +261,15 @@ pub fn leave(window: &str, shown: &ProfileId, order: Vec<ProfileId>, still: bool
     })
 }
 
-pub fn edit(window: &str, color: ProfileColor, icon: Option<String>) {
+pub fn edit(window: &str, color: DraftLook, icon: Option<String>) {
     STATES.with_borrow_mut(|states| {
         if let Some(slide) = states.get_mut(window).and_then(|s| s.slide.as_mut()) {
             slide.icon = icon;
-            if slide.color != color {
+            if color.theme.is_some() && slide.color.theme.is_some() {
+                slide.color = color;
+                slide.color_from.clear();
+                slide.color_motion.place(1.0);
+            } else if slide.color != color {
                 slide.color_from = slide.colors();
                 slide.color = color;
                 slide.color_motion.place(0.0);
@@ -324,12 +354,17 @@ pub fn step(window: &str, cx: &mut gpui::App) -> bool {
     })
 }
 
-pub fn draft_state(state: &BrowserState, window: &str, color: ProfileColor) -> BrowserState {
+pub fn draft_state(state: &BrowserState, window: &str, look: impl Into<DraftLook>) -> BrowserState {
+    let look = look.into();
     let mut draft = state.clone();
     if let Some(id) = state.window(window).map(|w| &w.profile_id) {
         let profiles = Arc::make_mut(&mut draft.profiles);
         if let Some(profile) = profiles.get_mut(id) {
-            Arc::make_mut(profile).color = ardia_state::profiles::ColorChoice::Preset(color);
+            let profile = Arc::make_mut(profile);
+            profile.color = ardia_state::profiles::ColorChoice::Preset(look.color);
+            if let Some(theme) = look.theme() {
+                profile.theme = Some(theme);
+            }
         }
     }
     draft
@@ -355,7 +390,7 @@ pub fn take_landing(window: &str, profile: &ProfileId) -> bool {
 }
 
 impl Slide {
-    fn colors(&mut self) -> Vec<(ProfileColor, f32)> {
+    fn colors(&mut self) -> Vec<(DraftLook, f32)> {
         let progress = self
             .color_motion
             .position(super::motion_clock::now())
@@ -363,10 +398,10 @@ impl Slide {
         let mut colors: Vec<_> = self
             .color_from
             .iter()
-            .map(|(color, weight)| (*color, weight * (1.0 - progress)))
-            .filter(|(_, weight)| *weight > 0.0001)
+            .filter(|(_, weight)| weight * (1.0 - progress) > 0.0001)
+            .map(|(color, weight)| (color.clone(), weight * (1.0 - progress)))
             .collect();
-        colors.push((self.color, progress));
+        colors.push((self.color.clone(), progress));
         colors
     }
 }

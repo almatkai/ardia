@@ -98,7 +98,7 @@ pub enum PatternInk {
 #[serde(default, rename_all = "camelCase")]
 pub struct ThemePhoto {
     pub file: String,
-    pub blur: f64,
+    pub opacity: f64,
     pub filter: f64,
     pub filter_mode: PhotoFilter,
 }
@@ -107,7 +107,7 @@ impl Default for ThemePhoto {
     fn default() -> Self {
         Self {
             file: String::new(),
-            blur: 0.0,
+            opacity: 100.0,
             filter: 35.0,
             filter_mode: PhotoFilter::Tint,
         }
@@ -133,7 +133,7 @@ impl ThemePhoto {
         let defaults = Self::default();
         Some(Self {
             file: file.to_owned(),
-            blur: number(&value["blur"], defaults.blur, 0.0, 40.0),
+            opacity: number(&value["opacity"], defaults.opacity, 0.0, 100.0),
             filter: number(&value["filter"], defaults.filter, 0.0, 100.0),
             filter_mode: value["filterMode"]
                 .as_str()
@@ -176,6 +176,51 @@ impl ThemePattern {
                 PatternInk::Light
             },
         })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemeEffects {
+    pub blur: f64,
+    pub brightness: f64,
+    pub saturation: f64,
+}
+
+impl Default for ThemeEffects {
+    fn default() -> Self {
+        Self {
+            blur: 0.0,
+            brightness: 0.0,
+            saturation: 100.0,
+        }
+    }
+}
+
+impl ThemeEffects {
+    pub fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn tone_is_plain(&self) -> bool {
+        self.brightness == 0.0 && self.saturation == 100.0
+    }
+
+    pub(super) fn sanitize(value: Option<&Value>, legacy_blur: Option<f64>) -> Self {
+        let defaults = Self::default();
+        let Some(value) = value else {
+            return Self {
+                blur: legacy_blur
+                    .filter(|v| v.is_finite())
+                    .map_or(0.0, |v| v.clamp(0.0, 40.0)),
+                ..defaults
+            };
+        };
+        Self {
+            blur: number(&value["blur"], defaults.blur, 0.0, 40.0),
+            brightness: number(&value["brightness"], defaults.brightness, -50.0, 50.0),
+            saturation: number(&value["saturation"], defaults.saturation, 0.0, 200.0),
+        }
     }
 }
 

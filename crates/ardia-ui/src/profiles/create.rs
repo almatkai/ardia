@@ -32,6 +32,18 @@ pub struct CreateForm {
     pub share_with: Option<ProfileId>,
     pub icon: Option<String>,
     pub person: Option<String>,
+    pub preset: Option<usize>,
+    pub theme: Option<std::sync::Arc<ardia_theme::ProfileTheme>>,
+}
+
+impl CreateForm {
+    pub fn draft(&self) -> crate::sidebar::create_slide::DraftLook {
+        crate::sidebar::create_slide::DraftLook {
+            color: self.color,
+            preset: self.preset,
+            theme: self.theme.clone(),
+        }
+    }
 }
 
 pub fn share_title(single: bool) -> &'static str {

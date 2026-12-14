@@ -2380,5 +2380,9 @@
  "Couldn’t import this photo": "无法导入这张照片",
  "Choose a readable image up to 30 MB and check that storage is available.": "请选择不超过 30 MB 的可读取图片，并确认存储空间充足。",
  "Mode": "模式",
- "Colour wheel": "色轮"
+ "Colour wheel": "色轮",
+ "Effects": "效果",
+ "Brightness": "亮度",
+ "Whole background": "整个背景",
+ "Customize Theme…": "自定主题…"
 }

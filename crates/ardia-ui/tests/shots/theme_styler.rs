@@ -24,7 +24,7 @@ pub(super) fn shoot_the_theme_styler_in_light_and_dark() {
             .update(|cx| ardia_ui::theme_styler::open(&window, &profile, cx));
         shot.settle();
         shot.save(&format!("theme-styler-{mode}"), 0, 2000);
-        for (index, tab) in ["photo", "pattern", "grain"].into_iter().enumerate() {
+        for (index, tab) in ["photo", "pattern", "effects"].into_iter().enumerate() {
             let tabs = bounds_of(&mut shot, "styler-tabs");
             let at = gpui::point(
                 tabs.left() + tabs.size.width * ((index as f32 + 1.5) / 4.0),
@@ -37,7 +37,7 @@ pub(super) fn shoot_the_theme_styler_in_light_and_dark() {
                 click(&mut shot, tile.center(), 1);
                 shot.settle();
             }
-            if tab == "grain" {
+            if tab == "effects" {
                 let texture = bounds_of(&mut shot, "styler-texture-row");
                 click(
                     &mut shot,

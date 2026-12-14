@@ -268,3 +268,57 @@ fn the_colour_wheel_sets_hue_and_saturation_and_keeps_lightness(cx: &mut TestApp
     browser.click(cx, "styler-cancel");
     assert_eq!(stored(&browser), original);
 }
+
+fn slide_to(browser: &Browser, cx: &mut TestAppContext, label: &str, fraction: f32) {
+    let row = browser
+        .bounds(
+            cx,
+            Box::leak(format!("styler-{label}-row").into_boxed_str()),
+        )
+        .unwrap();
+    let start = row.left() + px(92.0);
+    let end = row.right() - px(48.0);
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_click(
+        point(start + (end - start) * fraction, row.center().y),
+        Modifiers::none(),
+    );
+    visual.run_until_parked();
+    browser.redraw(cx);
+}
+
+#[gpui::test]
+fn the_effects_tab_tunes_the_whole_background(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let original = stored(&browser);
+    open(&browser, cx);
+    assert!(browser.bounds(cx, "styler-Hardness-row").is_some());
+    assert!(browser.bounds(cx, "styler-Transparency-row").is_none());
+    pick_tab(&browser, cx, 3);
+    for label in ["Blur", "Transparency", "Brightness", "Saturation", "Amount"] {
+        assert!(
+            browser
+                .bounds(
+                    cx,
+                    Box::leak(format!("styler-{label}-row").into_boxed_str())
+                )
+                .is_some(),
+            "{label}"
+        );
+    }
+    slide_to(&browser, cx, "Blur", 0.95);
+    slide_to(&browser, cx, "Brightness", 0.0);
+    slide_to(&browser, cx, "Saturation", 0.95);
+    slide_to(&browser, cx, "Transparency", 0.5);
+    let art = stored(&browser).unwrap().look.art.unwrap();
+    assert!(art.effects.blur > 34.0, "{:?}", art.effects);
+    assert!(art.effects.brightness < -48.0, "{:?}", art.effects);
+    assert!(art.effects.saturation > 175.0, "{:?}", art.effects);
+    assert!(
+        (art.transparency - 50.0).abs() < 3.0,
+        "{}",
+        art.transparency
+    );
+    browser.click(cx, "styler-cancel");
+    assert_eq!(stored(&browser), original);
+}

@@ -66,4 +66,10 @@ pub(super) fn shoot_the_space_owner() {
     click(&mut shot, selector.center(), 1);
     shot.settle();
     shot.film_frame("choose-owner", 0, 320, 590);
+    click(&mut shot, selector.center(), 1);
+    shot.settle();
+    let preset = bounds_of(&mut shot, "create-preset:2");
+    click(&mut shot, preset.center(), 1);
+    shot.settle();
+    shot.film_frame("space-preset", 0, 320, 760);
 }
