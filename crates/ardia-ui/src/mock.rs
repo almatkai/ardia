@@ -324,6 +324,8 @@ pub struct Staged {
 #[derive(Default)]
 struct Recorded {
     theme_photos: Option<std::path::PathBuf>,
+    boosts: Arc<ardia_state::boosts::Boosts>,
+    site_styles: std::collections::BTreeMap<String, (Vec<String>, String)>,
     tracks_page_slots: bool,
     window_corner: Option<crate::host::WindowCorner>,
     editing_pages: HashMap<TabId, Option<bool>>,
@@ -472,6 +474,14 @@ impl MockUiHost {
     ) -> bool {
         let sink = self.recorded.lock().sidebar_edges.get(window).cloned();
         sink.map(|sink| sink(event)).is_some()
+    }
+
+    pub fn site_style(&self, site: &str) -> Option<(Vec<String>, String)> {
+        self.recorded
+            .lock()
+            .site_styles
+            .get(&ardia_state::boosts::style_id(site))
+            .cloned()
     }
 
     pub fn keep_theme_photos_in(&self, dir: &std::path::Path) {
@@ -1354,6 +1364,25 @@ impl MockUiHost {
 }
 
 impl UiHost for MockUiHost {
+    fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
+        Arc::clone(&self.recorded.lock().boosts)
+    }
+
+    fn keep_boost(&self, site: &str, boost: Option<ardia_state::boosts::Boost>) {
+        Arc::make_mut(&mut self.recorded.lock().boosts).set(site, boost);
+    }
+
+    fn set_site_style(&self, id: &str, matches: Vec<String>, css: String) {
+        self.recorded
+            .lock()
+            .site_styles
+            .insert(id.to_owned(), (matches, css));
+    }
+
+    fn clear_site_style(&self, id: &str) {
+        self.recorded.lock().site_styles.remove(id);
+    }
+
     fn import_theme_photo(&self, source: &std::path::Path) -> anyhow::Result<String> {
         let file = "0123456789abcdef.jpg";
         let Some(stored) = self.theme_photo_path(file) else {

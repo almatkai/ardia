@@ -757,6 +757,16 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
+    fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
+        Arc::default()
+    }
+
+    fn keep_boost(&self, _site: &str, _boost: Option<ardia_state::boosts::Boost>) {}
+
+    fn set_site_style(&self, _id: &str, _matches: Vec<String>, _css: String) {}
+
+    fn clear_site_style(&self, _id: &str) {}
+
     fn arc_themes(&self) -> futures::channel::oneshot::Receiver<Vec<ArcThemeChoice>> {
         let (answer, reply) = futures::channel::oneshot::channel();
         let _ = answer.send(Vec::new());
