@@ -26,7 +26,7 @@ pub struct BackdropDriver {
     grain: Option<(GrainKey, Arc<RenderImage>)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct FallbackRaster {
     backdrop: FallbackBackdrop,
     size: [u32; 2],
@@ -200,10 +200,11 @@ pub fn drawn_gradients(
     size: [f32; 2],
 ) -> BackdropGradients {
     match gradients.base {
-        Some(_) => *gradients,
+        Some(_) => gradients.clone(),
         None => BackdropGradients {
+            raster: None,
             base: Some(spec_gradient(spec, size)),
-            ..*gradients
+            ..gradients.clone()
         },
     }
 }
@@ -287,7 +288,7 @@ fn look_in_display_p3(
     (spec, gradients): (&BackdropLayerSpec, &BackdropGradients),
 ) -> (BackdropLayerSpec, BackdropGradients) {
     if spec.display_p3 {
-        return (*spec, *gradients);
+        return (*spec, gradients.clone());
     }
     (
         BackdropLayerSpec {
@@ -298,6 +299,7 @@ fn look_in_display_p3(
             ..*spec
         },
         BackdropGradients {
+            raster: None,
             base: gradients.base.as_ref().map(|g| recolored(g, display_p3)),
             overlay: gradients.overlay.as_ref().map(|g| recolored(g, display_p3)),
             opacity: gradients.opacity,
@@ -313,20 +315,101 @@ pub fn blend_looks(
     color_managed: bool,
 ) -> (BackdropLayerSpec, BackdropGradients) {
     if t <= 0.0 {
-        return (*from.0, *from.1);
+        return (*from.0, from.1.clone());
     }
     if t >= 1.0 {
-        return (*to.0, *to.1);
+        return (*to.0, to.1.clone());
+    }
+    if from.1.raster.is_some() || to.1.raster.is_some() {
+        return (
+            blend_backdrops(from.0, to.0, t),
+            blend_rasters(from, to, t, size),
+        );
     }
     let (from, to) = if color_managed && from.0.display_p3 != to.0.display_p3 {
         (look_in_display_p3(from), look_in_display_p3(to))
     } else {
-        ((*from.0, *from.1), (*to.0, *to.1))
+        ((*from.0, from.1.clone()), (*to.0, to.1.clone()))
     };
     (
         blend_backdrops(&from.0, &to.0, t),
         blend_look_gradients((&from.0, &from.1), (&to.0, &to.1), t, size),
     )
+}
+
+fn blend_rasters(
+    from: (&BackdropLayerSpec, &BackdropGradients),
+    to: (&BackdropLayerSpec, &BackdropGradients),
+    t: f32,
+    size: [f32; 2],
+) -> BackdropGradients {
+    let [width, height] =
+        crate::window::backdrop_fallback::FallbackBackdrop::raster_size(size).map(|v| v as usize);
+    let sample = |look: (&BackdropLayerSpec, &BackdropGradients), x: f32, y: f32| {
+        if let Some(raster) = &look.1.raster {
+            return crate::theme_mesh::sample(raster, x, y);
+        }
+        let gradients = drawn_gradients(look.0, look.1, size);
+        let at = [x * size[0], y * size[1]];
+        let base = gradients
+            .base
+            .map(|g| crate::window::backdrop_fallback::gradient_color(&g, at, size))
+            .unwrap_or_default();
+        let over = gradients
+            .overlay
+            .map(|g| crate::window::backdrop_fallback::gradient_color(&g, at, size))
+            .unwrap_or_default();
+        let a = over.a + base.a * (1.0 - over.a);
+        let channel = |b: f32, o: f32| {
+            if a > 0.0 {
+                (o * over.a + b * base.a * (1.0 - over.a)) / a
+            } else {
+                0.0
+            }
+        };
+        let c = ardia_theme::RgbaColor::new(
+            channel(base.r, over.r),
+            channel(base.g, over.g),
+            channel(base.b, over.b),
+            a * gradients.opacity,
+        );
+        crate::primitives::theme_bridge::rgba(if look.0.display_p3 {
+            c.display_p3_to_srgb()
+        } else {
+            c
+        })
+    };
+    let mut rgba = Vec::with_capacity(width * height * 4);
+    for row in 0..height {
+        for col in 0..width {
+            let x = (col as f32 + 0.5) / width as f32;
+            let y = (row as f32 + 0.5) / height as f32;
+            let a = sample(from, x, y);
+            let b = sample(to, x, y);
+            for (a, b) in [
+                (a.r * a.a, b.r * b.a),
+                (a.g * a.a, b.g * b.a),
+                (a.b * a.a, b.b * b.a),
+                (a.a, b.a),
+            ] {
+                rgba.push((lerp(a, b, t) * 255.0).round().clamp(0.0, 255.0) as u8);
+            }
+        }
+    }
+    BackdropGradients {
+        raster: Some(Arc::new(gpui::BackdropRaster {
+            width,
+            height,
+            rgba,
+        })),
+        base: Some(BackdropGradient::even(
+            &[Rgba::default()],
+            [0.0, 0.0],
+            [1.0, 1.0],
+        )),
+        overlay: None,
+        opacity: 1.0,
+    }
 }
 
 fn blend_look_gradients(
@@ -342,6 +425,7 @@ fn blend_look_gradients(
     let to = drawn_gradients(to.0, to.1, size);
     let opacity = lerp(from.opacity, to.opacity, t);
     BackdropGradients {
+        raster: None,
         base: blend_premultiplied(
             from.base.as_ref().map(|g| (g, from.opacity)),
             to.base.as_ref().map(|g| (g, to.opacity)),
@@ -365,6 +449,7 @@ pub fn blend_gradients(
 ) -> BackdropGradients {
     let t = t.clamp(0.0, 1.0);
     BackdropGradients {
+        raster: None,
         base: blend_gradient(from.base.as_ref(), to.base.as_ref(), t),
         overlay: blend_gradient(from.overlay.as_ref(), to.overlay.as_ref(), t),
         opacity: lerp(from.opacity, to.opacity, t),
@@ -385,9 +470,13 @@ impl BackdropDriver {
             return;
         }
         self.fade = match (cross_fade, self.shown) {
-            (true, Some(shown)) => {
-                Some((shown, self.gradients_shown.unwrap_or(self.gradients), now))
-            }
+            (true, Some(shown)) => Some((
+                shown,
+                self.gradients_shown
+                    .clone()
+                    .unwrap_or_else(|| self.gradients.clone()),
+                now,
+            )),
             _ => None,
         };
         self.target = Some(spec);
@@ -410,7 +499,7 @@ impl BackdropDriver {
     }
 
     pub fn gradients(&self) -> BackdropGradients {
-        self.gradients
+        self.gradients.clone()
     }
 
     pub fn fit(&mut self, look: &crate::look::Look, window: &Window) {
@@ -448,13 +537,13 @@ impl BackdropDriver {
         let Some(target) = self.target else {
             return false;
         };
-        let ((spec, gradients), running) = match self.fade {
+        let ((spec, gradients), running) = match self.fade.clone() {
             Some((from, from_gradients, start)) => {
                 let t =
                     now.saturating_duration_since(start).as_secs_f32() / CROSS_FADE.as_secs_f32();
                 if t >= 1.0 {
                     self.fade = None;
-                    ((target, self.gradients), false)
+                    ((target, self.gradients.clone()), false)
                 } else {
                     (
                         blend_looks(
@@ -468,16 +557,16 @@ impl BackdropDriver {
                     )
                 }
             }
-            None => ((target, self.gradients), false),
+            None => ((target, self.gradients.clone()), false),
         };
         let layer_changed = self.shown != Some(spec);
         if layer_changed {
             window.set_backdrop_layer(Some(spec));
             self.shown = Some(spec);
         }
-        let gradients = self.gradient_override.unwrap_or(gradients);
-        if layer_changed || self.gradients_shown != Some(gradients) {
-            window.set_backdrop_gradients(gradients);
+        let gradients = self.gradient_override.clone().unwrap_or(gradients);
+        if layer_changed || self.gradients_shown.as_ref() != Some(&gradients) {
+            window.set_backdrop_gradients(gradients.clone());
             self.gradients_shown = Some(gradients);
         }
         running
@@ -500,7 +589,10 @@ impl BackdropDriver {
         }
         Some(FallbackBackdrop {
             spec: self.shown.or(self.target)?,
-            gradients: self.gradients_shown.unwrap_or(self.gradients),
+            gradients: self
+                .gradients_shown
+                .clone()
+                .unwrap_or_else(|| self.gradients.clone()),
             active: crate::window::looks_active(window),
         })
     }
@@ -539,7 +631,7 @@ impl BackdropDriver {
         let size = [f32::from(viewport.width), f32::from(viewport.height)]
             .map(|side| side.round().max(1.0));
         let key = FallbackRaster {
-            backdrop,
+            backdrop: backdrop.clone(),
             size: size.map(|side| side as u32),
         };
         let image = match &self.raster {
@@ -709,6 +801,7 @@ mod gradient_tests {
     fn custom(dark: bool, colors: [[f32; 3]; 3], angle: f32) -> ardia_theme::WindowTreatment {
         let mut treatment = inbuilt(ardia_theme::ProfileColor::Plum, dark);
         treatment.custom = Some(ardia_theme::CustomBackdrop {
+            art: None,
             colors: colors
                 .iter()
                 .map(|[r, g, b]| ardia_theme::RgbaColor::new(*r, *g, *b, 1.0))

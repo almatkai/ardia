@@ -106,7 +106,7 @@ pub struct GrainLayer {
 /// Layers drawn inside a visual effect, above its material and beneath
 /// everything painted after it, like the window backdrop's layers: a base
 /// tint, then the gradients as one group at their opacity, then the grain.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct VisualEffectLayers {
     /// A color filling the region over the material.
     pub tint: Option<Rgba>,

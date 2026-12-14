@@ -14,7 +14,7 @@ pub const RASTER_BORDER: u32 = 1;
 pub const MAX_GRAIN_PIXELS: f32 = 4096.0;
 const DEGENERATE_GRADIENT_LENGTH: f32 = 1e-9;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FallbackBackdrop {
     pub spec: BackdropLayerSpec,
     pub gradients: BackdropGradients,
@@ -118,6 +118,16 @@ impl FallbackBackdrop {
             None => base,
         }
         .scaled(self.gradients.opacity);
+        let group = if let Some(raster) = &self.gradients.raster {
+            Premultiplied::of(crate::theme_mesh::sample(
+                raster,
+                at[0] / size[0],
+                at[1] / size[1],
+            ))
+            .over(group)
+        } else {
+            group
+        };
         let stack = group.over(Premultiplied::of(self.spec.base_tint));
         stack
             .scaled(self.overlay_opacity())
@@ -558,6 +568,7 @@ mod tests {
         let black = color(0.0, 0.0, 0.0, 1.0);
         let white = color(1.0, 1.0, 1.0, 1.0);
         let gradients = BackdropGradients {
+            raster: None,
             base: Some(BackdropGradient::even(
                 &[black, white, black],
                 [0.5, 1.0],
@@ -585,6 +596,7 @@ mod tests {
         let black = color(0.0, 0.0, 0.0, 1.0);
         let white = color(1.0, 1.0, 1.0, 1.0);
         let from = BackdropGradients {
+            raster: None,
             base: Some(BackdropGradient::even(
                 &[black, black],
                 [0.5, 1.0],
@@ -594,6 +606,7 @@ mod tests {
             opacity: 1.0,
         };
         let to = BackdropGradients {
+            raster: None,
             base: Some(BackdropGradient::even(
                 &[black, white, black],
                 [0.5, 1.0],
@@ -621,6 +634,7 @@ mod tests {
         let red = color(1.0, 0.0, 0.0, 1.0);
         let blue = color(0.0, 0.0, 1.0, 1.0);
         let gradients = BackdropGradients {
+            raster: None,
             base: Some(BackdropGradient::even(&[red, red], [0.0, 1.0], [1.0, 0.0])),
             overlay: Some(BackdropGradient::even(
                 &[blue, blue],
@@ -726,6 +740,7 @@ mod tests {
         let backdrop = FallbackBackdrop {
             spec: clear_spec(BackdropAppearance::Dark),
             gradients: BackdropGradients {
+                raster: None,
                 base: Some(BackdropGradient::even(&[red, blue], [0.0, 0.0], [1.0, 1.0])),
                 overlay: None,
                 opacity: 1.0,

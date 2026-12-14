@@ -2846,7 +2846,7 @@ impl BrowserWindowView {
             self.look.backdrop_gradients(viewport),
         );
         let (Some(from), Some(to)) = (
-            self.page_look(&lower, &current, own, window, cx, viewport),
+            self.page_look(&lower, &current, own.clone(), window, cx, viewport),
             self.page_look(&upper, &current, own, window, cx, viewport),
         ) else {
             return;
@@ -2886,7 +2886,7 @@ impl BrowserWindowView {
             backdrop_frame(window, self.layout.as_ref()),
             viewport,
         )?;
-        self.pager.keep_page_look(profile.clone(), look);
+        self.pager.keep_page_look(profile.clone(), look.clone());
         Some(look)
     }
 

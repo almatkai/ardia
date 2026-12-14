@@ -257,6 +257,10 @@ impl ThemeLook {
     }
 
     pub fn area(&self, x: f64, y: f64, width: f64, height: f64) -> [f64; 3] {
+        if let Some(art) = &self.art {
+            let c = art.sample(x / width, y / height, width / height);
+            return [c[0], c[1], c[2]];
+        }
         let colors: Vec<[f64; 4]> = self
             .stops
             .iter()
@@ -277,6 +281,9 @@ impl ThemeLook {
     }
 
     pub fn layer_alpha(&self) -> f64 {
+        if let Some(art) = &self.art {
+            return 1.0 - art.transparency / 100.0;
+        }
         1.0 - clamp01(self.translucency) * (1.0 - arc_layer_alpha(self.intensity))
     }
 
@@ -330,6 +337,13 @@ impl ThemeLook {
 
     pub fn darkened(&self, keep: f64) -> Self {
         let mut look = self.clone();
+        if let Some(art) = &mut look.art {
+            for point in &mut art.points {
+                point.color.r *= keep;
+                point.color.g *= keep;
+                point.color.b *= keep;
+            }
+        }
         for stop in &mut look.stops {
             stop.color.r *= keep;
             stop.color.g *= keep;
@@ -784,6 +798,7 @@ impl VibrancyMaterial {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CustomBackdrop {
+    pub art: Option<crate::theme_art::ThemeArt>,
     pub colors: Vec<RgbaColor>,
     pub opacity: f32,
     pub base_alpha: f32,
@@ -796,6 +811,7 @@ pub struct CustomBackdrop {
 impl CustomBackdrop {
     pub fn of(look: &ThemeLook, dark: bool, mode: ThemeMode) -> Self {
         CustomBackdrop {
+            art: look.art.clone(),
             colors: look
                 .stops
                 .iter()

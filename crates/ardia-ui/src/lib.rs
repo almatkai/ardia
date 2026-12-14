@@ -39,6 +39,7 @@ pub mod swipe_pager;
 pub mod switch_tab;
 pub mod sync_api;
 pub mod theme_editor;
+pub mod theme_mesh;
 pub mod window;
 
 #[cfg(test)]

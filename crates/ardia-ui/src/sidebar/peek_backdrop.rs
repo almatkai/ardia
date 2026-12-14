@@ -151,7 +151,7 @@ pub fn measured_panel(measured: Option<Bounds<Pixels>>, origin: [f32; 2], width:
 pub const DARK_BACKDROP_MATERIAL: i64 = 29;
 pub const LIGHT_BACKDROP_MATERIAL: i64 = 13;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PeekBackdrop {
     pub material: VisualEffectMaterial,
     pub appearance: BackdropAppearance,
@@ -170,6 +170,7 @@ pub fn peek_backdrop(
     let gradients = if window_gradients.is_empty() {
         let (start, end) = gradient_points(spec.gradient_angle, window);
         BackdropGradients {
+            raster: None,
             base: Some(BackdropGradient::new(
                 [spec.top, spec.mid, spec.bottom]
                     .into_iter()
@@ -194,6 +195,7 @@ pub fn peek_backdrop(
         layers: VisualEffectLayers {
             tint: Some(spec.base_tint),
             gradients: BackdropGradients {
+                raster: None,
                 base: gradients
                     .base
                     .map(|gradient| reframe(&gradient, window, panel)),

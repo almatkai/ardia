@@ -1362,7 +1362,7 @@ impl LittleArdiaWindowView {
         self.backdrop
             .override_gradients((swipe_alpha < 1.0).then(|| {
                 let gradients = self.backdrop.gradients();
-                gradients.opacity(gradients.opacity * swipe_alpha)
+                gradients.clone().opacity(gradients.opacity * swipe_alpha)
             }));
         let headroom = LITTLE_ARDIA_BAR_HEIGHT.min(window_radius);
         let corner = gestures::zoomed_corner(zoom, width, height, inset, radius, window_radius)

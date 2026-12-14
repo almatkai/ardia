@@ -841,6 +841,7 @@ mod macos {
             layers: Some(std::sync::Arc::new(VisualEffectLayers {
                 tint: Some(gpui::rgba(0x20202060)),
                 gradients: BackdropGradients {
+                    raster: None,
                     base: Some(BackdropGradient::even(
                         &[gpui::rgba(0xff000080), gpui::rgba(0x0000ff80)],
                         [0.5, 1.],

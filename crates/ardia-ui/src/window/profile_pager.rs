@@ -113,7 +113,7 @@ impl ProfilePager {
         self.page_looks
             .iter()
             .find(|(id, _, _)| id == profile)
-            .map(|(_, spec, gradients)| (*spec, *gradients))
+            .map(|(_, spec, gradients)| (*spec, gradients.clone()))
     }
 
     pub fn keep_page_look(

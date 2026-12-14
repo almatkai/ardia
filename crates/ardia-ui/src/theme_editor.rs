@@ -73,7 +73,8 @@ pub fn preset_starting_theme(swatch: RgbaColor) -> ProfileTheme {
 }
 
 pub fn same_look(a: &ThemeLook, b: &ThemeLook) -> bool {
-    a.texture == b.texture
+    a.art == b.art
+        && a.texture == b.texture
         && a.stops.len() == b.stops.len()
         && near(a.intensity, b.intensity, SAME_VALUE)
         && near(a.grain, b.grain, SAME_VALUE)
