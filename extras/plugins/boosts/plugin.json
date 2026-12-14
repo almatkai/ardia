@@ -1,0 +1,51 @@
+{
+  "manifest": 3,
+  "id": "boosts",
+  "name": "Boosts",
+  "version": "1.0.0",
+  "description": "Customize websites with CSS, JavaScript, fonts, colors and hidden elements.",
+  "main": "src/main.ts",
+  "capabilities": {
+    "scripts": true,
+    "storage": true,
+    "fs": true,
+    "tabs": true,
+    "chrome": true,
+    "cdp": true,
+    "shortcuts": true
+  },
+  "contributes": {
+    "docks": [
+      {
+        "id": "boosts.panel",
+        "title": "Boost",
+        "edge": "right",
+        "view": "src/panel.tsx"
+      }
+    ],
+    "commands": [
+      {
+        "id": "boosts.edit",
+        "title": "Boost This Site"
+      },
+      {
+        "id": "boosts.toggleSite",
+        "title": "Turn Boost On/Off for This Site"
+      },
+      {
+        "id": "boosts.toggleAll",
+        "title": "Turn All Boosts On/Off"
+      },
+      {
+        "id": "boosts.zap",
+        "title": "Zap Element"
+      }
+    ],
+    "shortcuts": [
+      {
+        "command": "boosts.edit",
+        "keys": "mod-alt-shift-b"
+      }
+    ]
+  }
+}

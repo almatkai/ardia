@@ -18,6 +18,7 @@ use serde_json::json;
 use crate::chrome_slots::{SlotId, native_slot};
 use crate::plugins::markdown::{Block, Span, parse_markdown};
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput};
+use crate::primitives::tokens::line_height;
 use crate::primitives::virtual_list::{self, VirtualItem};
 use crate::sidebar::motion_clock;
 use crate::window::viewports::tab_viewport;
@@ -357,9 +358,12 @@ struct ShellInput {
 }
 
 impl ShellInput {
-    fn new(placeholder: SharedString, cx: &mut Context<Self>) -> Self {
+    fn new(placeholder: SharedString, multiline: bool, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
             let mut input = TextInput::new(placeholder.clone(), cx);
+            if multiline {
+                input = input.multiline();
+            }
             input.set_verbatim_placeholder(true);
             input
         });
@@ -406,7 +410,7 @@ pub struct TextInputWidget;
 
 impl NativeWidget for TextInputWidget {
     fn props_type(&self) -> &str {
-        "{ value?: string; placeholder?: string }"
+        "{ value?: string; placeholder?: string; multiline?: boolean; minLines?: number }"
     }
 
     fn events(&self) -> &[(&'static str, &'static str)] {
@@ -414,7 +418,9 @@ impl NativeWidget for TextInputWidget {
     }
 
     fn doc(&self) -> Option<&str> {
-        Some("Ardia's native single-line text field with IME, undo and selection.")
+        Some(
+            "Ardia's native text field with IME, undo and selection; single-line by default, multi-line with multiline.",
+        )
     }
 
     fn render(&self, cx: WidgetContext<'_>, window: &mut Window, app: &mut App) -> AnyElement {
@@ -423,14 +429,21 @@ impl NativeWidget for TextInputWidget {
         let value = cx
             .prop_str("value")
             .map(|value| clip(value, MAX_INPUT_BYTES).to_owned());
+        let multiline = cx.prop_bool("multiline").unwrap_or(false);
+        let min_lines = finite(cx.prop_f64("minLines"), 1.0, 40.0, 6.0) as usize;
         let text = color(&cx, "foreground", gpui::white());
         let muted = color(&cx, "muted", text.opacity(0.55));
         let accent = color(&cx, "accent", gpui::blue());
         let border = color(&cx, "border", text.opacity(0.2));
         let state = {
             let placeholder = placeholder.clone();
-            window.use_keyed_state(cx.id.clone(), app, move |_, cx| {
-                ShellInput::new(placeholder, cx)
+            let mode = if multiline {
+                "multiline"
+            } else {
+                "single-line"
+            };
+            window.use_keyed_state((cx.id.clone(), mode), app, move |_, cx| {
+                ShellInput::new(placeholder, multiline, cx)
             })
         };
         let emitter = cx.emitter.clone();
@@ -472,6 +485,21 @@ impl NativeWidget for TextInputWidget {
                 .items_center()
                 .h(px(28.0))
                 .px(px(8.0))
+                .when(multiline, |field| {
+                    let lines = input
+                        .read(app)
+                        .text()
+                        .split('\n')
+                        .count()
+                        .clamp(min_lines, 40);
+                    field
+                        .w_full()
+                        .min_w_0()
+                        .h(px(lines as f32 * line_height::PROSE_BODY + 16.0))
+                        .py(px(8.0))
+                        .items_start()
+                        .line_height(px(line_height::PROSE_BODY))
+                })
                 .rounded(px(6.0))
                 .border_1()
                 .border_color(border),

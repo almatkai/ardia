@@ -2133,6 +2133,108 @@ fn text_input_widget_clears_when_submit_resets_controlled_value_while_focused(
     assert!(runtime.shutdown(SHELL_TIMEOUT));
 }
 
+#[gpui::test]
+fn text_input_widget_multiline_changes_and_command_return_submits(cx: &mut TestAppContext) {
+    text_input_widget_return(cx, true);
+}
+
+#[gpui::test]
+fn text_input_widget_defaults_to_single_line_submit(cx: &mut TestAppContext) {
+    text_input_widget_return(cx, false);
+}
+
+fn text_input_widget_return(cx: &mut TestAppContext, multiline: bool) {
+    let opened = Opened::open(cx, |_| {});
+    let source = MemorySource::new();
+    let props = if multiline {
+        "multiline={multi} minLines={3}"
+    } else {
+        ""
+    };
+    source.insert(
+        "input.tsx",
+        format!(
+            r##"
+import {{ TextInput }} from "ardia/widgets";
+export default function Input(_props: any, cx: any) {{
+  const [multi, setMulti] = cx.useState(true);
+  const [changed, setChanged] = cx.useState("");
+  const [submitted, setSubmitted] = cx.useState("");
+  return <div class="flex flex-col size-full">
+    <TextInput {props} onChange={{(value: string) => setChanged(JSON.stringify(value))}}
+      onSubmit={{(value: string) => {{ setSubmitted(JSON.stringify(value)); setMulti(!multi); }}}} />
+    <div>{{`changed:${{changed}}`}}</div>
+    <div>{{`submitted:${{submitted}}`}}</div>
+  </div>;
+}}
+"##
+        ),
+    );
+    let runtime =
+        ShellRuntime::spawn(RuntimeConfig::memory(source).widgets(Arc::new(ardia_widgets())))
+            .expect("the runtime starts");
+    let shell = cx.update(|cx| {
+        cx.new(|cx| ShellView::manual(runtime.clone(), MountSpec::new("input.tsx"), cx))
+    });
+    let root = cx.update(|cx| {
+        chrome_slots::register(
+            view_contribution(
+                "input-return",
+                SlotId::WindowRoot,
+                Composition::Replace,
+                shell.clone().into(),
+            ),
+            cx,
+        )
+    });
+    let pump = |cx: &mut TestAppContext| {
+        cx.update(|cx| shell.update(cx, |view, cx| view.flush(SHELL_TIMEOUT, cx)));
+        opened.settle(cx);
+    };
+    pump(cx);
+    click(&opened, cx, "shell-text-input");
+    opened.visual(cx).simulate_input("a");
+    pump(cx);
+    opened.visual(cx).simulate_keystrokes("enter");
+    pump(cx);
+    opened.visual(cx).simulate_input("b");
+    pump(cx);
+    let texts = |cx: &TestAppContext| {
+        cx.read(|cx| {
+            shell
+                .read(cx)
+                .snapshot()
+                .expect("the input rendered")
+                .nodes
+                .iter()
+                .filter_map(|node| match &node.kind {
+                    ardia_shell::NodeKind::Text(text) => Some(text.to_string()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let changed = if multiline { "a\nb" } else { "ab" };
+    assert!(texts(cx).contains(&format!("changed:{}", json!(changed))));
+    if multiline {
+        assert!(texts(cx).contains(&"submitted:".to_owned()));
+        opened.visual(cx).simulate_keystrokes("cmd-enter");
+        pump(cx);
+    }
+    let submitted = if multiline { "a\nb" } else { "a" };
+    assert!(texts(cx).contains(&format!("submitted:{}", json!(submitted))));
+    if multiline {
+        click(&opened, cx, "shell-text-input");
+        opened.visual(cx).simulate_input("c");
+        pump(cx);
+        opened.visual(cx).simulate_keystrokes("enter");
+        pump(cx);
+        assert!(texts(cx).contains(&format!("submitted:{}", json!("c"))));
+    }
+    cx.update(|cx| assert!(root.dispose(cx)));
+    assert!(runtime.shutdown(SHELL_TIMEOUT));
+}
+
 fn replace_root(
     cx: &mut TestAppContext,
     owner: &'static str,
