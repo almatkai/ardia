@@ -119,7 +119,7 @@ fn outside_full_screen_the_profile_name_keeps_its_place_right_of_the_traffic_lig
 }
 
 #[gpui::test]
-fn a_single_space_keeps_both_identities_in_the_sidebar(cx: &mut TestAppContext) {
+fn a_space_row_names_its_profile_once_there_are_two_spaces(cx: &mut TestAppContext) {
     let browser = Browser::open_with(cx, |host| {
         host.dispatch(Action::UpdateSettings {
             patch: SettingsPatch::new()
@@ -130,6 +130,23 @@ fn a_single_space_keeps_both_identities_in_the_sidebar(cx: &mut TestAppContext) 
         });
     });
     assert_eq!(browser.state().profile_order.len(), 1);
+    resize_sidebar(&browser, cx, WIDTHS[1]);
+    assert!(browser.bounds(cx, "sidebar-space-title").is_none());
+    assert!(
+        browser
+            .bounds(cx, "profile-indicator")
+            .or_else(|| browser.bounds(cx, "profile-indicator-icon"))
+            .is_some(),
+        "the header names the profile of a single space"
+    );
+    let person = ardia_state::people::people(&browser.state())[0].key.clone();
+    browser.act(
+        cx,
+        Action::CreateSpace {
+            person,
+            name: "Work".into(),
+        },
+    );
     for width in WIDTHS {
         resize_sidebar(&browser, cx, width);
         for selector in [

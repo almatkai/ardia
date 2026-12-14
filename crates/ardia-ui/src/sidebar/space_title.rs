@@ -5,6 +5,7 @@ use crate::scale::px;
 use crate::sidebar::{header, row_look};
 use crate::window::chrome::Chrome;
 use ardia_state::people::person_of;
+use ardia_state::windows::WindowKind;
 use ardia_state::{Action, ProfileId, ProfilePatch};
 use ardia_theme::layout::sidebar;
 use ardia_theme::tokens::radius;
@@ -15,6 +16,19 @@ use gpui::{
 
 pub const TITLE_GAP: f32 = sidebar::DIA_ROW_TITLE_GAP;
 
+pub fn wanted(space_count: usize, incognito: bool, quiet: bool, profile_hidden: bool) -> bool {
+    space_count >= 2 && !incognito && !quiet && !profile_hidden
+}
+
+pub fn shown(c: &Chrome, profile: &ProfileId) -> bool {
+    wanted(
+        person_of(c.state, profile).map_or(0, |_| c.state.profile_order.len()),
+        c.window.kind == WindowKind::Incognito,
+        header::minimal_parts_hidden(c),
+        ardia_theme::theme_look::hides("profile"),
+    )
+}
+
 pub const TITLE_GROUP: &str = "sidebar-space-title";
 pub const MORE_SIZE: f32 = 24.0;
 pub const MORE_GLYPH: f32 = 14.0;
@@ -22,7 +36,7 @@ pub const LEAD_GLYPH: f32 = 12.0;
 pub const OWNER_NAME_MIN_SIDEBAR: f32 = 240.0;
 
 pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
-    if !header::person_shown(c) {
+    if !shown(c, profile) {
         return None;
     }
     let owner = person_of(c.state, profile)?;
@@ -215,4 +229,24 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
             .child(more)
             .into_any_element(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::wanted;
+
+    #[test]
+    fn the_space_name_shows_once_the_browser_has_more_than_one_space() {
+        assert!(!wanted(0, false, false, false));
+        assert!(!wanted(1, false, false, false));
+        assert!(wanted(2, false, false, false));
+        assert!(wanted(3, false, false, false));
+    }
+
+    #[test]
+    fn the_space_name_stays_hidden_for_incognito_minimalism_or_a_hidden_profile() {
+        assert!(!wanted(2, true, false, false));
+        assert!(!wanted(2, false, true, false));
+        assert!(!wanted(2, false, false, true));
+    }
 }
