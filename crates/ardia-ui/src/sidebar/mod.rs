@@ -36,6 +36,7 @@ pub mod scroll_hold;
 pub mod search_tabs;
 pub mod selected_pill;
 pub mod sort_tabs;
+pub mod space_menu;
 pub mod space_title;
 pub mod split_rules;
 pub mod strip_counts;

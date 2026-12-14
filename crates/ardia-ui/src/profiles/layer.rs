@@ -37,6 +37,7 @@ pub enum PeopleMsg {
     CreateProfileMovingTabs(Vec<ardia_state::TabId>),
     Rename(ProfileId),
     RenamePerson(String),
+    DeleteSpace(ProfileId),
     OpenIconPicker {
         profile: ProfileId,
         place: ProfilePlace,
@@ -172,6 +173,7 @@ impl PeopleLayer {
                     }
                 }
             }
+            PeopleMsg::DeleteSpace(space) => self.delete_space(space, window, cx),
             PeopleMsg::OpenIconPicker { profile, place } => {
                 self.open_picker(profile, place, window, cx)
             }
@@ -254,6 +256,40 @@ impl PeopleLayer {
         if let Some(sheet) = self.create.as_mut() {
             sheet._typing = Some(cx.observe(&sheet.input, |_, _, cx| cx.notify()));
         }
+    }
+
+    fn delete_space(&mut self, space: ProfileId, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.host.store().snapshot();
+        let shared = ardia_state::people::person_of(&state, &space)
+            .is_some_and(|person| person.spaces.len() > 1);
+        let Some(found) = state.profile(space.as_str()).filter(|_| shared) else {
+            return;
+        };
+        let answer = self.host.confirm_attached(
+            window,
+            cx,
+            crate::host::Confirmation {
+                title: crate::i18n::tf("Delete “{name}”?", &[("name", &found.name)]),
+                message: crate::i18n::t(
+                    "This deletes this space and its tabs. The profile's logins and Favorites stay.",
+                )
+                .to_owned(),
+                confirm: crate::i18n::t("Delete Space").to_owned(),
+                destructive: true,
+            },
+        );
+        let host = Arc::clone(&self.host);
+        cx.spawn(async move |_, _| {
+            if answer.await.unwrap_or(false) {
+                let state = host.store().snapshot();
+                if ardia_state::people::person_of(&state, &space)
+                    .is_some_and(|person| person.spaces.len() > 1)
+                {
+                    host.dispatch(Action::DeleteProfile { profile: space });
+                }
+            }
+        })
+        .detach();
     }
 
     pub fn edit_form(&mut self, edit: impl FnOnce(&mut CreateForm), cx: &mut Context<Self>) {
