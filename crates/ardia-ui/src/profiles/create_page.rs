@@ -341,7 +341,8 @@ pub fn render(
                 .debug_selector(|| "create-cancel".into())
                 .child(
                     PushButton::new("create-cancel", "Cancel", p)
-                        .kind(ButtonKind::Link)
+                        .height(ardia_theme::layout::sidebar::row_height())
+                        .corner(radius::tile())
                         .on_click(cx.listener(|layer, _, _, cx| layer.close(cx))),
                 ),
         );
