@@ -189,6 +189,13 @@ const DEFS: &[Def] = &[
         shows: in_profiles,
     },
     Def {
+        id: crate::theme_styler::COMMAND,
+        icon: "paintpalette",
+        title: |_| crate::i18n::t("Edit Theme…").into(),
+        keywords: &["theme", "colors", "background", "space"],
+        shows: in_profiles,
+    },
+    Def {
         id: "profile:edit",
         icon: "person.2",
         title: |_| "Edit Profiles…".into(),
