@@ -79,6 +79,7 @@ string_enum!(Command {
     ToggleReader = "toggleReader",
     ToggleAdaptiveDarkMode = "toggleAdaptiveDarkMode",
     ToggleAdaptiveDarkModeForSite = "toggleAdaptiveDarkModeForSite",
+    EditBoost = "editBoost",
     Downloads = "downloads",
     MergeAllWindows = "mergeAllWindows",
     SwitchProfile = "switchProfile",
@@ -650,6 +651,10 @@ pub const COMMANDS: &[CommandSpec] = &[
     .bar("Toggle Adaptive Dark Mode for This Site")
     .symbol("circle.lefthalf.filled")
     .page(),
+    spec(Command::EditBoost, "Boost This Site")
+        .symbol("wand.and.stars")
+        .keys(&["⌥⇧⌘B"])
+        .page(),
     spec(Command::Downloads, "Downloads")
         .symbol("arrow.down.circle")
         .keys(&["⇧⌘J", "⌥⌘L"])

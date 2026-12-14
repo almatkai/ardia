@@ -1,3 +1,4 @@
+mod boost_panel;
 mod command_bar;
 mod containers;
 mod copy_url;
@@ -445,6 +446,10 @@ pub fn main() {
         ),
         ("space-title", space_title::shoot_the_space_title_icons),
         ("space-owner", space_title::shoot_the_space_owner),
+        (
+            "boost-panel",
+            boost_panel::shoot_the_boost_panel_in_light_and_dark,
+        ),
         (
             "theme-styler",
             theme_styler::shoot_the_theme_styler_in_light_and_dark,

@@ -309,7 +309,8 @@ impl BrowserWindowView {
         match command {
             Command::SetBookmarksBar
             | Command::ToggleBookmarksBar
-            | Command::ToggleAdaptiveDarkModeForSite => incognito,
+            | Command::ToggleAdaptiveDarkModeForSite
+            | Command::EditBoost => incognito,
             Command::ToggleCompactToolbar => {
                 settings.minimalism_mode
                     || (self.state.tab_layout(self.window_id.as_str()) == TabLayout::Sidebar
@@ -650,6 +651,10 @@ impl BrowserWindowView {
             self.theme_styler = None;
             self.return_focus_to_page(window, cx);
             cx.notify();
+            return;
+        }
+        if id == crate::boost_panel::CLOSE {
+            self.close_boost_panel(window, cx);
             return;
         }
         if let Some(space) = id
@@ -1625,6 +1630,7 @@ impl BrowserWindowView {
                     );
                 }
             }
+            Command::EditBoost => self.open_boost_panel(window, cx),
             Command::TogglePageEngine => {
                 if let Some(tab) = arg
                     .map(ardia_state::TabId::new)

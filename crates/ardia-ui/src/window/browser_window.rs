@@ -131,6 +131,7 @@ pub struct BrowserWindowView {
     pub(crate) switcher_modifiers: ardia_state::shortcuts::Modifiers,
     pub(crate) panel: CommandPanel,
     pub(crate) theme_styler: Option<Entity<crate::theme_styler::ThemeStyler>>,
+    pub(crate) boost_panel: Option<Entity<crate::boost_panel::BoostPanel>>,
     pub(crate) find_input: Entity<TextInput>,
     pub(crate) replace_input: Entity<TextInput>,
     pub(crate) rename_input: Entity<TextInput>,
@@ -520,6 +521,7 @@ impl BrowserWindowView {
             switcher_modifiers: ardia_state::shortcuts::Modifiers::NONE,
             panel,
             theme_styler: None,
+            boost_panel: None,
             find_input,
             replace_input,
             rename_input,
@@ -1095,6 +1097,7 @@ impl BrowserWindowView {
             return;
         }
         self.note_extension_page_focus(previous_page, window, cx);
+        self.follow_boost_site(window, cx);
         if let Some(Popover::Custom(name)) = &browser.chrome.popover
             && let Some(command) = name.strip_prefix("command:").map(str::to_owned)
         {
@@ -4055,6 +4058,10 @@ impl BrowserWindowView {
             cx.notify();
             return;
         }
+        if self.boost_panel_takes_escape() {
+            self.close_boost_panel(window, cx);
+            return;
+        }
         let active = self
             .state
             .active_tab(self.window_id.as_str())
@@ -6700,6 +6707,7 @@ impl BrowserWindowView {
                 crate::sidebar::icon_picker::layer(&chrome),
                 |this, picker| this.child(deferred(picker).with_priority(3)),
             )
+            .children(self.boost_panel_layer(&layout, cx))
             .children(self.theme_styler.as_ref().map(|styler| {
                 let viewport = window.viewport_size();
                 let aspect =

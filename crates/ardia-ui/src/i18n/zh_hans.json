@@ -2384,5 +2384,16 @@
  "Effects": "效果",
  "Brightness": "亮度",
  "Whole background": "整个背景",
- "Customize Theme…": "自定主题…"
+ "Customize Theme…": "自定主题…",
+ "Boost": "Boost 网站",
+ "Boost This Site": "Boost 此网站",
+ "Reset Boost": "重置 Boost",
+ "Delete Boost": "删除 Boost",
+ "Turn Off for This Site": "在此网站上关闭",
+ "Colour tint": "颜色色调",
+ "Adjust": "调整",
+ "Contrast": "对比度",
+ "Size": "大小",
+ "Case": "大小写",
+ "Font": "字体"
 }

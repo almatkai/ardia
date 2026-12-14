@@ -1,0 +1,101 @@
+use std::sync::Arc;
+
+use gpui::{Context, Entity, IntoElement, Window, deferred, prelude::*};
+
+use super::browser_window::BrowserWindowView;
+use crate::boost_panel::BoostPanel;
+use crate::window::layout::ChromeLayout;
+
+impl BrowserWindowView {
+    fn boost_site(&self) -> Option<String> {
+        let tab = self.active_tab()?;
+        if tab.profile_id.is_incognito() {
+            return None;
+        }
+        self.host.boosts().site_for(&tab.url)
+    }
+
+    fn boost_panel_for(
+        &self,
+        site: String,
+        adjusting: bool,
+        cx: &mut Context<Self>,
+    ) -> Entity<BoostPanel> {
+        let host = Arc::clone(&self.host);
+        let emit = self.emit.clone();
+        let p = self.look.surface().p;
+        cx.new(|cx| BoostPanel::new(host, site, emit, p, cx).keeping(adjusting))
+    }
+
+    pub fn open_boost_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(site) = self.boost_site() else {
+            return;
+        };
+        self.close_panel(window, cx);
+        let same = self
+            .boost_panel
+            .clone()
+            .filter(|panel| panel.read(cx).site() == site);
+        let panel = same.unwrap_or_else(|| self.boost_panel_for(site, false, cx));
+        let focus = panel.read(cx).focus().clone();
+        window.focus(&focus, cx);
+        self.boost_panel = Some(panel);
+        cx.notify();
+    }
+
+    pub(crate) fn close_boost_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = self.boost_panel.take() else {
+            return;
+        };
+        if panel.read(cx).focus().contains_focused(window, cx) {
+            self.refocus_page(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn follow_boost_site(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = self.boost_panel.clone() else {
+            return;
+        };
+        let Some(site) = self.boost_site() else {
+            self.close_boost_panel(window, cx);
+            return;
+        };
+        if panel.read(cx).site() == site {
+            return;
+        }
+        let focused = panel.read(cx).focus().contains_focused(window, cx);
+        let adjusting = panel.read(cx).adjusting();
+        let next = self.boost_panel_for(site, adjusting, cx);
+        if focused {
+            let focus = next.read(cx).focus().clone();
+            window.focus(&focus, cx);
+        }
+        self.boost_panel = Some(next);
+        cx.notify();
+    }
+
+    pub(crate) fn boost_panel_takes_escape(&self) -> bool {
+        self.boost_panel.is_some()
+            && !self.panel.is_open()
+            && self.ui().menu.is_none()
+            && self.ui().rename.is_none()
+            && self
+                .state
+                .window(self.window_id.as_str())
+                .is_none_or(|browser| browser.chrome.popover.is_none())
+    }
+
+    pub(crate) fn boost_panel_layer(
+        &self,
+        layout: &ChromeLayout,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let panel = self.boost_panel.clone()?;
+        let p = self.look.surface().p;
+        panel.update(cx, |panel, _| {
+            panel.place(layout.page(), layout.trailing, p)
+        });
+        Some(deferred(panel).with_priority(1))
+    }
+}

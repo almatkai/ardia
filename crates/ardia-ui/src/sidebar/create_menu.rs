@@ -22,10 +22,12 @@ pub fn shown(c: &Chrome) -> bool {
     !crate::sidebar::header::minimal_parts_hidden(c)
 }
 
-pub const NEW_BOOST: &str = "plugin:boosts/boosts.edit";
+pub const NEW_BOOST: &str = "editBoost";
 
 pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
-    let active = state.active_tab(window.id.as_str()).is_some();
+    let tab = state.active_tab(window.id.as_str());
+    let active = tab.is_some();
+    let boostable = tab.is_some_and(|tab| ardia_state::boosts::site_of(&tab.url).is_some());
     let incognito = window.kind == WindowKind::Incognito;
     let mut first: Vec<MenuEntry> = person_of(state, &window.profile_id)
         .filter(|_| !incognito)
@@ -60,8 +62,9 @@ pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
     if !incognito {
         tabs.push(
             MenuItem::new("create:newBoost", "New Boost")
-                .icon(Icon::Sparkles)
-                .enabled(active)
+                .icon(Icon::WandStars)
+                .enabled(boostable)
+                .shortcut(hint(state, NEW_BOOST))
                 .msg(Msg::command(NEW_BOOST))
                 .entry(),
         );

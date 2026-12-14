@@ -10,6 +10,7 @@ mod backdrop_fallback;
 mod bar_key_loss;
 mod bookmarks_bar;
 mod bookmarks_page;
+mod boost_panel;
 mod browser;
 mod capture;
 mod capture_blocks;
