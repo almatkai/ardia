@@ -340,6 +340,7 @@ struct LookKey {
     system_dark: bool,
     increase_contrast: bool,
     base_palette: u64,
+    art_geometry: [f64; 2],
 }
 
 impl LookKey {
@@ -353,6 +354,16 @@ impl LookKey {
             system_dark: system_dark(appearance),
             increase_contrast: system_increase_contrast(),
             base_palette: ardia_theme::theme_file::revision(),
+            art_geometry: {
+                let size = state
+                    .window(window)
+                    .and_then(|w| w.frame.as_ref())
+                    .map_or([1280.0, 820.0], |f| [f.width, f.height]);
+                [
+                    size[0] / size[1].max(1.0),
+                    f64::from(state.sidebar_width(Some(size[0] as f32))) / size[0].max(1.0),
+                ]
+            },
         }
     }
 
@@ -368,6 +379,7 @@ impl LookKey {
             && self.system_dark == other.system_dark
             && self.increase_contrast == other.increase_contrast
             && self.base_palette == other.base_palette
+            && self.art_geometry == other.art_geometry
     }
 }
 
@@ -417,11 +429,11 @@ fn shown_profile(state: &BrowserState, window: &str) -> Option<Arc<Profile>> {
 
 impl Look {
     pub fn new(state: &BrowserState, window: &str, appearance: WindowAppearance) -> Self {
-        Look::built(state, window, appearance, true)
+        Look::built(state, window, appearance, true, None)
     }
 
     pub fn uncounted(state: &BrowserState, window: &str, appearance: WindowAppearance) -> Self {
-        Look::built(state, window, appearance, false)
+        Look::built(state, window, appearance, false, None)
     }
 
     fn built(
@@ -429,9 +441,12 @@ impl Look {
         window: &str,
         appearance: WindowAppearance,
         counted: bool,
+        previous_dark_ink: Option<bool>,
     ) -> Self {
         let key = LookKey::of(state, window, appearance);
-        let theme = state.theme(window, key.system_dark, key.increase_contrast);
+        let theme = state
+            .theme(window, key.system_dark, key.increase_contrast)
+            .art_sidebar(key.art_geometry[0], key.art_geometry[1], previous_dark_ink);
         if counted
             && theme.custom.is_some()
             && theme.roles.go_button
@@ -450,6 +465,7 @@ impl Look {
             system_dark: self.key.system_dark,
             increase_contrast: self.key.increase_contrast,
             base_palette: ardia_theme::theme_file::revision(),
+            art_geometry: self.key.art_geometry,
         };
         PROFILE_LOOKS.with(|cell| {
             let mut looks = cell.borrow_mut();
@@ -458,6 +474,7 @@ impl Look {
                 return Rc::clone(look);
             }
             let theme = state.profile_theme(profile, false, key.system_dark, key.increase_contrast);
+            let theme = theme.art_sidebar(key.art_geometry[0], key.art_geometry[1], None);
             let look = Rc::new(Look::with_theme(state, key, theme, true));
             looks.insert(profile.clone(), Rc::clone(&look));
             look
@@ -539,7 +556,8 @@ impl Look {
         if self.is_current(state, window, appearance) {
             return false;
         }
-        *self = Look::new(state, window, appearance);
+        let previous = Some(!self.ink().dark);
+        *self = Look::built(state, window, appearance, true, previous);
         true
     }
 

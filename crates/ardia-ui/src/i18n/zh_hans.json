@@ -2333,5 +2333,20 @@
  "Manage Spaces…": "管理空间…",
  "Space Options": "空间选项",
  "Show Pinned Tabs": "显示固定标签页",
- "Hide Pinned Tabs": "隐藏固定标签页"
+ "Hide Pinned Tabs": "隐藏固定标签页",
+ "Edit Theme…": "编辑主题…",
+ "Points": "色点",
+ "Point": "色点",
+ "Preset": "预设",
+ "Hue": "色相",
+ "Saturation": "饱和度",
+ "Lightness": "明度",
+ "Hardness": "硬度",
+ "Transparency": "透明度",
+ "Edges": "页边距",
+ "Shuffle": "随机",
+ "Add point": "添加色点",
+ "Remove point": "移除色点",
+ "Blend": "混合",
+ "Presets": "预设"
 }

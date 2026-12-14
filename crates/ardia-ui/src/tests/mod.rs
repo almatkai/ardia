@@ -195,3 +195,5 @@ mod window_forget;
 mod window_frame_drag;
 mod window_keys;
 mod windows;
+
+mod theme_styler;

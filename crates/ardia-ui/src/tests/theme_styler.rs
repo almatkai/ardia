@@ -1,0 +1,159 @@
+use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
+
+use super::support::{Browser, send_and_park};
+use crate::msg::Msg;
+
+fn open(browser: &Browser, cx: &mut TestAppContext) {
+    send_and_park(
+        browser,
+        cx,
+        Msg::Command(crate::theme_styler::COMMAND.into()),
+    );
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "theme-styler-panel").is_some());
+}
+
+fn stored(browser: &Browser) -> Option<ardia_theme::ProfileTheme> {
+    let state = browser.state();
+    let profile = &state.window(browser.window.as_str()).unwrap().profile_id;
+    state
+        .profile(profile.as_str())
+        .unwrap()
+        .theme
+        .as_deref()
+        .cloned()
+}
+
+#[gpui::test]
+fn styler_open_is_read_only_and_cancel_restores_live_edits(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let original = stored(&browser);
+    open(&browser, cx);
+    assert_eq!(stored(&browser), original);
+    browser.click(cx, "styler-preset-0");
+    assert_eq!(stored(&browser).unwrap().look.art.unwrap().points.len(), 5);
+    browser.click(cx, "styler-cancel");
+    assert_eq!(stored(&browser), original);
+    assert!(browser.bounds(cx, "theme-styler-panel").is_none());
+}
+
+#[gpui::test]
+fn styler_points_keyboard_hex_done_and_session_follow_the_real_controls(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    browser.click(cx, "styler-canvas");
+    let art = stored(&browser).unwrap().look.art.unwrap();
+    assert_eq!(art.points.len(), 5);
+    let before = art.points[4];
+    browser.keys(cx, "right shift-down");
+    let moved = stored(&browser).unwrap().look.art.unwrap().points[4];
+    assert!((moved.x - before.x - 0.01).abs() < 1e-6);
+    assert!((moved.y - before.y - 0.05).abs() < 1e-6);
+    browser.keys(cx, "backspace");
+    assert_eq!(stored(&browser).unwrap().look.art.unwrap().points.len(), 4);
+    for _ in 0..12 {
+        browser.keys(cx, "backspace");
+    }
+    assert_eq!(stored(&browser).unwrap().look.art.unwrap().points.len(), 1);
+    browser.click(cx, "styler-hex");
+    browser.keys(cx, "cmd-a");
+    browser.typed(cx, "#123456");
+    browser.keys(cx, "enter");
+    assert_eq!(
+        stored(&browser).unwrap().look.art.unwrap().points[0]
+            .color
+            .to_rgba()
+            .to_hex_rgb(),
+        "#123456"
+    );
+    browser.click(cx, "styler-done");
+    let kept = stored(&browser).unwrap();
+    assert!(browser.bounds(cx, "theme-styler-panel").is_none());
+    open(&browser, cx);
+    browser.click(cx, "styler-preset-3");
+    assert_ne!(stored(&browser), Some(kept.clone()));
+    browser.keys(cx, "escape");
+    assert!(browser.bounds(cx, "theme-styler-panel").is_none());
+    assert_eq!(stored(&browser), Some(kept.clone()));
+    #[cfg(target_os = "macos")]
+    {
+        let reopened = browser.reopened(cx);
+        assert_eq!(stored(&reopened), Some(kept));
+    }
+}
+
+#[gpui::test]
+fn styler_canvas_adds_to_the_limit_and_drag_tracks_the_pointer(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let original = stored(&browser);
+    open(&browser, cx);
+    let bounds = browser.bounds(cx, "styler-canvas").unwrap();
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    for i in 0..12 {
+        visual.simulate_click(
+            point(
+                bounds.left() + px(20.0 + i as f32 * 12.0),
+                bounds.top() + px(45.0),
+            ),
+            Modifiers::none(),
+        );
+        visual.run_until_parked();
+    }
+    assert_eq!(stored(&browser).unwrap().look.art.unwrap().points.len(), 10);
+    let art = stored(&browser).unwrap().look.art.unwrap();
+    let selected = art.points.last().unwrap();
+    let origin = point(
+        bounds.left() + bounds.size.width * selected.x as f32,
+        bounds.top() + bounds.size.height * selected.y as f32,
+    );
+    visual.simulate_event(gpui::MouseDownEvent {
+        position: origin,
+        button: gpui::MouseButton::Left,
+        ..Default::default()
+    });
+    let destination = point(
+        bounds.left() + bounds.size.width * 0.82,
+        bounds.top() + bounds.size.height * 0.72,
+    );
+    visual.simulate_event(gpui::MouseMoveEvent {
+        position: destination,
+        pressed_button: Some(gpui::MouseButton::Left),
+        ..Default::default()
+    });
+    visual.simulate_event(gpui::MouseUpEvent {
+        position: destination,
+        button: gpui::MouseButton::Left,
+        ..Default::default()
+    });
+    visual.run_until_parked();
+    let dragged = stored(&browser).unwrap().look.art.unwrap().points[9];
+    assert!((dragged.x - 0.82).abs() < 0.001 && (dragged.y - 0.72).abs() < 0.001);
+    visual.simulate_keystrokes("escape");
+    visual.run_until_parked();
+    assert!(browser.bounds(cx, "theme-styler-panel").is_none());
+    assert_eq!(stored(&browser), original);
+}
+
+#[gpui::test]
+fn the_space_menu_opens_the_styler_for_that_space(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let state = browser.state();
+    let window = state.window(browser.window.as_str()).unwrap();
+    let menu = crate::sidebar::space_menu::menu(&state, window, &window.profile_id, None);
+    let opens = format!(
+        "{}:{}",
+        crate::theme_styler::COMMAND,
+        window.profile_id.as_str()
+    );
+    let found = menu.iter().any(|entry| match entry {
+        crate::popovers::context_menu::MenuEntry::Item(item) => item
+            .msgs
+            .iter()
+            .any(|msg| matches!(msg, Msg::Command(id) if id.as_ref() == opens)),
+        _ => false,
+    });
+    assert!(found);
+    send_and_park(&browser, cx, Msg::Command(opens.into()));
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "theme-styler-panel").is_some());
+}

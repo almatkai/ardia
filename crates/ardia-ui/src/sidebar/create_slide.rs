@@ -500,7 +500,7 @@ pub fn backdrop(
         frame,
         viewport,
     )?;
-    let mut target = own;
+    let mut target = own.clone();
     let mut total = 0.0;
     for (color, weight) in draft.colors {
         if weight <= 0.0 {

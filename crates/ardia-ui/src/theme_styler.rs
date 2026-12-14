@@ -1,0 +1,923 @@
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use ardia_state::{ProfileId, WindowId};
+use ardia_theme::theme_art::{MAX_POINTS, ThemeArt};
+use ardia_theme::{ProfileTheme, ThemeColor};
+use gpui::{
+    App, Bounds, Context, FocusHandle, IntoElement, MouseButton, ParentElement, Pixels, Render,
+    SharedString, Styled, Window, canvas, div, img, prelude::*, relative,
+};
+
+use crate::look::Palette;
+use crate::msg::{Emit, Msg};
+use crate::primitives::a11y::{Accessible, Role};
+use crate::primitives::controls::{
+    ButtonKind, PushButton, Slider, StepperButton, TextButton, TextLook,
+};
+use crate::primitives::icons::Icon;
+use crate::primitives::theme_bridge::hsla;
+use crate::scale::px;
+use crate::settings::theme_section::{ThemeTarget, store_theme};
+
+pub const COMMAND: &str = "theme-styler:open";
+pub const CLOSE: &str = "theme-styler:close";
+
+const PANEL: f32 = 600.0;
+const PAD: f32 = 16.0;
+const LEFT: f32 = 300.0;
+const GUTTER: f32 = 20.0;
+const RIGHT: f32 = PANEL - PAD * 2.0 - LEFT - GUTTER;
+const PRESETS: usize = 8;
+
+pub fn open(window_id: &WindowId, profile: &ProfileId, cx: &mut App) {
+    let Some(handle) = crate::window::WindowRegistry::get(window_id, cx) else {
+        return;
+    };
+    let profile = profile.clone();
+    let _ = handle.update(cx, |browser, window, cx| {
+        browser.open_theme_styler(profile, window, cx);
+    });
+}
+
+pub struct ThemeStyler {
+    target: ThemeTarget,
+    theme: ProfileTheme,
+    art: ThemeArt,
+    selected: usize,
+    dragging: bool,
+    dirty: bool,
+    shuffle: u64,
+    sidebar_dark_ink: Option<bool>,
+    emit: Emit,
+    p: Palette,
+    focus: FocusHandle,
+    aspect: f64,
+    sidebar: f32,
+    page: crate::window::layout::Rect,
+    image: Option<(Arc<gpui::BackdropRaster>, Arc<gpui::Image>)>,
+    presets: Option<(f64, Vec<Arc<gpui::Image>>)>,
+}
+
+impl ThemeStyler {
+    pub fn new(
+        target: ThemeTarget,
+        emit: Emit,
+        p: Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        ardia_telemetry::counts::count("theme_styler_opens");
+        let size = window.viewport_size();
+        let aspect = f64::from(f32::from(size.width) / f32::from(size.height).max(1.0));
+        let theme = target.editing();
+        let art = theme
+            .look
+            .art
+            .clone()
+            .unwrap_or_else(|| ThemeArt::seeded(&target.shown().look.look, aspect));
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        Self {
+            target,
+            theme,
+            art,
+            selected: 0,
+            dragging: false,
+            dirty: false,
+            shuffle: 0x9e3779b97f4a7c15,
+            sidebar_dark_ink: None,
+            emit,
+            p,
+            focus,
+            aspect,
+            sidebar: 190.0,
+            page: crate::window::layout::Rect::new(
+                190.0,
+                9.0,
+                f32::from(size.width) - 199.0,
+                f32::from(size.height) - 18.0,
+            ),
+            image: None,
+            presets: None,
+        }
+    }
+
+    pub fn position(&mut self, aspect: f64, page: crate::window::layout::Rect) {
+        self.aspect = aspect;
+        self.sidebar = page.x;
+        self.page = page;
+    }
+
+    fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        ardia_telemetry::counts::count("theme_styler_edits");
+        self.dirty = true;
+        self.theme.look.art = Some(self.art.clone());
+        self.theme.look.stops = self.art.classic_stops();
+        let mut next = self.target.look();
+        if next.dark.is_some() && self.target.edits_dark() {
+            next.dark = Some(self.theme.look.clone());
+        } else {
+            next.look = self.theme.look.clone();
+        }
+        self.emit
+            .send(store_theme(&self.target.profile, Some(next)), window, cx);
+        cx.notify();
+    }
+
+    pub(crate) fn close(&self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if cancel && self.dirty {
+            self.emit.send(
+                store_theme(&self.target.profile, self.target.stored.as_deref().cloned()),
+                window,
+                cx,
+            );
+        }
+        self.emit.send(Msg::Command(CLOSE.into()), window, cx);
+    }
+
+    fn add(&mut self, x: f64, y: f64, window: &mut Window, cx: &mut Context<Self>) {
+        if self.art.points.len() >= MAX_POINTS {
+            return;
+        }
+        let [r, g, b, _] = self.art.sample(x, y, self.aspect);
+        let (h, s, l) = ardia_theme::color::rgb_to_hsl(r, g, b);
+        let (r, g, b) = ardia_theme::color::hsl_to_rgb(
+            (h + 38.0 / 360.0) % 1.0,
+            s.max(0.64),
+            l.clamp(0.5, 0.64),
+        );
+        self.art.points.push(ardia_theme::ThemeStop {
+            x,
+            y,
+            color: ThemeColor::new(r, g, b, 1.0),
+        });
+        self.selected = self.art.points.len() - 1;
+        self.apply(window, cx);
+    }
+
+    fn remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.art.points.len() <= 1 {
+            return;
+        }
+        self.art.points.remove(self.selected);
+        self.selected = self.selected.saturating_sub(1);
+        self.apply(window, cx);
+    }
+
+    fn move_to(&mut self, x: f64, y: f64, window: &mut Window, cx: &mut Context<Self>) {
+        let point = &mut self.art.points[self.selected];
+        point.x = x.clamp(0.0, 1.0);
+        point.y = y.clamp(0.0, 1.0);
+        self.apply(window, cx);
+    }
+
+    fn emptiest(&self) -> (f64, f64) {
+        let mut best = (-1.0, 0.5, 0.5);
+        for col in 0..23 {
+            for row in 0..23 {
+                let x = 0.06 + col as f64 * 0.04;
+                let y = 0.06 + row as f64 * 0.04;
+                let distance = self
+                    .art
+                    .points
+                    .iter()
+                    .map(|p| ((p.x - x) * self.aspect).hypot(p.y - y))
+                    .fold(f64::INFINITY, f64::min)
+                    .min(0.45)
+                    + if x < 0.28 { 0.07 } else { 0.0 };
+                if distance > best.0 {
+                    best = (distance, x, y);
+                }
+            }
+        }
+        (best.1, best.2)
+    }
+
+    fn slider(
+        &self,
+        label: &'static str,
+        value: f64,
+        maximum: f64,
+        unit: &'static str,
+        set: fn(&mut Self, f64),
+        cx: &Context<Self>,
+    ) -> gpui::AnyElement {
+        let entity = cx.entity().downgrade();
+        let shown = format!("{}{unit}", value.round() as i32);
+        div()
+            .debug_selector(move || format!("styler-{label}-row"))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(24.0))
+            .child(
+                div()
+                    .w(px(84.0))
+                    .flex_none()
+                    .text_color(self.p.text)
+                    .child(crate::i18n::t(label)),
+            )
+            .child(
+                div().flex_1().min_w_0().child(
+                    Slider::new(format!("styler-{label}"), (value / maximum) as f32, &self.p)
+                        .steps(maximum as u32)
+                        .keyboard(crate::i18n::t(label), shown.clone())
+                        .on_change(move |v, window, cx| {
+                            let _ = entity.update(cx, |this, cx| {
+                                set(this, f64::from(v) * maximum);
+                                this.apply(window, cx);
+                            });
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .w(px(40.0))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .text_color(self.p.text_tertiary)
+                    .child(shown),
+            )
+            .into_any_element()
+    }
+
+    fn group_label(&self, label: &'static str, aside: Option<String>) -> gpui::Div {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .text_color(self.p.text_secondary)
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(crate::i18n::t(label)),
+            )
+            .when_some(aside, |this, aside| {
+                this.child(div().text_color(self.p.text_tertiary).child(aside))
+            })
+    }
+
+    fn preset_images(&mut self) -> Vec<Arc<gpui::Image>> {
+        if let Some((aspect, images)) = &self.presets
+            && (aspect - self.aspect).abs() < 1e-3
+        {
+            return images.clone();
+        }
+        let images: Vec<_> = (0..PRESETS)
+            .map(|i| {
+                crate::theme_mesh::image(crate::theme_mesh::raster(
+                    &preset(i),
+                    [self.aspect as f32 * 240.0, 240.0],
+                ))
+            })
+            .collect();
+        self.presets = Some((self.aspect, images.clone()));
+        images
+    }
+
+    fn shuffled(&mut self) {
+        let mut random = || {
+            self.shuffle ^= self.shuffle << 13;
+            self.shuffle ^= self.shuffle >> 7;
+            self.shuffle ^= self.shuffle << 17;
+            (self.shuffle >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let hue = random();
+        let offset = [25.0, 40.0, 150.0, 180.0][(random() * 4.0) as usize] / 360.0;
+        let dark = random() < 0.5;
+        let count = 4 + (random() * 5.0) as usize;
+        let points = (0..count)
+            .map(|i| {
+                let (r, g, b) = ardia_theme::color::hsl_to_rgb(
+                    (hue + if i % 2 == 1 { offset } else { 0.0 } + random() / 15.0) % 1.0,
+                    0.25 + random() * 0.4,
+                    if dark { 0.16 } else { 0.5 } + random() * 0.32,
+                );
+                ardia_theme::ThemeStop {
+                    x: 0.06 + random() * 0.88,
+                    y: 0.06 + random() * 0.88,
+                    color: ThemeColor::new(r, g, b, 1.0),
+                }
+            })
+            .collect();
+        let hardness = random() * 45.0;
+        self.art.points = points;
+        self.art.hardness = hardness;
+        self.selected = 0;
+    }
+
+    fn hsl(&self) -> (f64, f64, f64) {
+        let c = self.art.points[self.selected].color;
+        ardia_theme::color::rgb_to_hsl(c.r, c.g, c.b)
+    }
+
+    fn set_hsl(&mut self, h: f64, s: f64, l: f64) {
+        let (r, g, b) = ardia_theme::color::hsl_to_rgb(h, s, l);
+        self.art.points[self.selected].color = ThemeColor::new(r, g, b, 1.0);
+    }
+
+    fn preview(&mut self, size: [f32; 2]) -> Arc<gpui::Image> {
+        let dark = self
+            .theme
+            .shown(self.target.app_dark, self.target.source())
+            .dark;
+        let under = ardia_theme::profile_theme::backdrop_under_grey(
+            self.theme.look.underlay_alpha(dark),
+            dark,
+        );
+        let sidebar = self.art.sidebar(
+            self.aspect,
+            f64::from(self.sidebar / size[0].max(1.0)),
+            under,
+            self.sidebar_dark_ink,
+        );
+        self.sidebar_dark_ink = Some(sidebar.dark_ink);
+        let raster = crate::theme_mesh::shaded(&self.art, size, &sidebar);
+        if let Some((key, image)) = &self.image
+            && Arc::ptr_eq(key, &raster)
+        {
+            return Arc::clone(image);
+        }
+        let image = crate::theme_mesh::image(Arc::clone(&raster));
+        self.image = Some((raster, Arc::clone(&image)));
+        image
+    }
+}
+
+impl Render for ThemeStyler {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.p;
+        let size = window.viewport_size();
+        let width = crate::scale::points(size.width);
+        let tall = crate::scale::points(size.height);
+        let height = LEFT / self.aspect as f32;
+        let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let recorded = Rc::clone(&bounds);
+        let down_bounds = Rc::clone(&bounds);
+        let move_bounds = Rc::clone(&bounds);
+        let count = self.art.points.len();
+        let lift = vec![
+            crate::primitives::controls::shadow(gpui::black().opacity(0.32), 1.0, 4.0),
+            crate::primitives::controls::shadow(gpui::black().opacity(0.16), 0.0, 1.0),
+        ];
+        let canvas = div()
+            .id("styler-canvas")
+            .debug_selector(|| "styler-canvas".into())
+            .relative()
+            .w(px(LEFT))
+            .h(px(height))
+            .rounded(px(crate::primitives::tokens::radius::tile()))
+            .overflow_hidden()
+            .bg(p.control)
+            .cursor_crosshair()
+            .child(
+                img(self.preview([f32::from(size.width), f32::from(size.height)]))
+                    .absolute()
+                    .size_full()
+                    .object_fit(gpui::ObjectFit::Fill),
+            )
+            .child(
+                canvas(move |b, _, _| recorded.set(b), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(relative(self.page.x / width))
+                    .right(relative((width - self.page.right()) / width))
+                    .top(relative(self.page.y / tall))
+                    .bottom(relative((tall - self.page.bottom()) / tall))
+                    .rounded(px(3.0))
+                    .bg(gpui::rgba(0xffffff1f))
+                    .border(px(1.0))
+                    .border_color(gpui::rgba(0xffffffa6)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(crate::primitives::tokens::radius::tile()))
+                    .border(px(1.0))
+                    .border_color(p.hairline),
+            )
+            .children(self.art.points.iter().enumerate().map(|(i, point)| {
+                let selected = i == self.selected;
+                let side = if selected { 22.0 } else { 16.0 };
+                let focus = crate::primitives::controls::keyboard_focus(
+                    &format!("styler-point-{i}").into(),
+                    true,
+                    window,
+                    cx,
+                );
+                let ring = focus.is_focused(window);
+                div()
+                    .id(SharedString::from(format!("styler-point-{i}")))
+                    .debug_selector(move || format!("styler-point-{i}"))
+                    .a11y(
+                        Role::Button,
+                        format!("{} {}", crate::i18n::t("Point"), i + 1),
+                    )
+                    .track_focus(&focus)
+                    .absolute()
+                    .left(relative(point.x as f32))
+                    .top(relative(point.y as f32))
+                    .ml(px(-side / 2.0))
+                    .mt(px(-side / 2.0))
+                    .size(px(side))
+                    .rounded_full()
+                    .bg(hsla(point.color.to_rgba()))
+                    .border(px(if selected || ring { 3.0 } else { 2.0 }))
+                    .border_color(gpui::white())
+                    .shadow(lift.clone())
+                    .cursor_grab()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.selected = i;
+                            window.focus(&this.focus, cx);
+                            if e.click_count == 2 {
+                                this.remove(window, cx);
+                            } else {
+                                this.dragging = true;
+                                cx.notify();
+                            }
+                        }),
+                    )
+                    .on_key_down(cx.listener(move |this, _, _, _| {
+                        this.selected = i;
+                    }))
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    let b = down_bounds.get();
+                    let x = f64::from(f32::from(e.position.x - b.left()) / f32::from(b.size.width));
+                    let y = f64::from(f32::from(e.position.y - b.top()) / f32::from(b.size.height));
+                    this.add(x.clamp(0.0, 1.0), y.clamp(0.0, 1.0), window, cx);
+                    this.dragging = true;
+                    window.focus(&this.focus, cx);
+                }),
+            );
+        let chips = div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .children((0..MAX_POINTS).map(|i| {
+                let point = self.art.points.get(i);
+                let selected = i == self.selected;
+                let focus = crate::primitives::controls::keyboard_focus(
+                    &format!("styler-chip-{i}").into(),
+                    point.is_some(),
+                    window,
+                    cx,
+                );
+                let ring = focus.is_focused(window);
+                div()
+                    .id(SharedString::from(format!("styler-chip-{i}")))
+                    .a11y(
+                        Role::Button,
+                        format!("{} {}", crate::i18n::t("Point"), i + 1),
+                    )
+                    .aria_disabled(point.is_none())
+                    .track_focus(&focus)
+                    .on_key_down(cx.listener(move |this, e: &gpui::KeyDownEvent, _, cx| {
+                        if crate::primitives::controls::presses_focused_button(&e.keystroke)
+                            && i < this.art.points.len()
+                        {
+                            this.selected = i;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
+                    .size(px(18.0))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .border(px(if (selected && point.is_some()) || ring {
+                        2.0
+                    } else {
+                        0.0
+                    }))
+                    .border_color(if ring { p.form_accent } else { p.text })
+                    .child(
+                        div()
+                            .size(px(if point.is_some() { 12.0 } else { 5.0 }))
+                            .rounded_full()
+                            .map(|dot| match point {
+                                Some(point) => dot
+                                    .bg(hsla(point.color.to_rgba()))
+                                    .border(px(1.0))
+                                    .border_color(p.hairline),
+                                None => dot.bg(p.control_border),
+                            }),
+                    )
+                    .when(point.is_some(), |chip| chip.cursor_pointer())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if i < this.art.points.len() {
+                            this.selected = i;
+                            cx.notify();
+                        }
+                    }))
+            }));
+        let presets = self.preset_images();
+        let preset_width = (LEFT - 6.0 * (PRESETS as f32 - 1.0)) / PRESETS as f32;
+        let left = div()
+            .w(px(LEFT))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(canvas)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(chips)
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(4.0))
+                            .child(
+                                StepperButton::new(
+                                    "styler-remove",
+                                    Icon::Minus,
+                                    "Remove point",
+                                    &p,
+                                )
+                                .size(24.0, 22.0)
+                                .disabled(count == 1)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.remove(window, cx)),
+                                ),
+                            )
+                            .child(
+                                StepperButton::new("styler-add", Icon::Plus, "Add point", &p)
+                                    .size(24.0, 22.0)
+                                    .disabled(count == MAX_POINTS)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let (x, y) = this.emptiest();
+                                        this.add(x, y, window, cx);
+                                    })),
+                            ),
+                    ),
+            )
+            .child(
+                div()
+                    .pt(px(4.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(self.group_label("Presets", None))
+                    .child(div().flex().gap(px(6.0)).children(
+                        presets.into_iter().enumerate().map(|(i, image)| {
+                            let focus = crate::primitives::controls::keyboard_focus(
+                                &format!("styler-preset-{i}").into(),
+                                true,
+                                window,
+                                cx,
+                            );
+                            let ring = focus.is_focused(window);
+                            div()
+                                .id(SharedString::from(format!("styler-preset-{i}")))
+                                .debug_selector(move || format!("styler-preset-{i}"))
+                                .track_focus(&focus)
+                                .on_key_down(cx.listener(
+                                    move |this, e: &gpui::KeyDownEvent, window, cx| {
+                                        if crate::primitives::controls::presses_focused_button(
+                                            &e.keystroke,
+                                        ) {
+                                            this.art.points = preset(i).points;
+                                            this.selected = 0;
+                                            this.apply(window, cx);
+                                            cx.stop_propagation();
+                                        }
+                                    },
+                                ))
+                                .a11y(
+                                    Role::Button,
+                                    format!("{} {}", crate::i18n::t("Preset"), i + 1),
+                                )
+                                .relative()
+                                .w(px(preset_width))
+                                .h(px(22.0))
+                                .rounded(px(crate::primitives::tokens::radius::control()))
+                                .overflow_hidden()
+                                .cursor_pointer()
+                                .child(img(image).size_full().object_fit(gpui::ObjectFit::Cover))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .rounded(px(crate::primitives::tokens::radius::control()))
+                                        .border(px(if ring { 2.0 } else { 1.0 }))
+                                        .border_color(if ring {
+                                            p.form_accent
+                                        } else {
+                                            p.hairline
+                                        }),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.art.points = preset(i).points;
+                                    this.selected = 0;
+                                    this.apply(window, cx);
+                                }))
+                        }),
+                    )),
+            );
+        let (h, s, l) = self.hsl();
+        let entity = cx.entity().downgrade();
+        let hex = crate::theme_editor::hex::HexEntry {
+            id: "styler-hex".into(),
+            target: format!("{}:{}", self.target.profile.as_str(), self.selected).into(),
+            color: self.art.points[self.selected].color.to_rgba(),
+            apply: Rc::new(move |color, _, window, cx| {
+                let _ = entity.update(cx, |this, cx| {
+                    this.art.points[this.selected].color = ThemeColor::from_rgba(color);
+                    this.apply(window, cx);
+                });
+            }),
+            p,
+            width: RIGHT,
+        };
+        let colour = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(self.group_label(
+                "Colour",
+                Some(format!("{} {}", crate::i18n::t("Point"), self.selected + 1)),
+            ))
+            .child(self.slider(
+                "Hue",
+                h * 360.0,
+                359.0,
+                "°",
+                |this, v| {
+                    let (_, s, l) = this.hsl();
+                    this.set_hsl(v / 360.0, s, l);
+                },
+                cx,
+            ))
+            .child(self.slider(
+                "Saturation",
+                s * 100.0,
+                100.0,
+                "%",
+                |this, v| {
+                    let (h, _, l) = this.hsl();
+                    this.set_hsl(h, v / 100.0, l);
+                },
+                cx,
+            ))
+            .child(self.slider(
+                "Lightness",
+                l * 100.0,
+                100.0,
+                "%",
+                |this, v| {
+                    let (h, s, _) = this.hsl();
+                    this.set_hsl(h, s, v / 100.0);
+                },
+                cx,
+            ))
+            .child(hex);
+        let blend = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(self.group_label("Blend", None))
+            .child(self.slider(
+                "Hardness",
+                self.art.hardness,
+                100.0,
+                "%",
+                |this, v| this.art.hardness = v,
+                cx,
+            ))
+            .child(self.slider(
+                "Transparency",
+                self.art.transparency,
+                100.0,
+                "%",
+                |this, v| this.art.transparency = v,
+                cx,
+            ))
+            .child(self.slider(
+                "Edges",
+                self.art.edges.unwrap_or(self.target.default_edges),
+                20.0,
+                " px",
+                |this, v| this.art.edges = Some(v),
+                cx,
+            ));
+        let right = div()
+            .w(px(RIGHT))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(20.0))
+            .child(colour)
+            .child(blend);
+        let header = div()
+            .flex()
+            .items_baseline()
+            .gap(px(8.0))
+            .min_w_0()
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(crate::primitives::tokens::type_size::body()))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(crate::i18n::t("Theme")),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.text_secondary)
+                    .child(self.target.name.clone()),
+            );
+        let footer = div()
+            .mx(px(-PAD))
+            .px(px(PAD))
+            .pt(px(12.0))
+            .border_t(px(1.0))
+            .border_color(p.divider)
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .gap(px(2.0))
+                    .ml(px(-6.0))
+                    .child(
+                        TextButton::new("styler-reset", "Reset", &p)
+                            .look(TextLook::Panel)
+                            .pad(6.0)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.art = preset(0);
+                                this.selected = 0;
+                                this.apply(window, cx);
+                            })),
+                    )
+                    .child(
+                        TextButton::new("styler-shuffle", "Shuffle", &p)
+                            .look(TextLook::Panel)
+                            .pad(6.0)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.shuffled();
+                                this.apply(window, cx);
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(named(
+                        "styler-cancel",
+                        PushButton::new("styler-cancel", "Cancel", &p).on_click(
+                            cx.listener(|this, _, window, cx| this.close(true, window, cx)),
+                        ),
+                    ))
+                    .child(named(
+                        "styler-done",
+                        PushButton::new("styler-done", "Done", &p)
+                            .kind(ButtonKind::Primary)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.close(false, window, cx)),
+                            ),
+                    )),
+            );
+        div()
+            .id("theme-styler")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                let step = if e.keystroke.modifiers.shift {
+                    0.05
+                } else {
+                    0.01
+                };
+                let p = this.art.points[this.selected];
+                match e.keystroke.key.as_str() {
+                    "escape" => this.close(true, window, cx),
+                    "enter" => this.close(false, window, cx),
+                    "delete" | "backspace" => this.remove(window, cx),
+                    "left" => this.move_to(p.x - step, p.y, window, cx),
+                    "right" => this.move_to(p.x + step, p.y, window, cx),
+                    "up" => this.move_to(p.x, p.y - step, window, cx),
+                    "down" => this.move_to(p.x, p.y + step, window, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| this.close(false, window, cx)),
+            )
+            .on_mouse_move(
+                cx.listener(move |this, e: &gpui::MouseMoveEvent, window, cx| {
+                    if !this.dragging || e.pressed_button != Some(MouseButton::Left) {
+                        this.dragging = false;
+                        return;
+                    }
+                    let b = move_bounds.get();
+                    this.move_to(
+                        f64::from(f32::from(e.position.x - b.left()) / f32::from(b.size.width)),
+                        f64::from(f32::from(e.position.y - b.top()) / f32::from(b.size.height)),
+                        window,
+                        cx,
+                    );
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.dragging = false),
+            )
+            .pl(px(self.sidebar))
+            .pr(px((width - self.page.right()).max(0.0)))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .id("theme-styler-panel")
+                    .debug_selector(|| "theme-styler-panel".into())
+                    .a11y(Role::Dialog, crate::i18n::t("Edit Theme…"))
+                    .relative()
+                    .w(px(PANEL))
+                    .p(px(PAD))
+                    .rounded(px(crate::primitives::tokens::radius::panel()))
+                    .bg(p.panel)
+                    .shadow(crate::primitives::controls::panel_shadows(&p))
+                    .border(px(1.0))
+                    .border_color(p.panel_border)
+                    .text_color(p.text)
+                    .text_size(px(crate::primitives::tokens::type_size::small()))
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.0))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(crate::content::web_slot::page_hole(
+                        crate::primitives::tokens::radius::panel(),
+                    ))
+                    .child(header)
+                    .child(div().flex().gap(px(GUTTER)).child(left).child(right))
+                    .child(footer),
+            )
+    }
+}
+
+fn preset(index: usize) -> ThemeArt {
+    let colors = [
+        [0xe5484d, 0xf2913a, 0x67c95a, 0x3b7cf0, 0xf0c24a],
+        [0xf3cfa8, 0xe58f6a, 0x8d3f45, 0x3a2430, 0x8d3f45],
+        [0xd7dccb, 0x8fae92, 0x2f5c50, 0x173230, 0x2f5c50],
+        [0x1d2b36, 0x2f6272, 0xc98a4b, 0x7b3a2c, 0xc98a4b],
+        [0xf6ecd9, 0xe9c8bb, 0xb9cbd2, 0xd8d3b0, 0xb9cbd2],
+        [0x2a2a2c, 0x3d3a38, 0x191a1d, 0x59504a, 0x191a1d],
+        [0xf1b6c1, 0xc9566f, 0xf0a35e, 0x7c2f4a, 0xf0a35e],
+        [0xc9dde6, 0x6b9ab8, 0x26435c, 0x91a35a, 0x26435c],
+    ][index];
+    let positions = if index == 0 {
+        vec![
+            (0.12, 0.1),
+            (0.88, 0.12),
+            (0.5, 0.5),
+            (0.12, 0.9),
+            (0.9, 0.9),
+        ]
+    } else {
+        vec![(0.1, 0.08), (0.9, 0.1), (0.1, 0.92), (0.9, 0.9)]
+    };
+    ThemeArt {
+        points: positions
+            .into_iter()
+            .zip(colors)
+            .map(|((x, y), color)| ardia_theme::ThemeStop {
+                x,
+                y,
+                color: ThemeColor::from_rgba(ardia_theme::RgbaColor::hex(color)),
+            })
+            .collect(),
+        hardness: 10.0,
+        transparency: 0.0,
+        edges: Some(8.0),
+    }
+}
+
+fn named(id: &'static str, element: impl IntoElement) -> gpui::Div {
+    div().debug_selector(move || id.into()).child(element)
+}

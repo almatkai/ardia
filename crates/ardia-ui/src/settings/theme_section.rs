@@ -28,11 +28,13 @@ const NO_ARC_THEMES_ID: &str = "none";
 
 pub struct ThemeTarget {
     pub profile: ProfileId,
+    pub name: String,
     pub stored: Option<Arc<ProfileTheme>>,
     pub original: ProfileTheme,
     pub preset: ProfileColor,
     pub follows_app: bool,
     pub app_dark: bool,
+    pub default_edges: f64,
 }
 
 impl ThemeTarget {
@@ -45,11 +47,13 @@ impl ThemeTarget {
         let preset = profile.color.preset();
         Some(ThemeTarget {
             profile: profile_id.clone(),
+            name: profile.name.clone(),
             stored: profile.theme.clone(),
             original: ProfileTheme::starting(preset.spec().swatch),
             preset,
             follows_app: state.settings.spaces_follow_appearance,
             app_dark: state.app_dark(system_dark),
+            default_edges: state.settings.page_frame,
         })
     }
 
@@ -139,6 +143,7 @@ pub fn backdrop_pixels(
 ) -> Vec<u8> {
     let scale = PREVIEW_PIXELS_PER_POINT as f64;
     let (w, h) = (width as f64 / scale, height as f64 / scale);
+    let mesh = look.art.as_ref().map(|art| art.render(width, height));
     let alpha = look.layer_alpha();
     let under = ardia_theme::profile_theme::backdrop_under_grey(look.underlay_alpha(dark), dark);
     let grain_opacity = look.grain_alpha() as f32;
@@ -148,7 +153,26 @@ pub fn backdrop_pixels(
     for row in 0..height {
         for col in 0..width {
             let (x, y) = ((col as f64 + 0.5) / scale, (row as f64 + 0.5) / scale);
-            let area = look.area(x, y, w, h);
+            let index = (row * width + col) * 4;
+            let (area, alpha) = match mesh
+                .as_ref()
+                .filter(|pixels| pixels.len() == width * height * 4)
+            {
+                Some(pixels) => {
+                    let alpha = f64::from(pixels[index + 3]) / 255.0;
+                    (
+                        std::array::from_fn(|c| {
+                            if alpha > 0.0 {
+                                f64::from(pixels[index + c]) / 255.0 / alpha
+                            } else {
+                                0.0
+                            }
+                        }),
+                        alpha,
+                    )
+                }
+                None => (look.area(x, y, w, h), alpha),
+            };
             let coverage = corner_coverage(x, y, w, h, PREVIEW_RADIUS);
             let tile_alpha = grain_tile.map_or(0, |tile| tile.alpha_at(col as i64, row as i64));
             let channel = |v: f64| {
@@ -354,6 +378,28 @@ pub fn editor(
     p: &Palette,
 ) -> AnyElement {
     let editing = target.editing();
+    let profile = target.profile.clone();
+    let button_host = Arc::clone(host);
+    let edit_button =
+        crate::primitives::controls::PushButton::new("edit-theme-styler", "Edit Theme…", p)
+            .on_click(move |_, _, cx| {
+                let state = button_host.store().snapshot();
+                if let Some(window) = state.windows.values().find(|w| {
+                    w.profile_id == profile
+                        && crate::window::WindowRegistry::get(&w.id, cx).is_some()
+                }) {
+                    crate::theme_styler::open(&window.id, &profile, cx);
+                }
+            });
+    if editing.look.art.is_some() {
+        return div()
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .child(preview(&target.shown()))
+            .child(edit_button)
+            .into_any_element();
+    }
     let target = Rc::new(target);
     let on_change: Change = {
         let emit = emit.clone();
@@ -438,7 +484,7 @@ pub fn editor(
         })
     };
     let shown = target.shown();
-    ThemeEditor {
+    let classic = ThemeEditor {
         id: "settings-theme".into(),
         subject: SharedString::from(target.profile.as_str().to_owned()),
         theme: editing.clone(),
@@ -455,7 +501,14 @@ pub fn editor(
     .render_full(
         preview(&shown),
         appearance_row(emit, &target, &editing, &shown, p),
-    )
+    );
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(classic)
+        .child(edit_button)
+        .into_any_element()
 }
 
 pub fn swatches(

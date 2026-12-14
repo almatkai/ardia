@@ -189,6 +189,13 @@ const DEFS: &[Def] = &[
         shows: in_profiles,
     },
     Def {
+        id: crate::theme_styler::COMMAND,
+        icon: "paintpalette",
+        title: |_| crate::i18n::t("Edit Theme…").into(),
+        keywords: &["theme", "colors", "background", "space"],
+        shows: in_profiles,
+    },
+    Def {
         id: "profile:edit",
         icon: "person.2",
         title: |_| "Edit Profiles…".into(),
@@ -484,6 +491,7 @@ mod tests {
                 "split:stacked",
                 "profile:moveTab",
                 "profile:rename",
+                "theme-styler:open",
                 "profile:edit",
                 "moveTabToProfile:new",
             ]
@@ -493,7 +501,7 @@ mod tests {
             .map(|a| a.title)
             .collect();
         assert_eq!(titles[0], "Split View Side by Side");
-        assert_eq!(titles[5], "Move Tab to New Profile");
+        assert_eq!(titles[6], "Move Tab to New Profile");
     }
 
     #[test]

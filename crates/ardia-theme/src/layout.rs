@@ -53,6 +53,17 @@ pub struct FrameRules {
 }
 
 pub fn page_frame_inset(page_frame: f32, rules: FrameRules) -> f32 {
+    frame_inset(page_frame, f32::from(PAGE_FRAME_MAX), rules)
+}
+
+pub fn themed_page_frame_inset(page_frame: f32, edges: Option<f64>, rules: FrameRules) -> f32 {
+    match edges.filter(|v| v.is_finite()) {
+        Some(edges) => frame_inset(edges as f32, 20.0, rules),
+        None => page_frame_inset(page_frame, rules),
+    }
+}
+
+fn frame_inset(page_frame: f32, maximum: f32, rules: FrameRules) -> f32 {
     let removed_in_full_screen = if rules.full_screen && rules.zero_in_full_screen {
         !rules.menu_bar_shown
     } else {
@@ -61,7 +72,7 @@ pub fn page_frame_inset(page_frame: f32, rules: FrameRules) -> f32 {
     if rules.borderless_mode || removed_in_full_screen {
         0.0
     } else {
-        page_frame.clamp(f32::from(PAGE_FRAME_MIN), f32::from(PAGE_FRAME_MAX))
+        page_frame.clamp(f32::from(PAGE_FRAME_MIN), maximum)
     }
 }
 

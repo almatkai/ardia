@@ -130,6 +130,7 @@ pub struct BrowserWindowView {
     pub(crate) switcher_took_page_focus: bool,
     pub(crate) switcher_modifiers: ardia_state::shortcuts::Modifiers,
     pub(crate) panel: CommandPanel,
+    pub(crate) theme_styler: Option<Entity<crate::theme_styler::ThemeStyler>>,
     pub(crate) find_input: Entity<TextInput>,
     pub(crate) replace_input: Entity<TextInput>,
     pub(crate) rename_input: Entity<TextInput>,
@@ -518,6 +519,7 @@ impl BrowserWindowView {
             switcher_took_page_focus: false,
             switcher_modifiers: ardia_state::shortcuts::Modifiers::NONE,
             panel,
+            theme_styler: None,
             find_input,
             replace_input,
             rename_input,
@@ -630,6 +632,27 @@ impl BrowserWindowView {
 
     pub fn ui(&self) -> &ChromeUi {
         &self.ui
+    }
+
+    pub fn open_theme_styler(
+        &mut self,
+        profile: ProfileId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = crate::settings::theme_section::ThemeTarget::from_state(
+            &self.state,
+            &profile,
+            crate::look::system_dark(window.appearance()),
+        ) else {
+            return;
+        };
+        self.close_panel(window, cx);
+        let emit = self.emit.clone();
+        let p = self.look.surface().p;
+        self.theme_styler =
+            Some(cx.new(|cx| crate::theme_styler::ThemeStyler::new(target, emit, p, window, cx)));
+        cx.notify();
     }
 
     pub fn panel(&self) -> &CommandPanel {
@@ -1983,7 +2006,7 @@ impl BrowserWindowView {
         window.is_window_active() && !overlay_holds_keys && keys_free
     }
 
-    fn return_focus_to_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn return_focus_to_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let on_chrome_control = window.focused(cx).is_some_and(|focused| focused.tab_stop)
             && self.focus.contains_focused(window, cx);
         if (self.focus.is_focused(window) || on_chrome_control)
@@ -2872,7 +2895,7 @@ impl BrowserWindowView {
             self.look.backdrop_gradients(viewport),
         );
         let (Some(from), Some(to)) = (
-            self.page_look(&lower, &current, own, window, cx, viewport),
+            self.page_look(&lower, &current, own.clone(), window, cx, viewport),
             self.page_look(&upper, &current, own, window, cx, viewport),
         ) else {
             return;
@@ -2912,7 +2935,7 @@ impl BrowserWindowView {
             backdrop_frame(window, self.layout.as_ref()),
             viewport,
         )?;
-        self.pager.keep_page_look(profile.clone(), look);
+        self.pager.keep_page_look(profile.clone(), look.clone());
         Some(look)
     }
 
@@ -4002,6 +4025,12 @@ impl BrowserWindowView {
 
     fn on_dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         self.extension_paste.cancel();
+        if let Some(styler) = self.theme_styler.clone() {
+            window.defer(cx, move |window, cx| {
+                styler.update(cx, |styler, cx| styler.close(true, window, cx));
+            });
+            return;
+        }
         if crate::sidebar::tab_switcher::is_open(self.window_id.as_str()) {
             crate::sidebar::tab_switcher::cancel(self.window_id.as_str());
             cx.notify();
@@ -6655,6 +6684,14 @@ impl BrowserWindowView {
                 crate::sidebar::icon_picker::layer(&chrome),
                 |this, picker| this.child(deferred(picker).with_priority(3)),
             )
+            .children(self.theme_styler.as_ref().map(|styler| {
+                let viewport = window.viewport_size();
+                let aspect =
+                    f64::from(f32::from(viewport.width) / f32::from(viewport.height).max(1.0));
+                let page = layout.page();
+                styler.update(cx, |styler, _| styler.position(aspect, page));
+                deferred(styler.clone()).with_priority(5)
+            }))
             .children(crate::sidebar::tile_letters::tile_letters_panel(&chrome))
             .children(crate::live::views::window_alert(
                 &chrome,

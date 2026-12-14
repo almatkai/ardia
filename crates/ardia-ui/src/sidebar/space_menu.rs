@@ -1,12 +1,10 @@
 use ardia_state::people::{people, person_of};
 use ardia_state::windows::BrowserWindow;
-use ardia_state::{Action, BrowserState, NewTab, ProfileId, ProfilePatch};
-use ardia_theme::ProfileColor;
+use ardia_state::{Action, BrowserState, NewTab, ProfileId};
 
 use crate::icon_picker::Anchor;
 use crate::msg::Msg;
 use crate::popovers::context_menu::{MenuEntry, MenuItem, sections};
-use crate::primitives::theme_bridge::hsla;
 use crate::profiles::layer::{PeopleMsg, ProfilePlace};
 
 pub fn menu(
@@ -15,26 +13,9 @@ pub fn menu(
     space: &ProfileId,
     anchor: Option<Anchor>,
 ) -> Vec<MenuEntry> {
-    let Some(found) = state.profile(space.as_str()) else {
+    if state.profile(space.as_str()).is_none() {
         return Vec::new();
-    };
-    let current = found.color.preset();
-    let colors = ProfileColor::ALL
-        .into_iter()
-        .map(|color| {
-            MenuItem::new(format!("space-color:{}", color.key()), color.spec().name)
-                .swatch(Some(hsla(color.spec().swatch)))
-                .checked(color == current)
-                .msg(Msg::Store(Action::UpdateProfile {
-                    profile: space.clone(),
-                    patch: ProfilePatch {
-                        color: Some(color),
-                        ..ProfilePatch::default()
-                    },
-                }))
-                .entry()
-        })
-        .collect();
+    }
     let owner = person_of(state, space).map(|person| person.key);
     let profiles = people(state)
         .into_iter()
@@ -64,7 +45,11 @@ pub fn menu(
             MenuItem::new("space-rename", "Rename Space…")
                 .msg(Msg::People(PeopleMsg::Rename(space.clone())))
                 .entry(),
-            MenuEntry::submenu("space-color", "Edit Theme Color", None, colors),
+            MenuItem::new("space-theme", "Edit Theme Color")
+                .msg(Msg::Command(
+                    format!("{}:{}", crate::theme_styler::COMMAND, space.as_str()).into(),
+                ))
+                .entry(),
             MenuEntry::submenu("space-profile", "Set Profile", None, profiles),
         ],
         vec![

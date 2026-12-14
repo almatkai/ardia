@@ -849,7 +849,13 @@ impl BrowserState {
             .frame_rules(full_screen, self.auto_hides_tabs(window));
         rules.borderless_mode |= self.minimalism_in(window);
         rules.menu_bar_shown = menu_bar_shown;
-        ardia_theme::layout::page_frame_inset(self.settings.page_frame as f32, rules)
+        let edges = self
+            .window(window)
+            .and_then(|window| self.profile(window.profile_id.as_str()))
+            .and_then(|profile| profile.theme.as_ref())
+            .and_then(|theme| theme.look.art.as_ref())
+            .and_then(|art| art.edges);
+        ardia_theme::layout::themed_page_frame_inset(self.settings.page_frame as f32, edges, rules)
     }
 
     pub fn auto_hides_tabs(&self, window: &str) -> bool {
