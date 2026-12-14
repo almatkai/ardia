@@ -13,7 +13,7 @@ pub(super) fn shoot_the_boost_panel_in_light_and_dark() {
         });
         let window = shot.window.clone();
         shot.host.dispatch(Action::SetPopover {
-            window: window.clone(),
+            window,
             popover: Some(ardia_state::windows::Popover::Custom(
                 "command:editBoost".into(),
             )),

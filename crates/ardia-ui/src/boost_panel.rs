@@ -336,6 +336,7 @@ impl BoostPanel {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn round(
         &self,
         id: &'static str,
@@ -558,6 +559,7 @@ impl BoostPanel {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn tool(
         &self,
         id: &'static str,
