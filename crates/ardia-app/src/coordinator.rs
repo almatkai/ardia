@@ -5852,6 +5852,17 @@ impl UiHost for AppCoordinator {
         Some(self.prompt_in(&window, prompt))
     }
 
+    fn import_theme_photo(&self, source: &std::path::Path) -> anyhow::Result<String> {
+        let Some(dir) = self.config.data_dir.as_deref() else {
+            anyhow::bail!("Theme photo storage is not available");
+        };
+        crate::theme_photo::import(dir, source)
+    }
+
+    fn theme_photo_path(&self, file: &str) -> Option<std::path::PathBuf> {
+        crate::theme_photo::path(self.config.data_dir.as_deref()?, file)
+    }
+
     fn arc_themes(&self) -> futures::channel::oneshot::Receiver<Vec<ardia_ui::ArcThemeChoice>> {
         let (answer, reply) = futures::channel::oneshot::channel();
         let home = crate::import::user_home();

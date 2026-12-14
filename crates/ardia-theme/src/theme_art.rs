@@ -2,15 +2,29 @@ use crate::profile_theme::{ThemeColor, ThemeLook, ThemeStop};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod layers;
+pub use layers::{PatternInk, PatternKind, PhotoFilter, ThemePattern, ThemePhoto};
+
 pub const MAX_POINTS: usize = 10;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ThemeArt {
     pub points: Vec<ThemeStop>,
     pub hardness: f64,
     pub transparency: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edges: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub photo: Option<ThemePhoto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<ThemePattern>,
+}
+
+impl<'de> Deserialize<'de> for ThemeArt {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::sanitize(&Value::deserialize(deserializer)?)
+            .ok_or_else(|| serde::de::Error::custom("theme art needs at least one color point"))
+    }
 }
 
 fn unit(value: f64) -> f64 {
@@ -58,6 +72,8 @@ impl ThemeArt {
         };
         Some(Self {
             points,
+            photo: fields.get("photo").and_then(ThemePhoto::sanitize),
+            pattern: fields.get("pattern").and_then(ThemePattern::sanitize),
             hardness: percent("hardness", 10.0),
             transparency: percent("transparency", 0.0),
             edges: fields
@@ -83,6 +99,8 @@ impl ThemeArt {
             hardness: 10.0,
             transparency: (1.0 - look.layer_alpha()) * 100.0,
             edges: None,
+            photo: None,
+            pattern: None,
         }
     }
 

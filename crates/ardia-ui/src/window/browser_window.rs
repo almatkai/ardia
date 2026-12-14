@@ -650,8 +650,16 @@ impl BrowserWindowView {
         self.close_panel(window, cx);
         let emit = self.emit.clone();
         let p = self.look.surface().p;
-        self.theme_styler =
-            Some(cx.new(|cx| crate::theme_styler::ThemeStyler::new(target, emit, p, window, cx)));
+        self.theme_styler = Some(cx.new(|cx| {
+            crate::theme_styler::ThemeStyler::new(
+                Arc::clone(&self.host),
+                target,
+                emit,
+                p,
+                window,
+                cx,
+            )
+        }));
         cx.notify();
     }
 
@@ -2892,11 +2900,11 @@ impl BrowserWindowView {
         let viewport = [f32::from(viewport.width), f32::from(viewport.height)];
         let own = (
             self.backdrop_spec(window, cx),
-            self.look.backdrop_gradients(viewport),
+            self.look.backdrop_gradients(window, self.host.as_ref()),
         );
         let (Some(from), Some(to)) = (
-            self.page_look(&lower, &current, own.clone(), window, cx, viewport),
-            self.page_look(&upper, &current, own, window, cx, viewport),
+            self.page_look(&lower, &current, own.clone(), window, cx),
+            self.page_look(&upper, &current, own, window, cx),
         ) else {
             return;
         };
@@ -2918,7 +2926,6 @@ impl BrowserWindowView {
         own: (gpui::BackdropLayerSpec, gpui::BackdropGradients),
         window: &Window,
         cx: &App,
-        viewport: [f32; 2],
     ) -> Option<(gpui::BackdropLayerSpec, gpui::BackdropGradients)> {
         if profile == current {
             return Some(own);
@@ -2930,10 +2937,10 @@ impl BrowserWindowView {
             &self.state,
             self.window_id.as_str(),
             profile,
-            window.appearance(),
+            window,
             crate::window::looks_active_in(window, cx),
             backdrop_frame(window, self.layout.as_ref()),
-            viewport,
+            self.host.as_ref(),
         )?;
         self.pager.keep_page_look(profile.clone(), look.clone());
         Some(look)
@@ -5401,11 +5408,8 @@ impl BrowserWindowView {
             let spec = self.backdrop_spec_in(window, cx, frame);
             self.backdrop.resize(frame, spec);
         }
-        let viewport = window.viewport_size();
-        self.backdrop.aim_gradients(
-            self.look
-                .backdrop_gradients([f32::from(viewport.width), f32::from(viewport.height)]),
-        );
+        self.backdrop
+            .aim_gradients(self.look.backdrop_gradients(window, self.host.as_ref()));
         let fading = self.backdrop.apply(window, now);
         let origin = layout
             .lights

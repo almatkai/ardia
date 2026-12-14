@@ -109,14 +109,22 @@ fn arc_samples(custom: &CustomBackdrop, angle: f32, size: [f32; 2], focus: [f32;
 }
 
 pub fn backdrop_gradients(treatment: &WindowTreatment, size: [f32; 2]) -> BackdropGradients {
+    backdrop_gradients_with_photo(treatment, size, None)
+}
+
+pub(crate) fn backdrop_gradients_with_photo(
+    treatment: &WindowTreatment,
+    size: [f32; 2],
+    path: Option<&std::path::Path>,
+) -> BackdropGradients {
     let Some(custom) = treatment.custom.as_ref().filter(|c| !c.colors.is_empty()) else {
         return BackdropGradients::default();
     };
     if let Some(art) = &custom.art {
         return BackdropGradients {
             raster: Some(match &custom.sidebar {
-                Some(sidebar) => crate::theme_mesh::shaded(art, size, sidebar),
-                None => crate::theme_mesh::raster(art, size),
+                Some(sidebar) => crate::theme_mesh::shaded(art, size, sidebar, path),
+                None => crate::theme_mesh::layers(art, size, path),
             }),
             base: Some(gpui::BackdropGradient::even(
                 &[gpui::Rgba::default()],

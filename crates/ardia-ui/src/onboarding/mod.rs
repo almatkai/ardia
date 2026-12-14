@@ -1464,7 +1464,7 @@ impl OnboardingWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        self.backdrop.fit(&self.look, window);
+        self.backdrop.fit(&self.look, window, self.host.as_ref());
         let now = crate::sidebar::motion_clock::now();
         if self.backdrop.apply(window, now) {
             window.request_animation_frame();

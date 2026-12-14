@@ -749,6 +749,14 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
+    fn import_theme_photo(&self, _source: &std::path::Path) -> anyhow::Result<String> {
+        anyhow::bail!("Theme photo storage is not available")
+    }
+
+    fn theme_photo_path(&self, _file: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+
     fn arc_themes(&self) -> futures::channel::oneshot::Receiver<Vec<ArcThemeChoice>> {
         let (answer, reply) = futures::channel::oneshot::channel();
         let _ = answer.send(Vec::new());
