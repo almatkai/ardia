@@ -226,7 +226,7 @@ fn replacing_a_legacy_first_space_preserves_person_identity_across_reload() {
             before.spaces = vec![second.clone()];
             Action::DeleteProfile { profile: first }
         } else {
-            before.spaces = vec![second.clone(), first.clone()];
+            before.spaces = vec![second.clone(), first];
             Action::ReorderProfiles {
                 order: before.spaces.clone(),
             }
