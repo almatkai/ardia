@@ -59,6 +59,7 @@ pub fn preset_starting_theme(swatch: RgbaColor) -> ProfileTheme {
     let (x, y) = pad_position(color);
     ProfileTheme {
         look: ThemeLook {
+            art: None,
             stops: vec![ThemeStop { color, x, y }],
             intensity: 0.6,
             grain: 0.0,

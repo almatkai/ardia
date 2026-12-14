@@ -133,6 +133,7 @@ pub struct ThemeStop {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThemeLook {
+    pub art: Option<crate::theme_art::ThemeArt>,
     pub stops: Vec<ThemeStop>,
     pub intensity: f64,
     pub grain: f64,
@@ -206,6 +207,9 @@ impl ThemeLook {
             return None;
         }
         Some(ThemeLook {
+            art: fields
+                .get("art")
+                .and_then(crate::theme_art::ThemeArt::sanitize),
             stops,
             intensity: clamp01(number_or(fields.get("intensity"), 0.6)),
             grain: clamp01(number_or(fields.get("grain"), 0.0)),
@@ -220,12 +224,23 @@ impl ThemeLook {
     }
 
     fn write_into(&self, out: &mut Map<String, Value>) {
-        let stops = self
-            .stops
+        let classic = self
+            .art
+            .as_ref()
+            .map(crate::theme_art::ThemeArt::classic_stops);
+        let stops = classic
+            .as_ref()
+            .unwrap_or(&self.stops)
             .iter()
             .map(|s| serde_json::to_value(s).unwrap_or(Value::Null))
             .collect();
         out.insert("stops".into(), Value::Array(stops));
+        if let Some(art) = &self.art {
+            out.insert(
+                "art".into(),
+                serde_json::to_value(art).unwrap_or(Value::Null),
+            );
+        }
         out.insert("intensity".into(), json::js_number(self.intensity));
         out.insert("grain".into(), json::js_number(self.grain));
         out.insert("texture".into(), self.texture.key().into());
@@ -569,6 +584,7 @@ impl ProfileTheme {
         };
         ProfileTheme {
             look: ThemeLook {
+                art: None,
                 stops: vec![stop(-0.45), stop(0.45)],
                 intensity: 0.6,
                 grain: 0.0,
@@ -1677,6 +1693,7 @@ mod tests {
     #[test]
     fn custom_backdrops_composite_their_own_colors() {
         let red = ThemeLook {
+            art: None,
             stops: vec![
                 ThemeStop {
                     color: ThemeColor::new(1.0, 0.0, 0.0, 1.0),
@@ -1902,6 +1919,7 @@ mod tests {
     #[test]
     fn readable_dark_flips_bright_themes_to_light_ink() {
         let bright = ThemeLook {
+            art: None,
             stops: vec![ThemeStop {
                 color: ThemeColor::new(1.0, 1.0, 0.9, 1.0),
                 x: 0.5,
@@ -1915,6 +1933,7 @@ mod tests {
         };
         assert!(!bright.readable_dark(true));
         let deep = ThemeLook {
+            art: None,
             stops: vec![ThemeStop {
                 color: ThemeColor::new(0.05, 0.05, 0.1, 1.0),
                 x: 0.5,
@@ -1962,6 +1981,7 @@ mod tests {
             ] {
                 let custom = Arc::new(ProfileTheme {
                     look: ThemeLook {
+                        art: None,
                         stops: vec![ThemeStop {
                             color: ThemeColor::from_rgba(tint),
                             x: 0.5,
@@ -2034,6 +2054,7 @@ mod tests {
     fn tinted_theme_swaps_palettes_on_a_light_custom_backdrop() {
         let bright = ProfileTheme {
             look: ThemeLook {
+                art: None,
                 stops: vec![ThemeStop {
                     color: ThemeColor::new(0.98, 0.95, 0.85, 1.0),
                     x: 0.5,
@@ -2275,7 +2296,7 @@ mod tests {
     proptest! {
         #[test]
         fn theme_area_stays_finite(r in -3.9f64..3.9, g in 0f64..1.0, b in 0f64..1.0, x in 0f64..1.0, y in 0f64..1.0, angle in -720f64..720.0) {
-            let look = ThemeLook { stops: vec![ThemeStop { color: ThemeColor::new(r, g, b, 1.0), x, y }, ThemeStop { color: ThemeColor::new(g, b, 0.3, 0.5), x: y, y: x }], intensity: 0.6, grain: 0.0, texture: ThemeTexture::Grain, translucency: 1.0, angle: Some(angle) };
+            let look = ThemeLook { art: None, stops: vec![ThemeStop { color: ThemeColor::new(r, g, b, 1.0), x, y }, ThemeStop { color: ThemeColor::new(g, b, 0.3, 0.5), x: y, y: x }], intensity: 0.6, grain: 0.0, texture: ThemeTexture::Grain, translucency: 1.0, angle: Some(angle) };
             let area = look.area(x, y, 1.0, 1.0);
             prop_assert!(area.iter().all(|v| v.is_finite()));
             prop_assert!(look.opaque_tint(true).iter().all(|c| c.is_finite()));
