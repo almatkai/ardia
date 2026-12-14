@@ -40,6 +40,7 @@ pub mod switch_tab;
 pub mod sync_api;
 pub mod theme_editor;
 pub mod theme_mesh;
+pub mod theme_styler;
 pub mod window;
 
 #[cfg(test)]
