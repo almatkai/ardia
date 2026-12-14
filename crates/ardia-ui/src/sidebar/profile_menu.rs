@@ -43,6 +43,24 @@ fn last_space(state: &BrowserState, person: &Person) -> Option<ProfileId> {
         .or_else(|| person.spaces.first().cloned())
 }
 
+pub fn person_badge(c: &crate::window::chrome::Chrome, size: f32) -> Option<gpui::AnyElement> {
+    let person = person_of(c.state, &c.window.profile_id)?;
+    let mut badge = c
+        .state
+        .profiles
+        .get(person.spaces.first()?)?
+        .as_ref()
+        .clone();
+    badge.name = person.name;
+    badge.icon = person.icon;
+    badge.color = person.color;
+    Some(crate::profiles::profile_badge(
+        c.host.as_ref(),
+        &badge,
+        size,
+    ))
+}
+
 pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
     if window.kind == WindowKind::Incognito {
         return Vec::new();

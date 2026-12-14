@@ -19,7 +19,7 @@ pub fn wanted(space_count: usize, incognito: bool, quiet: bool, profile_hidden: 
 
 pub fn shown(c: &Chrome, profile: &ProfileId) -> bool {
     wanted(
-        person_of(c.state, profile).map_or(0, |person| person.spaces.len()),
+        person_of(c.state, profile).map_or(0, |_| c.state.profile_order.len()),
         c.window.kind == WindowKind::Incognito,
         header::minimal_parts_hidden(c),
         ardia_theme::theme_look::hides("profile"),
@@ -73,7 +73,7 @@ mod tests {
     use super::wanted;
 
     #[test]
-    fn the_space_name_shows_only_when_its_person_has_multiple_spaces() {
+    fn the_space_name_shows_once_the_browser_has_more_than_one_space() {
         assert!(!wanted(0, false, false, false));
         assert!(!wanted(1, false, false, false));
         assert!(wanted(2, false, false, false));

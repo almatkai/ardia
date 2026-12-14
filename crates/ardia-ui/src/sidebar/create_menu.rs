@@ -22,39 +22,13 @@ pub fn shown(c: &Chrome) -> bool {
     !crate::sidebar::header::minimal_parts_hidden(c)
 }
 
+pub const NEW_BOOST: &str = "plugin:boosts/boosts.edit";
+
 pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
     let active = state.active_tab(window.id.as_str()).is_some();
-    let tabs = vec![
-        MenuItem::new("create:newTab", "New Tab")
-            .icon(Icon::Plus)
-            .shortcut(hint(state, "newTab"))
-            .msg(Msg::command("newTab"))
-            .entry(),
-        MenuItem::new("create:newTabInSplit", "New Tab in Split View")
-            .icon(Icon::Split)
-            .enabled(active)
-            .shortcut(hint(state, "openSplitPane"))
-            .msg(Msg::Store(Action::OpenSplitPane {
-                window: window.id.clone(),
-                side: SplitSide::Right,
-                url: None,
-            }))
-            .entry(),
-        MenuItem::new("create:newGroup", "New Group")
-            .icon(Icon::Folder)
-            .msg(Msg::Store(Action::NewTab {
-                window: window.id.clone(),
-                tab: NewTab::default(),
-            }))
-            .msg(Msg::Store(Action::SelectTabs {
-                window: window.id.clone(),
-                tabs: Vec::new(),
-            }))
-            .msg(Msg::command("newGroupWithTabs"))
-            .entry(),
-    ];
-    let people = person_of(state, &window.profile_id)
-        .filter(|_| window.kind != WindowKind::Incognito)
+    let incognito = window.kind == WindowKind::Incognito;
+    let mut first: Vec<MenuEntry> = person_of(state, &window.profile_id)
+        .filter(|_| !incognito)
         .map(|person| {
             vec![
                 MenuItem::new("create:newSpace", "New Space…")
@@ -68,6 +42,49 @@ pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
             ]
         })
         .unwrap_or_default();
+    first.push(
+        MenuItem::new("create:newFolder", "New Folder")
+            .icon(Icon::Folder)
+            .msg(Msg::Store(Action::NewTab {
+                window: window.id.clone(),
+                tab: NewTab::default(),
+            }))
+            .msg(Msg::Store(Action::SelectTabs {
+                window: window.id.clone(),
+                tabs: Vec::new(),
+            }))
+            .msg(Msg::command("newGroupWithTabs"))
+            .entry(),
+    );
+    let mut tabs = Vec::new();
+    if !incognito {
+        tabs.push(
+            MenuItem::new("create:newBoost", "New Boost")
+                .icon(Icon::Sparkles)
+                .enabled(active)
+                .msg(Msg::command(NEW_BOOST))
+                .entry(),
+        );
+    }
+    tabs.push(
+        MenuItem::new("create:newSplit", "New Split")
+            .icon(Icon::Split)
+            .enabled(active)
+            .shortcut(hint(state, "openSplitPane"))
+            .msg(Msg::Store(Action::OpenSplitPane {
+                window: window.id.clone(),
+                side: SplitSide::Right,
+                url: None,
+            }))
+            .entry(),
+    );
+    tabs.push(
+        MenuItem::new("create:newTab", "New Tab")
+            .icon(Icon::Plus)
+            .shortcut(hint(state, "newTab"))
+            .msg(Msg::command("newTab"))
+            .entry(),
+    );
     let windows = vec![
         MenuItem::new("create:newWindow", "New Window")
             .icon(Icon::Window)
@@ -79,13 +96,8 @@ pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
             .shortcut(hint(state, "newIncognitoWindow"))
             .msg(Msg::command("newIncognitoWindow"))
             .entry(),
-        MenuItem::new("create:newLittleArdia", "New Little Ardia Window")
-            .icon(Icon::PictureInPicture)
-            .shortcut(hint(state, "newLittleArdia"))
-            .msg(Msg::command("newLittleArdia"))
-            .entry(),
     ];
-    sections(vec![tabs, people, windows])
+    sections(vec![first, tabs, windows])
 }
 
 pub fn button(c: &Chrome) -> AnyElement {

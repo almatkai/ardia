@@ -30,6 +30,8 @@ pub struct CreateForm {
     pub color: ProfileColor,
     pub share: bool,
     pub share_with: Option<ProfileId>,
+    pub icon: Option<String>,
+    pub person: Option<String>,
 }
 
 pub fn share_title(single: bool) -> &'static str {

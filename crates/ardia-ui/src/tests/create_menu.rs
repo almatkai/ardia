@@ -28,25 +28,28 @@ fn the_plus_button_shows_with_a_single_space_and_opens_the_create_menu(cx: &mut 
 }
 
 #[gpui::test]
-fn the_create_menu_offers_tabs_spaces_profiles_and_windows(cx: &mut TestAppContext) {
+fn the_create_menu_lists_people_then_page_tools_then_windows(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     let entries = entries(&browser);
-    for title in [
-        "New Tab",
-        "New Tab in Split View",
-        "New Group",
-        "New Space…",
-        "New Profile…",
-        "New Window",
-        "New Incognito Window",
-        "New Little Ardia Window",
-    ] {
-        assert!(
-            find(&entries, &[title]).is_some(),
-            "missing {title}: {:?}",
-            titles(&entries)
-        );
-    }
+    assert_eq!(
+        titles(&entries),
+        [
+            "New Space…",
+            "New Profile…",
+            "New Folder",
+            "-",
+            "New Boost",
+            "New Split",
+            "New Tab",
+            "-",
+            "New Window",
+            "New Incognito Window",
+        ]
+    );
+    assert!(matches!(
+        item(&browser, "New Boost").msgs.as_slice(),
+        [crate::msg::Msg::Command(id)] if id.as_ref() == crate::sidebar::create_menu::NEW_BOOST
+    ));
 }
 
 #[gpui::test]
@@ -69,5 +72,45 @@ fn incognito_create_menu_has_no_space_or_profile_entries(cx: &mut TestAppContext
     let entries = entries(&browser);
     assert!(find(&entries, &["New Space…"]).is_none());
     assert!(find(&entries, &["New Profile…"]).is_none());
+    assert!(find(&entries, &["New Boost"]).is_none());
     assert!(find(&entries, &["New Tab"]).is_some());
+    assert!(find(&entries, &["New Folder"]).is_some());
+}
+
+#[gpui::test]
+fn the_create_space_page_applies_the_chosen_icon_and_theme(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    for msg in item(&browser, "New Space…").msgs {
+        send(&browser, cx, msg);
+    }
+    browser.typed(cx, "Study");
+    browser.click(cx, "create-icon:📚");
+    browser.click(cx, "create-color:green");
+    browser.click(cx, "create-confirm");
+    let state = browser.state();
+    let space = state
+        .profiles
+        .values()
+        .find(|space| space.name == "Study")
+        .expect("the space exists");
+    assert_eq!(space.icon.as_deref(), Some("📚"));
+    assert_eq!(space.color.preset(), ardia_theme::ProfileColor::Green);
+    assert_eq!(people(&state).len(), 1);
+}
+
+#[gpui::test]
+fn the_create_profile_page_gives_the_person_their_icon(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    for msg in item(&browser, "New Profile…").msgs {
+        send(&browser, cx, msg);
+    }
+    browser.typed(cx, "Roky");
+    browser.click(cx, "create-icon:🦊");
+    browser.click(cx, "create-confirm");
+    let state = browser.state();
+    let person = people(&state)
+        .into_iter()
+        .find(|person| person.name == "Roky")
+        .expect("the profile exists");
+    assert_eq!(person.icon.as_deref(), Some("🦊"));
 }
