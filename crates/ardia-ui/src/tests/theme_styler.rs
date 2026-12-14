@@ -70,7 +70,10 @@ fn styler_points_keyboard_hex_done_and_session_follow_the_real_controls(cx: &mut
     let kept = stored(&browser).unwrap();
     assert!(browser.bounds(cx, "theme-styler-panel").is_none());
     open(&browser, cx);
+    browser.click(cx, "styler-preset-3");
+    assert_ne!(stored(&browser), Some(kept.clone()));
     browser.keys(cx, "escape");
+    assert!(browser.bounds(cx, "theme-styler-panel").is_none());
     assert_eq!(stored(&browser), Some(kept.clone()));
     #[cfg(target_os = "macos")]
     {
@@ -82,6 +85,7 @@ fn styler_points_keyboard_hex_done_and_session_follow_the_real_controls(cx: &mut
 #[gpui::test]
 fn styler_canvas_adds_to_the_limit_and_drag_tracks_the_pointer(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
+    let original = stored(&browser);
     open(&browser, cx);
     let bounds = browser.bounds(cx, "styler-canvas").unwrap();
     let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
@@ -126,5 +130,6 @@ fn styler_canvas_adds_to_the_limit_and_drag_tracks_the_pointer(cx: &mut TestAppC
     assert!((dragged.x - 0.82).abs() < 0.001 && (dragged.y - 0.72).abs() < 0.001);
     visual.simulate_keystrokes("escape");
     visual.run_until_parked();
-    assert_eq!(stored(&browser).unwrap().look.art.unwrap().points.len(), 10);
+    assert!(browser.bounds(cx, "theme-styler-panel").is_none());
+    assert_eq!(stored(&browser), original);
 }

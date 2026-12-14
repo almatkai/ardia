@@ -2313,5 +2313,7 @@
  "Edges": "页边距",
  "Shuffle": "随机",
  "Add point": "添加色点",
- "Remove point": "移除色点"
+ "Remove point": "移除色点",
+ "Blend": "混合",
+ "Presets": "预设"
 }

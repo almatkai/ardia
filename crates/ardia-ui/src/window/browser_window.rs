@@ -3999,6 +3999,12 @@ impl BrowserWindowView {
 
     fn on_dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         self.extension_paste.cancel();
+        if let Some(styler) = self.theme_styler.clone() {
+            window.defer(cx, move |window, cx| {
+                styler.update(cx, |styler, cx| styler.close(true, window, cx));
+            });
+            return;
+        }
         if crate::sidebar::tab_switcher::is_open(self.window_id.as_str()) {
             crate::sidebar::tab_switcher::cancel(self.window_id.as_str());
             cx.notify();

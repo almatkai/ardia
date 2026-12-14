@@ -21,6 +21,7 @@ mod tab_hover;
 mod tab_motion;
 mod tab_status;
 mod theme_ink;
+mod theme_styler;
 mod top_apps;
 
 use fixtures::*;
@@ -440,6 +441,10 @@ pub fn main() {
         (
             "theme-menu-hover",
             theme_ink::film_menu_hover_under_a_theme_file,
+        ),
+        (
+            "theme-styler",
+            theme_styler::shoot_the_theme_styler_in_light_and_dark,
         ),
         (
             "theme-find",

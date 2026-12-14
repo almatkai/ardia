@@ -28,6 +28,7 @@ const NO_ARC_THEMES_ID: &str = "none";
 
 pub struct ThemeTarget {
     pub profile: ProfileId,
+    pub name: String,
     pub stored: Option<Arc<ProfileTheme>>,
     pub original: ProfileTheme,
     pub preset: ProfileColor,
@@ -46,6 +47,7 @@ impl ThemeTarget {
         let preset = profile.color.preset();
         Some(ThemeTarget {
             profile: profile_id.clone(),
+            name: profile.name.clone(),
             stored: profile.theme.clone(),
             original: ProfileTheme::starting(preset.spec().swatch),
             preset,

@@ -739,7 +739,6 @@ fn the_floating_sidebar_paints_the_theme_gradient_and_grain_without_native_mater
         }
         let key = scene
             .grain
-            .clone()
             .unwrap_or_else(|| panic!("a {appearance} grainy window rasterizes its grain"));
         let tiles = grain_sprites(&scene, gradient);
         assert!(
@@ -855,7 +854,6 @@ fn the_docked_sidebar_shows_the_window_grain_without_native_materials(cx: &mut T
         assert!(scene.backdrop.is_some(), "{appearance}");
         let key = scene
             .grain
-            .clone()
             .unwrap_or_else(|| panic!("a {appearance} grainy window rasterizes its grain"));
         let side = key.side as f32;
         let tiles: Vec<_> = scene

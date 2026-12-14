@@ -13,7 +13,9 @@ use gpui::{
 use crate::look::Palette;
 use crate::msg::{Emit, Msg};
 use crate::primitives::a11y::{Accessible, Role};
-use crate::primitives::controls::{PushButton, Slider, StepperButton};
+use crate::primitives::controls::{
+    ButtonKind, PushButton, Slider, StepperButton, TextButton, TextLook,
+};
 use crate::primitives::icons::Icon;
 use crate::primitives::theme_bridge::hsla;
 use crate::scale::px;
@@ -21,6 +23,13 @@ use crate::settings::theme_section::{ThemeTarget, store_theme};
 
 pub const COMMAND: &str = "theme-styler:open";
 pub const CLOSE: &str = "theme-styler:close";
+
+const PANEL: f32 = 600.0;
+const PAD: f32 = 16.0;
+const LEFT: f32 = 300.0;
+const GUTTER: f32 = 20.0;
+const RIGHT: f32 = PANEL - PAD * 2.0 - LEFT - GUTTER;
+const PRESETS: usize = 8;
 
 pub fn open(window_id: &WindowId, profile: &ProfileId, cx: &mut App) {
     let Some(handle) = crate::window::WindowRegistry::get(window_id, cx) else {
@@ -48,6 +57,7 @@ pub struct ThemeStyler {
     sidebar: f32,
     page: crate::window::layout::Rect,
     image: Option<(Arc<gpui::BackdropRaster>, Arc<gpui::Image>)>,
+    presets: Option<(f64, Vec<Arc<gpui::Image>>)>,
 }
 
 impl ThemeStyler {
@@ -90,6 +100,7 @@ impl ThemeStyler {
                 f32::from(size.height) - 18.0,
             ),
             image: None,
+            presets: None,
         }
     }
 
@@ -115,7 +126,7 @@ impl ThemeStyler {
         cx.notify();
     }
 
-    fn close(&self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn close(&self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {
         if cancel && self.dirty {
             self.emit.send(
                 store_theme(&self.target.profile, self.target.stored.as_deref().cloned()),
@@ -189,35 +200,113 @@ impl ThemeStyler {
         label: &'static str,
         value: f64,
         maximum: f64,
+        unit: &'static str,
         set: fn(&mut Self, f64),
         cx: &Context<Self>,
     ) -> gpui::AnyElement {
         let entity = cx.entity().downgrade();
+        let shown = format!("{}{unit}", value.round() as i32);
         div()
             .debug_selector(move || format!("styler-{label}-row"))
             .flex()
-            .flex_col()
-            .gap(px(3.0))
+            .items_center()
+            .gap(px(8.0))
+            .h(px(24.0))
             .child(
                 div()
-                    .flex()
-                    .justify_between()
-                    .text_color(self.p.text_secondary)
-                    .child(crate::i18n::t(label))
-                    .child(format!("{}", value.round() as i32)),
+                    .w(px(84.0))
+                    .flex_none()
+                    .text_color(self.p.text)
+                    .child(crate::i18n::t(label)),
             )
             .child(
-                Slider::new(format!("styler-{label}"), (value / maximum) as f32, &self.p)
-                    .steps(maximum as u32)
-                    .keyboard(crate::i18n::t(label), format!("{}", value.round() as i32))
-                    .on_change(move |v, window, cx| {
-                        let _ = entity.update(cx, |this, cx| {
-                            set(this, f64::from(v) * maximum);
-                            this.apply(window, cx);
-                        });
-                    }),
+                div().flex_1().min_w_0().child(
+                    Slider::new(format!("styler-{label}"), (value / maximum) as f32, &self.p)
+                        .steps(maximum as u32)
+                        .keyboard(crate::i18n::t(label), shown.clone())
+                        .on_change(move |v, window, cx| {
+                            let _ = entity.update(cx, |this, cx| {
+                                set(this, f64::from(v) * maximum);
+                                this.apply(window, cx);
+                            });
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .w(px(40.0))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .text_color(self.p.text_tertiary)
+                    .child(shown),
             )
             .into_any_element()
+    }
+
+    fn group_label(&self, label: &'static str, aside: Option<String>) -> gpui::Div {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .text_color(self.p.text_secondary)
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child(crate::i18n::t(label)),
+            )
+            .when_some(aside, |this, aside| {
+                this.child(div().text_color(self.p.text_tertiary).child(aside))
+            })
+    }
+
+    fn preset_images(&mut self) -> Vec<Arc<gpui::Image>> {
+        if let Some((aspect, images)) = &self.presets
+            && (aspect - self.aspect).abs() < 1e-3
+        {
+            return images.clone();
+        }
+        let images: Vec<_> = (0..PRESETS)
+            .map(|i| {
+                crate::theme_mesh::image(crate::theme_mesh::raster(
+                    &preset(i),
+                    [self.aspect as f32 * 240.0, 240.0],
+                ))
+            })
+            .collect();
+        self.presets = Some((self.aspect, images.clone()));
+        images
+    }
+
+    fn shuffled(&mut self) {
+        let mut random = || {
+            self.shuffle ^= self.shuffle << 13;
+            self.shuffle ^= self.shuffle >> 7;
+            self.shuffle ^= self.shuffle << 17;
+            (self.shuffle >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let hue = random();
+        let offset = [25.0, 40.0, 150.0, 180.0][(random() * 4.0) as usize] / 360.0;
+        let dark = random() < 0.5;
+        let count = 4 + (random() * 5.0) as usize;
+        let points = (0..count)
+            .map(|i| {
+                let (r, g, b) = ardia_theme::color::hsl_to_rgb(
+                    (hue + if i % 2 == 1 { offset } else { 0.0 } + random() / 15.0) % 1.0,
+                    0.25 + random() * 0.4,
+                    if dark { 0.16 } else { 0.5 } + random() * 0.32,
+                );
+                ardia_theme::ThemeStop {
+                    x: 0.06 + random() * 0.88,
+                    y: 0.06 + random() * 0.88,
+                    color: ThemeColor::new(r, g, b, 1.0),
+                }
+            })
+            .collect();
+        let hardness = random() * 45.0;
+        self.art.points = points;
+        self.art.hardness = hardness;
+        self.selected = 0;
     }
 
     fn hsl(&self) -> (f64, f64, f64) {
@@ -262,20 +351,28 @@ impl Render for ThemeStyler {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.p;
         let size = window.viewport_size();
-        let height = 244.0 / self.aspect as f32;
+        let width = crate::scale::points(size.width);
+        let tall = crate::scale::points(size.height);
+        let height = LEFT / self.aspect as f32;
         let bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let recorded = Rc::clone(&bounds);
         let down_bounds = Rc::clone(&bounds);
         let move_bounds = Rc::clone(&bounds);
+        let count = self.art.points.len();
+        let lift = vec![
+            crate::primitives::controls::shadow(gpui::black().opacity(0.32), 1.0, 4.0),
+            crate::primitives::controls::shadow(gpui::black().opacity(0.16), 0.0, 1.0),
+        ];
         let canvas = div()
             .id("styler-canvas")
             .debug_selector(|| "styler-canvas".into())
             .relative()
-            .w(px(244.0))
+            .w(px(LEFT))
             .h(px(height))
-            .rounded(px(9.0))
+            .rounded(px(crate::primitives::tokens::radius::tile()))
             .overflow_hidden()
             .bg(p.control)
+            .cursor_crosshair()
             .child(
                 img(self.preview([f32::from(size.width), f32::from(size.height)]))
                     .absolute()
@@ -290,24 +387,26 @@ impl Render for ThemeStyler {
             .child(
                 div()
                     .absolute()
-                    .left(relative(self.page.x / crate::scale::points(size.width)))
-                    .right(relative(
-                        (crate::scale::points(size.width) - self.page.right())
-                            / crate::scale::points(size.width),
-                    ))
-                    .top(relative(self.page.y / crate::scale::points(size.height)))
-                    .bottom(relative(
-                        (crate::scale::points(size.height) - self.page.bottom())
-                            / crate::scale::points(size.height),
-                    ))
-                    .rounded(px(4.0))
-                    .bg(gpui::rgba(0x18171757))
+                    .left(relative(self.page.x / width))
+                    .right(relative((width - self.page.right()) / width))
+                    .top(relative(self.page.y / tall))
+                    .bottom(relative((tall - self.page.bottom()) / tall))
+                    .rounded(px(3.0))
+                    .bg(gpui::rgba(0xffffff1f))
                     .border(px(1.0))
-                    .border_color(gpui::rgba(0xffffff73)),
+                    .border_color(gpui::rgba(0xffffffa6)),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(crate::primitives::tokens::radius::tile()))
+                    .border(px(1.0))
+                    .border_color(p.hairline),
             )
             .children(self.art.points.iter().enumerate().map(|(i, point)| {
                 let selected = i == self.selected;
-                let side = if selected { 27.0 } else { 20.0 };
+                let side = if selected { 22.0 } else { 16.0 };
                 let focus = crate::primitives::controls::keyboard_focus(
                     &format!("styler-point-{i}").into(),
                     true,
@@ -333,7 +432,8 @@ impl Render for ThemeStyler {
                     .bg(hsla(point.color.to_rgba()))
                     .border(px(if selected || ring { 3.0 } else { 2.0 }))
                     .border_color(gpui::white())
-                    .cursor_pointer()
+                    .shadow(lift.clone())
+                    .cursor_grab()
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
@@ -364,23 +464,83 @@ impl Render for ThemeStyler {
                     window.focus(&this.focus, cx);
                 }),
             );
+        let chips = div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .children((0..MAX_POINTS).map(|i| {
+                let point = self.art.points.get(i);
+                let selected = i == self.selected;
+                let focus = crate::primitives::controls::keyboard_focus(
+                    &format!("styler-chip-{i}").into(),
+                    point.is_some(),
+                    window,
+                    cx,
+                );
+                let ring = focus.is_focused(window);
+                div()
+                    .id(SharedString::from(format!("styler-chip-{i}")))
+                    .a11y(
+                        Role::Button,
+                        format!("{} {}", crate::i18n::t("Point"), i + 1),
+                    )
+                    .aria_disabled(point.is_none())
+                    .track_focus(&focus)
+                    .on_key_down(cx.listener(move |this, e: &gpui::KeyDownEvent, _, cx| {
+                        if crate::primitives::controls::presses_focused_button(&e.keystroke)
+                            && i < this.art.points.len()
+                        {
+                            this.selected = i;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
+                    .size(px(18.0))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .border(px(if (selected && point.is_some()) || ring {
+                        2.0
+                    } else {
+                        0.0
+                    }))
+                    .border_color(if ring { p.form_accent } else { p.text })
+                    .child(
+                        div()
+                            .size(px(if point.is_some() { 12.0 } else { 5.0 }))
+                            .rounded_full()
+                            .map(|dot| match point {
+                                Some(point) => dot
+                                    .bg(hsla(point.color.to_rgba()))
+                                    .border(px(1.0))
+                                    .border_color(p.hairline),
+                                None => dot.bg(p.control_border),
+                            }),
+                    )
+                    .when(point.is_some(), |chip| chip.cursor_pointer())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if i < this.art.points.len() {
+                            this.selected = i;
+                            cx.notify();
+                        }
+                    }))
+            }));
+        let presets = self.preset_images();
+        let preset_width = (LEFT - 6.0 * (PRESETS as f32 - 1.0)) / PRESETS as f32;
         let left = div()
-            .w(px(244.0))
+            .w(px(LEFT))
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(13.0))
+            .gap(px(10.0))
             .child(canvas)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(format!(
-                        "{} {} / 10",
-                        crate::i18n::t("Points"),
-                        self.art.points.len()
-                    ))
+                    .child(chips)
                     .child(
                         div()
                             .flex()
@@ -392,16 +552,16 @@ impl Render for ThemeStyler {
                                     "Remove point",
                                     &p,
                                 )
-                                .size(28.0, 24.0)
-                                .disabled(self.art.points.len() == 1)
+                                .size(24.0, 22.0)
+                                .disabled(count == 1)
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.remove(window, cx)),
                                 ),
                             )
                             .child(
                                 StepperButton::new("styler-add", Icon::Plus, "Add point", &p)
-                                    .size(28.0, 24.0)
-                                    .disabled(self.art.points.len() == MAX_POINTS)
+                                    .size(24.0, 22.0)
+                                    .disabled(count == MAX_POINTS)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         let (x, y) = this.emptiest();
                                         this.add(x, y, window, cx);
@@ -411,150 +571,66 @@ impl Render for ThemeStyler {
             )
             .child(
                 div()
+                    .pt(px(4.0))
                     .flex()
-                    .justify_between()
-                    .children((0..MAX_POINTS).map(|i| {
-                        let point = self.art.points.get(i);
-                        let focus = crate::primitives::controls::keyboard_focus(
-                            &format!("styler-chip-{i}").into(),
-                            point.is_some(),
-                            window,
-                            cx,
-                        );
-                        div()
-                            .id(SharedString::from(format!("styler-chip-{i}")))
-                            .a11y(
-                                Role::Button,
-                                format!("{} {}", crate::i18n::t("Point"), i + 1),
-                            )
-                            .aria_disabled(point.is_none())
-                            .track_focus(&focus)
-                            .on_key_down(cx.listener(move |this, e: &gpui::KeyDownEvent, _, cx| {
-                                if crate::primitives::controls::presses_focused_button(&e.keystroke)
-                                    && i < this.art.points.len()
-                                {
-                                    this.selected = i;
-                                    cx.stop_propagation();
-                                    cx.notify();
-                                }
-                            }))
-                            .size(px(20.0))
-                            .rounded_full()
-                            .border(px(if i == self.selected { 2.0 } else { 1.0 }))
-                            .border_color(if i == self.selected {
-                                gpui::white()
-                            } else {
-                                p.control_border
-                            })
-                            .when_some(point, |this, point| this.bg(hsla(point.color.to_rgba())))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if i < this.art.points.len() {
-                                    this.selected = i;
-                                    cx.notify();
-                                }
-                            }))
-                    })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap(px(8.0))
-                    .children((0..8).map(|i| {
-                        let focus = crate::primitives::controls::keyboard_focus(
-                            &format!("styler-preset-{i}").into(),
-                            true,
-                            window,
-                            cx,
-                        );
-                        let ring = focus.is_focused(window);
-                        let art = preset(i);
-                        let raster =
-                            crate::theme_mesh::raster(&art, [self.aspect as f32 * 612.0, 612.0]);
-                        let image = crate::theme_mesh::image(raster);
-                        div()
-                            .id(SharedString::from(format!("styler-preset-{i}")))
-                            .debug_selector(move || format!("styler-preset-{i}"))
-                            .track_focus(&focus)
-                            .border(px(if ring { 2.0 } else { 0.0 }))
-                            .border_color(p.form_accent)
-                            .on_key_down(cx.listener(
-                                move |this, e: &gpui::KeyDownEvent, window, cx| {
-                                    if crate::primitives::controls::presses_focused_button(
-                                        &e.keystroke,
-                                    ) {
-                                        this.art.points = preset(i).points;
-                                        this.selected = 0;
-                                        this.apply(window, cx);
-                                        cx.stop_propagation();
-                                    }
-                                },
-                            ))
-                            .a11y(
-                                Role::Button,
-                                format!("{} {}", crate::i18n::t("Preset"), i + 1),
-                            )
-                            .w(px(55.0))
-                            .h(px(40.0))
-                            .rounded(px(7.0))
-                            .overflow_hidden()
-                            .child(img(image).size_full().object_fit(gpui::ObjectFit::Fill))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.art.points = preset(i).points;
-                                this.selected = 0;
-                                this.apply(window, cx);
-                            }))
-                    })),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .child(
-                        PushButton::new("styler-reset", "Reset", &p).on_click(cx.listener(
-                            |this, _, window, cx| {
-                                this.art = preset(0);
-                                this.selected = 0;
-                                this.apply(window, cx);
-                            },
-                        )),
-                    )
-                    .child(
-                        PushButton::new("styler-shuffle", "Shuffle", &p).on_click(cx.listener(
-                            |this, _, window, cx| {
-                                let mut random = || {
-                                    this.shuffle ^= this.shuffle << 13;
-                                    this.shuffle ^= this.shuffle >> 7;
-                                    this.shuffle ^= this.shuffle << 17;
-                                    (this.shuffle >> 11) as f64 / (1u64 << 53) as f64
-                                };
-                                let hue = random();
-                                let offset =
-                                    [25.0, 40.0, 150.0, 180.0][(random() * 4.0) as usize] / 360.0;
-                                let dark = random() < 0.5;
-                                let count = 4 + (random() * 5.0) as usize;
-                                this.art.points = (0..count)
-                                    .map(|i| {
-                                        let (r, g, b) = ardia_theme::color::hsl_to_rgb(
-                                            (hue + if i % 2 == 1 { offset } else { 0.0 }
-                                                + random() / 15.0)
-                                                % 1.0,
-                                            0.25 + random() * 0.4,
-                                            if dark { 0.16 } else { 0.5 } + random() * 0.32,
-                                        );
-                                        ardia_theme::ThemeStop {
-                                            x: 0.06 + random() * 0.88,
-                                            y: 0.06 + random() * 0.88,
-                                            color: ThemeColor::new(r, g, b, 1.0),
+                    .flex_col()
+                    .gap(px(6.0))
+                    .child(self.group_label("Presets", None))
+                    .child(div().flex().gap(px(6.0)).children(
+                        presets.into_iter().enumerate().map(|(i, image)| {
+                            let focus = crate::primitives::controls::keyboard_focus(
+                                &format!("styler-preset-{i}").into(),
+                                true,
+                                window,
+                                cx,
+                            );
+                            let ring = focus.is_focused(window);
+                            div()
+                                .id(SharedString::from(format!("styler-preset-{i}")))
+                                .debug_selector(move || format!("styler-preset-{i}"))
+                                .track_focus(&focus)
+                                .on_key_down(cx.listener(
+                                    move |this, e: &gpui::KeyDownEvent, window, cx| {
+                                        if crate::primitives::controls::presses_focused_button(
+                                            &e.keystroke,
+                                        ) {
+                                            this.art.points = preset(i).points;
+                                            this.selected = 0;
+                                            this.apply(window, cx);
+                                            cx.stop_propagation();
                                         }
-                                    })
-                                    .collect();
-                                this.art.hardness = random() * 45.0;
-                                this.selected = 0;
-                                this.apply(window, cx);
-                            },
-                        )),
-                    ),
+                                    },
+                                ))
+                                .a11y(
+                                    Role::Button,
+                                    format!("{} {}", crate::i18n::t("Preset"), i + 1),
+                                )
+                                .relative()
+                                .w(px(preset_width))
+                                .h(px(22.0))
+                                .rounded(px(crate::primitives::tokens::radius::control()))
+                                .overflow_hidden()
+                                .cursor_pointer()
+                                .child(img(image).size_full().object_fit(gpui::ObjectFit::Cover))
+                                .child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .rounded(px(crate::primitives::tokens::radius::control()))
+                                        .border(px(if ring { 2.0 } else { 1.0 }))
+                                        .border_color(if ring {
+                                            p.form_accent
+                                        } else {
+                                            p.hairline
+                                        }),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.art.points = preset(i).points;
+                                    this.selected = 0;
+                                    this.apply(window, cx);
+                                }))
+                        }),
+                    )),
             );
         let (h, s, l) = self.hsl();
         let entity = cx.entity().downgrade();
@@ -569,18 +645,21 @@ impl Render for ThemeStyler {
                 });
             }),
             p,
-            width: 174.0,
+            width: RIGHT,
         };
-        let right = div()
-            .flex_1()
-            .min_w_0()
+        let colour = div()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(6.0))
+            .child(self.group_label(
+                "Colour",
+                Some(format!("{} {}", crate::i18n::t("Point"), self.selected + 1)),
+            ))
             .child(self.slider(
                 "Hue",
                 h * 360.0,
                 359.0,
+                "°",
                 |this, v| {
                     let (_, s, l) = this.hsl();
                     this.set_hsl(v / 360.0, s, l);
@@ -591,6 +670,7 @@ impl Render for ThemeStyler {
                 "Saturation",
                 s * 100.0,
                 100.0,
+                "%",
                 |this, v| {
                     let (h, _, l) = this.hsl();
                     this.set_hsl(h, v / 100.0, l);
@@ -601,18 +681,24 @@ impl Render for ThemeStyler {
                 "Lightness",
                 l * 100.0,
                 100.0,
+                "%",
                 |this, v| {
                     let (h, s, _) = this.hsl();
                     this.set_hsl(h, s, v / 100.0);
                 },
                 cx,
             ))
-            .child(hex)
-            .child(div().h(px(1.0)).bg(p.divider))
+            .child(hex);
+        let blend = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(self.group_label("Blend", None))
             .child(self.slider(
                 "Hardness",
                 self.art.hardness,
                 100.0,
+                "%",
                 |this, v| this.art.hardness = v,
                 cx,
             ))
@@ -620,6 +706,7 @@ impl Render for ThemeStyler {
                 "Transparency",
                 self.art.transparency,
                 100.0,
+                "%",
                 |this, v| this.art.transparency = v,
                 cx,
             ))
@@ -627,9 +714,90 @@ impl Render for ThemeStyler {
                 "Edges",
                 self.art.edges.unwrap_or(self.target.default_edges),
                 20.0,
+                " px",
                 |this, v| this.art.edges = Some(v),
                 cx,
             ));
+        let right = div()
+            .w(px(RIGHT))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(20.0))
+            .child(colour)
+            .child(blend);
+        let header = div()
+            .flex()
+            .items_baseline()
+            .gap(px(8.0))
+            .min_w_0()
+            .child(
+                div()
+                    .flex_none()
+                    .text_size(px(crate::primitives::tokens::type_size::body()))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(crate::i18n::t("Theme")),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.text_secondary)
+                    .child(self.target.name.clone()),
+            );
+        let footer = div()
+            .mx(px(-PAD))
+            .px(px(PAD))
+            .pt(px(12.0))
+            .border_t(px(1.0))
+            .border_color(p.divider)
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .gap(px(2.0))
+                    .ml(px(-6.0))
+                    .child(
+                        TextButton::new("styler-reset", "Reset", &p)
+                            .look(TextLook::Panel)
+                            .pad(6.0)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.art = preset(0);
+                                this.selected = 0;
+                                this.apply(window, cx);
+                            })),
+                    )
+                    .child(
+                        TextButton::new("styler-shuffle", "Shuffle", &p)
+                            .look(TextLook::Panel)
+                            .pad(6.0)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.shuffled();
+                                this.apply(window, cx);
+                            })),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.0))
+                    .child(named(
+                        "styler-cancel",
+                        PushButton::new("styler-cancel", "Cancel", &p).on_click(
+                            cx.listener(|this, _, window, cx| this.close(true, window, cx)),
+                        ),
+                    ))
+                    .child(named(
+                        "styler-done",
+                        PushButton::new("styler-done", "Done", &p)
+                            .kind(ButtonKind::Primary)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.close(false, window, cx)),
+                            ),
+                    )),
+            );
         div()
             .id("theme-styler")
             .occlude()
@@ -644,7 +812,8 @@ impl Render for ThemeStyler {
                 };
                 let p = this.art.points[this.selected];
                 match e.keystroke.key.as_str() {
-                    "escape" => this.close(false, window, cx),
+                    "escape" => this.close(true, window, cx),
+                    "enter" => this.close(false, window, cx),
                     "delete" | "backspace" => this.remove(window, cx),
                     "left" => this.move_to(p.x - step, p.y, window, cx),
                     "right" => this.move_to(p.x + step, p.y, window, cx),
@@ -678,9 +847,7 @@ impl Render for ThemeStyler {
                 cx.listener(|this, _, _, _| this.dragging = false),
             )
             .pl(px(self.sidebar))
-            .pr(px(
-                (crate::scale::points(size.width) - self.page.right()).max(0.0)
-            ))
+            .pr(px((width - self.page.right()).max(0.0)))
             .flex()
             .items_center()
             .justify_center()
@@ -690,9 +857,9 @@ impl Render for ThemeStyler {
                     .debug_selector(|| "theme-styler-panel".into())
                     .a11y(Role::Dialog, crate::i18n::t("Edit Theme…"))
                     .relative()
-                    .w(px(478.0))
-                    .p(px(12.0))
-                    .rounded(px(14.0))
+                    .w(px(PANEL))
+                    .p(px(PAD))
+                    .rounded(px(crate::primitives::tokens::radius::panel()))
                     .bg(p.panel)
                     .shadow(crate::primitives::controls::panel_shadows(&p))
                     .border(px(1.0))
@@ -701,30 +868,14 @@ impl Render for ThemeStyler {
                     .text_size(px(crate::primitives::tokens::type_size::small()))
                     .flex()
                     .flex_col()
-                    .gap(px(12.0))
+                    .gap(px(14.0))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(crate::content::web_slot::page_hole(14.0))
-                    .child(div().flex().gap(px(16.0)).child(left).child(right))
-                    .child(
-                        div()
-                            .flex()
-                            .justify_end()
-                            .gap(px(8.0))
-                            .child(named(
-                                "styler-cancel",
-                                PushButton::new("styler-cancel", "Cancel", &p).on_click(
-                                    cx.listener(|this, _, window, cx| this.close(true, window, cx)),
-                                ),
-                            ))
-                            .child(named(
-                                "styler-done",
-                                PushButton::new("styler-done", "Done", &p).on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.close(false, window, cx)
-                                    }),
-                                ),
-                            )),
-                    ),
+                    .child(crate::content::web_slot::page_hole(
+                        crate::primitives::tokens::radius::panel(),
+                    ))
+                    .child(header)
+                    .child(div().flex().gap(px(GUTTER)).child(left).child(right))
+                    .child(footer),
             )
     }
 }
