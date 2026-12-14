@@ -101,3 +101,43 @@ fn classic_stops_are_taken_from_the_art() {
         vec![art.points[0], art.points[4], art.points[9]]
     );
 }
+
+#[test]
+fn edges_override_only_the_amount_and_keep_frame_rules() {
+    use ardia_theme::layout::{FrameRules, themed_page_frame_inset};
+    assert_eq!(
+        themed_page_frame_inset(9.0, None, FrameRules::default()),
+        9.0
+    );
+    assert_eq!(
+        themed_page_frame_inset(9.0, Some(20.0), FrameRules::default()),
+        20.0
+    );
+    assert_eq!(
+        themed_page_frame_inset(9.0, Some(0.0), FrameRules::default()),
+        0.0
+    );
+    assert_eq!(
+        themed_page_frame_inset(
+            9.0,
+            Some(20.0),
+            FrameRules {
+                borderless_mode: true,
+                ..Default::default()
+            }
+        ),
+        0.0
+    );
+    assert_eq!(
+        themed_page_frame_inset(
+            9.0,
+            Some(20.0),
+            FrameRules {
+                full_screen: true,
+                zero_in_full_screen: true,
+                ..Default::default()
+            }
+        ),
+        0.0
+    );
+}
