@@ -303,6 +303,13 @@ impl PeopleLayer {
         ) {
             return;
         }
+        if crate::sidebar::create_slide::filling_in(self.window_id.as_str())
+            && let Some(sheet) = self.create.as_ref()
+            && std::mem::discriminant(&sheet.kind) == std::mem::discriminant(&kind)
+        {
+            focus_input(&sheet.input, window, cx);
+            return;
+        }
         self.open_create(Vec::new(), window, cx);
         if let Some(sheet) = self.create.as_mut() {
             let (page, person) = match &kind {

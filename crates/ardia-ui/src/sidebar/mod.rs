@@ -1937,18 +1937,8 @@ pub(crate) fn swipe_handler(
     let host = std::sync::Arc::clone(c.host);
     let redraw = crate::window::panes::redraw_here();
     move |event, window, cx| {
-        if create_slide::active(window_id.as_str()) {
-            if event.gesture_phase == gpui::ScrollPhase::Changed
-                && event.momentum_phase == gpui::ScrollPhase::None
-                && let ScrollDelta::Pixels(delta) = event.delta
-                && crate::scale::points(delta.x) > crate::scale::points(delta.y).abs().max(4.0)
-            {
-                create_slide::cancel(window_id.as_str(), None, cx.reduce_motion());
-                redraw.run(window, cx);
-            }
-            return;
-        }
-        if !enabled {
+        let creating = create_slide::active(window_id.as_str());
+        if !enabled && !creating {
             return;
         }
         let now = crate::sidebar::motion_clock::now();
@@ -1983,13 +1973,33 @@ pub(crate) fn swipe_handler(
                 (ScrollDelta::Pixels(_), TouchPhase::Ended) => Some(Phase::Ended),
                 (ScrollDelta::Pixels(_), TouchPhase::Cancelled) => Some(Phase::Cancelled),
                 (ScrollDelta::Pixels(_), TouchPhase::Moved)
-                    if with_pager(window_id.as_str(), |pager| pager.tracking()) =>
+                    if with_pager(window_id.as_str(), |pager| pager.tracking())
+                        || create_slide::engaged(window_id.as_str()) =>
                 {
                     Some(Phase::Moved)
                 }
                 _ => None,
             },
         };
+        if creating {
+            if let Some(phase) = gesture {
+                let swiped = create_slide::swipe(
+                    window_id.as_str(),
+                    phase,
+                    (dx, dy),
+                    width,
+                    now,
+                    event.timestamp,
+                );
+                if swiped.detent {
+                    host.haptic_alignment();
+                }
+                if swiped.moved {
+                    redraw.run(window, cx);
+                }
+            }
+            return;
+        }
         let wheel = gesture.is_none();
         let lines = matches!(event.delta, ScrollDelta::Lines(_));
         let target = match gesture {
@@ -2079,7 +2089,8 @@ fn stray_gestures(window_key: String, swipe: SwipeHandler) -> AnyElement {
                         if !phase.bubble() || bounds.contains(&event.position) {
                             return;
                         }
-                        let engaged = with_pager(&window_key, |pager| pager.engaged());
+                        let engaged = with_pager(&window_key, |pager| pager.engaged())
+                            || create_slide::engaged(&window_key);
                         if engaged {
                             if crate::sidebar::pager::stray_phase(
                                 event.gesture_phase,

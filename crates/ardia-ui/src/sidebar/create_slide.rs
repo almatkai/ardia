@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use super::{
     GLOW_ROOM, PAGE_SNAPSHOTS, TILES_TO_LIST, drag, folders, grid_height, model, page, page_active,
@@ -16,7 +17,7 @@ use gpui::{
 };
 
 use crate::profiles::layer::PeopleLayer;
-use crate::swipe_pager::SwipePager;
+use crate::swipe_pager::{Phase, SwipePager, TRACKING_SCALE, Track, release_target};
 
 #[derive(Default)]
 struct WindowState {
@@ -107,11 +108,19 @@ pub fn open(
         window: window.to_owned(),
         _owner: cx.observe(&entity, |_, _, cx| cx.notify()),
     });
-    let mut motion = SwipePager::new(1.0, 0.0);
+    let now = super::motion_clock::now();
+    let from = STATES.with_borrow_mut(|states| {
+        states
+            .get_mut(window)
+            .and_then(|s| s.slide.as_mut())
+            .filter(|s| s.committed.is_none())
+            .map_or(0.0, |s| s.motion.position(now).clamp(0.0, 1.0))
+    });
+    let mut motion = SwipePager::new(TRACKING_SCALE, from);
     if cx.reduce_motion() {
         motion.place(1.0);
     } else {
-        motion.settle_to(1.0, 0.0, super::motion_clock::now());
+        motion.settle_to(1.0, 0.0, now);
     }
     STATES.with_borrow_mut(|states| {
         states.entry(window.to_owned()).or_default().slide = Some(Slide {
@@ -135,6 +144,95 @@ pub fn open(
 
 pub fn active(window: &str) -> bool {
     STATES.with_borrow(|states| states.get(window).is_some_and(|s| s.slide.is_some()))
+}
+
+pub fn filling_in(window: &str) -> bool {
+    STATES.with_borrow(|states| {
+        states
+            .get(window)
+            .and_then(|s| s.slide.as_ref())
+            .is_some_and(|s| !s.closing && s.committed.is_none())
+    })
+}
+
+pub fn engaged(window: &str) -> bool {
+    STATES.with_borrow(|states| {
+        states
+            .get(window)
+            .and_then(|s| s.slide.as_ref())
+            .is_some_and(|s| s.motion.engaged())
+    })
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Swiped {
+    pub moved: bool,
+    pub detent: bool,
+}
+
+pub fn swipe(
+    window: &str,
+    phase: Phase,
+    (dx, dy): (f32, f32),
+    width: f32,
+    now: Instant,
+    event_time: Option<Duration>,
+) -> Swiped {
+    STATES.with_borrow_mut(|states| {
+        let Some(slide) = states
+            .get_mut(window)
+            .and_then(|s| s.slide.as_mut())
+            .filter(|s| s.committed.is_none() && width > 0.0)
+        else {
+            return Swiped::default();
+        };
+        let before = slide.motion.position(now);
+        let rest = if slide.closing { 0.0 } else { 1.0 };
+        match phase {
+            Phase::Prepare => slide.motion.prepare(now),
+            Phase::Started | Phase::Moved => {
+                if phase == Phase::Started {
+                    slide.motion.begin(0.0, 1.0, now, event_time);
+                }
+                if slide.motion.step(dx, dy, width, now, event_time) == Track::Rejected {
+                    slide.motion.abandon(rest, now);
+                }
+            }
+            Phase::Ended | Phase::Cancelled => {
+                if let Some(release) = slide.motion.end(dx, dy, width, rest, now) {
+                    let target = if phase == Phase::Cancelled {
+                        rest
+                    } else {
+                        release_target(release.position, release.velocity, 1, 2) as f32
+                    };
+                    slide.motion.land(target, release, width, now);
+                    slide.closing = target < 0.5;
+                    if !slide.closing {
+                        slide.destination = None;
+                    }
+                }
+            }
+        }
+        let after = slide.motion.last_position();
+        Swiped {
+            moved: slide.motion.moving(),
+            detent: slide.motion.decided() && (before < 0.5) != (after < 0.5),
+        }
+    })
+}
+
+pub fn leave(window: &str, shown: &ProfileId, order: Vec<ProfileId>, still: bool) -> bool {
+    if !cancel(window, Some(shown.clone()), still) {
+        return false;
+    }
+    STATES.with_borrow_mut(|states| {
+        states
+            .get_mut(window)
+            .and_then(|s| s.slide.as_mut())
+            .filter(|s| s.committed.is_none())
+            .map(|slide| slide.order = order)
+            .is_some()
+    })
 }
 
 pub fn edit(window: &str, color: ProfileColor, icon: Option<String>) {
@@ -164,6 +262,8 @@ pub fn cancel(window: &str, destination: Option<ProfileId>, still: bool) -> bool
         }
         slide.closing = true;
         slide.destination = destination;
+        slide.motion.drop_gesture();
+        slide.motion.let_go();
         if still {
             slide.motion.place(0.0);
         } else {
@@ -202,7 +302,7 @@ pub fn step(window: &str, cx: &mut gpui::App) -> bool {
         let slide = state.slide.as_mut()?;
         slide.motion.position(super::motion_clock::now());
         slide.color_motion.position(super::motion_clock::now());
-        if cx.reduce_motion() {
+        if cx.reduce_motion() && !slide.motion.engaged() {
             slide.motion.place(if slide.closing { 0.0 } else { 1.0 });
             slide.color_motion.place(1.0);
         }
@@ -277,6 +377,8 @@ pub fn commit(window: &str, profile: &ProfileId) {
             slide.committed = Some(profile.clone());
             slide.closing = false;
             slide.motion.position(super::motion_clock::now());
+            slide.motion.drop_gesture();
+            slide.motion.let_go();
             slide.motion.settle_to(1.0, 0.0, super::motion_clock::now());
         }
     });

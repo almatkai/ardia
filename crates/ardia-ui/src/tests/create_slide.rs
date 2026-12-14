@@ -289,7 +289,7 @@ fn create_slide_swiping_back_cancels_and_forward_input_does_nothing(cx: &mut Tes
     ));
     visual.simulate_event(super::support::swipe_event(
         at,
-        30.0,
+        300.0,
         gpui::ScrollPhase::Changed,
     ));
     visual.simulate_event(super::support::swipe_event(
@@ -389,4 +389,117 @@ fn create_slide_cancel_does_not_wait_for_an_unfinished_swatch_transition(cx: &mu
     tick(&browser, cx, 380);
     assert!(!create_slide::active(browser.window.as_str()));
     assert!(browser.bounds(cx, "create-dot").is_none());
+}
+
+fn swipe(browser: &Browser, cx: &mut TestAppContext, steps: &[f32], end: bool) {
+    let at = browser.bounds(cx, "sidebar-header").unwrap().center();
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_event(super::support::swipe_event(
+        at,
+        0.0,
+        gpui::ScrollPhase::Began,
+    ));
+    for step in steps {
+        visual.simulate_event(super::support::swipe_event(
+            at,
+            *step,
+            gpui::ScrollPhase::Changed,
+        ));
+    }
+    if end {
+        visual.simulate_event(super::support::swipe_event(
+            at,
+            0.0,
+            gpui::ScrollPhase::Ended,
+        ));
+    }
+    visual.run_until_parked();
+}
+
+#[gpui::test]
+fn create_slide_follows_a_slow_swipe_back_and_closes_past_half(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    tick(&browser, cx, 800);
+    swipe(&browser, cx, &[3.0; 20], false);
+    let held = progress(&browser);
+    assert!(held < 1.0 && held > 0.5, "{held}");
+    tick(&browser, cx, 800);
+    assert_eq!(progress(&browser), held);
+    swipe(&browser, cx, &[3.0; 100], true);
+    tick(&browser, cx, 800);
+    assert!(!create_slide::active(browser.window.as_str()));
+}
+
+#[gpui::test]
+fn create_slide_springs_back_open_after_a_short_swipe(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    tick(&browser, cx, 800);
+    browser.typed(cx, "Kept");
+    swipe(&browser, cx, &[3.0; 10], true);
+    tick(&browser, cx, 800);
+    assert_eq!(progress(&browser), 1.0);
+    browser.keys(cx, "enter");
+    let made = profile_of(&browser);
+    assert_eq!(browser.state().profile(made.as_str()).unwrap().name, "Kept");
+}
+
+#[gpui::test]
+fn create_slide_closes_onto_a_space_switched_to_from_the_keyboard(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    let original = profile_of(&browser);
+    let person = person_of(&browser.state(), &original).unwrap().key;
+    browser.act(
+        cx,
+        Action::CreateSpace {
+            person,
+            name: "Other".into(),
+        },
+    );
+    open(&browser, cx);
+    tick(&browser, cx, 800);
+    send_and_park(&browser, cx, Msg::command("switchProfile:space-2"));
+    browser.redraw(cx);
+    let other = profile_of(&browser);
+    assert_ne!(other, original);
+    assert!(progress(&browser) > 0.9);
+    tick(&browser, cx, 800);
+    browser.redraw(cx);
+    assert!(!create_slide::active(browser.window.as_str()));
+    assert_eq!(profile_of(&browser), other);
+    assert!(!crate::sidebar::pager::paging(browser.window.as_str()));
+}
+
+#[gpui::test]
+fn create_slide_asking_again_keeps_the_typed_name(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    tick(&browser, cx, 800);
+    browser.typed(cx, "Half");
+    open(&browser, cx);
+    assert_eq!(progress(&browser), 1.0);
+    browser.keys(cx, "enter");
+    let made = profile_of(&browser);
+    assert_eq!(browser.state().profile(made.as_str()).unwrap().name, "Half");
+}
+
+#[gpui::test]
+fn create_slide_reopening_mid_cancel_continues_from_where_it_is(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    tick(&browser, cx, 800);
+    browser.keys(cx, "escape");
+    tick(&browser, cx, 60);
+    let at = progress(&browser);
+    assert!(at > 0.0 && at < 1.0);
+    open(&browser, cx);
+    assert_eq!(progress(&browser), at);
+    tick(&browser, cx, 800);
+    assert_eq!(progress(&browser), 1.0);
 }

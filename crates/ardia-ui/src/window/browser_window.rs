@@ -1066,10 +1066,15 @@ impl BrowserWindowView {
         let now = crate::sidebar::motion_clock::now();
         let switched = browser.profile_id != self.shown_profile;
         let create_landing = switched
-            && crate::sidebar::create_slide::take_landing(
+            && (crate::sidebar::create_slide::take_landing(
                 self.window_id.as_str(),
                 &browser.profile_id,
-            );
+            ) || crate::sidebar::create_slide::leave(
+                self.window_id.as_str(),
+                &browser.profile_id,
+                ardia_state::people::space_order(&self.state, &browser.profile_id),
+                self.reduce_motion(cx),
+            ));
         if self
             .look
             .refresh(&self.state, self.window_id.as_str(), window.appearance())
