@@ -133,3 +133,60 @@ fn styler_canvas_adds_to_the_limit_and_drag_tracks_the_pointer(cx: &mut TestAppC
     assert!(browser.bounds(cx, "theme-styler-panel").is_none());
     assert_eq!(stored(&browser), original);
 }
+
+fn pick_tab(browser: &Browser, cx: &mut TestAppContext, index: usize) {
+    let tabs = browser.bounds(cx, "styler-tabs").unwrap();
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_click(
+        point(
+            tabs.left() + tabs.size.width * ((index as f32 + 0.5) / 4.0),
+            tabs.center().y,
+        ),
+        Modifiers::none(),
+    );
+    visual.run_until_parked();
+    browser.redraw(cx);
+}
+
+#[gpui::test]
+fn pattern_and_grain_tabs_store_their_layers_and_cancel_drops_them(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let original = stored(&browser);
+    open(&browser, cx);
+    assert!(browser.bounds(cx, "styler-pattern-3").is_none());
+    pick_tab(&browser, cx, 2);
+    browser.click(cx, "styler-pattern-3");
+    let pattern = stored(&browser).unwrap().look.art.unwrap().pattern.unwrap();
+    assert_eq!(pattern.kind, ardia_theme::theme_art::PatternKind::Lines);
+    assert_eq!(pattern.opacity, 30.0);
+    browser.click(cx, "styler-pattern-0");
+    assert!(
+        stored(&browser)
+            .unwrap()
+            .look
+            .art
+            .unwrap()
+            .pattern
+            .is_none()
+    );
+    browser.click(cx, "styler-pattern-10");
+    pick_tab(&browser, cx, 3);
+    let row = browser.bounds(cx, "styler-texture-row").unwrap();
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_click(
+        point(row.left() + row.size.width * 0.875, row.center().y),
+        Modifiers::none(),
+    );
+    visual.run_until_parked();
+    let look = stored(&browser).unwrap().look;
+    assert_eq!(look.texture, ardia_theme::ThemeTexture::Tweed);
+    assert!(look.grain > 0.0);
+    assert_eq!(
+        look.art.unwrap().pattern.unwrap().kind,
+        ardia_theme::theme_art::PatternKind::Plus
+    );
+    pick_tab(&browser, cx, 1);
+    assert!(browser.bounds(cx, "styler-photo-choose").is_some());
+    browser.click(cx, "styler-cancel");
+    assert_eq!(stored(&browser), original);
+}

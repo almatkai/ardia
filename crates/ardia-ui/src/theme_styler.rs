@@ -3,8 +3,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ardia_state::{ProfileId, WindowId};
-use ardia_theme::theme_art::{MAX_POINTS, ThemeArt};
-use ardia_theme::{ProfileTheme, ThemeColor};
+use ardia_theme::theme_art::{
+    MAX_POINTS, PatternInk, PatternKind, PhotoFilter, ThemeArt, ThemePattern,
+};
+use ardia_theme::{ProfileTheme, ThemeColor, ThemeTexture};
 use gpui::{
     App, Bounds, Context, FocusHandle, IntoElement, MouseButton, ParentElement, Pixels, Render,
     SharedString, Styled, Window, canvas, div, img, prelude::*, relative,
@@ -14,7 +16,7 @@ use crate::look::Palette;
 use crate::msg::{Emit, Msg};
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{
-    ButtonKind, PushButton, Slider, StepperButton, TextButton, TextLook,
+    ButtonKind, PushButton, Segmented, Slider, StepperButton, TextButton, TextLook,
 };
 use crate::primitives::icons::Icon;
 use crate::primitives::theme_bridge::hsla;
@@ -30,6 +32,21 @@ const LEFT: f32 = 300.0;
 const GUTTER: f32 = 20.0;
 const RIGHT: f32 = PANEL - PAD * 2.0 - LEFT - GUTTER;
 const PRESETS: usize = 8;
+const TILE_GAP: f32 = 6.0;
+const TILE_W: f32 = 36.0;
+const TILE_H: f32 = 30.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Colour,
+    Photo,
+    Pattern,
+    Grain,
+}
+
+impl Tab {
+    const ALL: [Tab; 4] = [Tab::Colour, Tab::Photo, Tab::Pattern, Tab::Grain];
+}
 
 pub fn open(window_id: &WindowId, profile: &ProfileId, cx: &mut App) {
     let Some(handle) = crate::window::WindowRegistry::get(window_id, cx) else {
@@ -59,6 +76,8 @@ pub struct ThemeStyler {
     page: crate::window::layout::Rect,
     image: Option<(Arc<gpui::BackdropRaster>, Arc<gpui::Image>)>,
     presets: Option<(f64, Vec<Arc<gpui::Image>>)>,
+    pattern_tiles: Option<(PatternInk, Vec<Arc<gpui::Image>>)>,
+    tab: Tab,
 }
 
 impl ThemeStyler {
@@ -104,6 +123,8 @@ impl ThemeStyler {
             ),
             image: None,
             presets: None,
+            pattern_tiles: None,
+            tab: Tab::Colour,
         }
     }
 
@@ -139,7 +160,6 @@ impl ThemeStyler {
         self.apply(window, cx);
     }
 
-    #[allow(dead_code)]
     pub(crate) fn choose_photo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let paths = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: true,
@@ -183,7 +203,6 @@ impl ThemeStyler {
         );
     }
 
-    #[allow(dead_code)]
     pub(crate) fn clear_photo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.edit_art(|art| art.photo = None, window, cx);
     }
@@ -266,7 +285,22 @@ impl ThemeStyler {
         set: fn(&mut Self, f64),
         cx: &Context<Self>,
     ) -> gpui::AnyElement {
+        self.ranged(label, value, 0.0, maximum, unit, set, cx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ranged(
+        &self,
+        label: &'static str,
+        value: f64,
+        minimum: f64,
+        maximum: f64,
+        unit: &'static str,
+        set: fn(&mut Self, f64),
+        cx: &Context<Self>,
+    ) -> gpui::AnyElement {
         let entity = cx.entity().downgrade();
+        let span = maximum - minimum;
         let shown = format!("{}{unit}", value.round() as i32);
         div()
             .debug_selector(move || format!("styler-{label}-row"))
@@ -283,15 +317,19 @@ impl ThemeStyler {
             )
             .child(
                 div().flex_1().min_w_0().child(
-                    Slider::new(format!("styler-{label}"), (value / maximum) as f32, &self.p)
-                        .steps(maximum as u32)
-                        .keyboard(crate::i18n::t(label), shown.clone())
-                        .on_change(move |v, window, cx| {
-                            let _ = entity.update(cx, |this, cx| {
-                                set(this, f64::from(v) * maximum);
-                                this.apply(window, cx);
-                            });
-                        }),
+                    Slider::new(
+                        format!("styler-{label}"),
+                        ((value - minimum) / span) as f32,
+                        &self.p,
+                    )
+                    .steps(span as u32)
+                    .keyboard(crate::i18n::t(label), shown.clone())
+                    .on_change(move |v, window, cx| {
+                        let _ = entity.update(cx, |this, cx| {
+                            set(this, minimum + f64::from(v) * span);
+                            this.apply(window, cx);
+                        });
+                    }),
                 ),
             )
             .child(
@@ -320,6 +358,381 @@ impl ThemeStyler {
             .when_some(aside, |this, aside| {
                 this.child(div().text_color(self.p.text_tertiary).child(aside))
             })
+    }
+
+    fn pattern_tiles(&mut self, ink: PatternInk) -> Vec<Arc<gpui::Image>> {
+        if let Some((cached, images)) = &self.pattern_tiles
+            && *cached == ink
+        {
+            return images.clone();
+        }
+        let ground = match ink {
+            PatternInk::Light => 0x77777a,
+            PatternInk::Dark => 0xdedcd8,
+        };
+        let images: Vec<_> = PatternKind::ALL
+            .into_iter()
+            .map(|kind| {
+                let art = ThemeArt {
+                    points: vec![ardia_theme::ThemeStop {
+                        x: 0.5,
+                        y: 0.5,
+                        color: ThemeColor::from_rgba(ardia_theme::RgbaColor::hex(ground)),
+                    }],
+                    hardness: 0.0,
+                    transparency: 0.0,
+                    edges: None,
+                    photo: None,
+                    pattern: Some(ThemePattern {
+                        kind,
+                        opacity: 85.0,
+                        scale: 200.0,
+                        ink,
+                    }),
+                };
+                let big = crate::theme_mesh::raster(&art, [400.0, 250.0]);
+                let width = ((TILE_W * 2.0) as usize).min(big.width);
+                let height = ((TILE_H * 2.0) as usize).min(big.height);
+                let rgba = (0..height)
+                    .flat_map(|row| {
+                        let start = row * big.width * 4;
+                        big.rgba[start..start + width * 4].iter().copied()
+                    })
+                    .collect();
+                crate::theme_mesh::image(Arc::new(gpui::BackdropRaster {
+                    width,
+                    height,
+                    rgba,
+                }))
+            })
+            .collect();
+        self.pattern_tiles = Some((ink, images.clone()));
+        images
+    }
+
+    fn choice_row(
+        &self,
+        id: &'static str,
+        label: Option<&'static str>,
+        options: &[&'static str],
+        selected: usize,
+        pick: fn(&mut Self, usize),
+        cx: &Context<Self>,
+    ) -> gpui::AnyElement {
+        let entity = cx.entity().downgrade();
+        let control = options.iter().fold(
+            Segmented::new(id, selected, &self.p).fill(true),
+            |control, option| control.option(*option, None),
+        );
+        div()
+            .debug_selector(move || format!("{id}-row"))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .when_some(label, |this, label| {
+                this.child(div().text_color(self.p.text).child(crate::i18n::t(label)))
+            })
+            .child(control.on_select(move |index, window, cx| {
+                let _ = entity.update(cx, |this, cx| {
+                    pick(this, index);
+                    this.apply(window, cx);
+                });
+            }))
+            .into_any_element()
+    }
+
+    fn photo_pane(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = self.p;
+        let pane = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.group_label("Photo", None));
+        let Some(photo) = self.art.photo.clone() else {
+            return pane
+                .child(
+                    div()
+                        .h(px(116.0))
+                        .rounded(px(crate::primitives::tokens::radius::tile()))
+                        .border(px(1.0))
+                        .border_color(p.hairline)
+                        .bg(p.control)
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .gap(px(10.0))
+                        .px(px(16.0))
+                        .child(named(
+                            "styler-photo-choose",
+                            PushButton::new("styler-photo-choose", "Choose Photo…", &p).on_click(
+                                cx.listener(|this, _, window, cx| this.choose_photo(window, cx)),
+                            ),
+                        ))
+                        .child(
+                            div()
+                                .text_color(p.text_tertiary)
+                                .text_size(px(crate::primitives::tokens::type_size::caption()))
+                                .text_center()
+                                .child(crate::i18n::t(
+                                    "JPEG or PNG up to 30 MB. It stays on this Mac.",
+                                )),
+                        ),
+                )
+                .into_any_element();
+        };
+        let mode = PhotoFilter::ALL
+            .iter()
+            .position(|mode| *mode == photo.filter_mode)
+            .unwrap_or(0);
+        pane.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(named(
+                    "styler-photo-replace",
+                    PushButton::new("styler-photo-replace", "Replace…", &p)
+                        .on_click(cx.listener(|this, _, window, cx| this.choose_photo(window, cx))),
+                ))
+                .child(
+                    TextButton::new("styler-photo-remove", "Remove", &p)
+                        .look(TextLook::Panel)
+                        .pad(6.0)
+                        .on_click(cx.listener(|this, _, window, cx| this.clear_photo(window, cx))),
+                ),
+        )
+        .child(self.slider(
+            "Blur",
+            photo.blur,
+            40.0,
+            " px",
+            |this, v| {
+                if let Some(photo) = &mut this.art.photo {
+                    photo.blur = v;
+                }
+            },
+            cx,
+        ))
+        .child(self.slider(
+            "Filter",
+            photo.filter,
+            100.0,
+            "%",
+            |this, v| {
+                if let Some(photo) = &mut this.art.photo {
+                    photo.filter = v;
+                }
+            },
+            cx,
+        ))
+        .child(self.choice_row(
+            "styler-photo-mode",
+            Some("Filter mode"),
+            &["Tint", "Multiply", "Screen", "Overlay", "Color"],
+            mode,
+            |this, index| {
+                if let Some(photo) = &mut this.art.photo {
+                    photo.filter_mode = PhotoFilter::ALL[index];
+                }
+            },
+            cx,
+        ))
+        .into_any_element()
+    }
+
+    fn pattern_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = self.p;
+        let current = self.art.pattern;
+        let ink = current.map_or(PatternInk::Light, |pattern| pattern.ink);
+        let tiles = self.pattern_tiles(ink);
+        let names = [
+            "Dots",
+            "Grid",
+            "Lines",
+            "Diagonal",
+            "Crosshatch",
+            "Checks",
+            "Waves",
+            "Triangles",
+            "Hexagons",
+            "Plus",
+        ];
+        let tile = |index: usize,
+                    label: &'static str,
+                    image: Option<Arc<gpui::Image>>,
+                    selected: bool,
+                    window: &mut Window,
+                    cx: &mut Context<Self>| {
+            let focus = crate::primitives::controls::keyboard_focus(
+                &format!("styler-pattern-{index}").into(),
+                true,
+                window,
+                cx,
+            );
+            let ring = focus.is_focused(window);
+            let pick = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                this.edit_art(
+                    |art| {
+                        art.pattern = (index > 0).then(|| ThemePattern {
+                            kind: PatternKind::ALL[index - 1],
+                            ..art.pattern.unwrap_or(ThemePattern {
+                                opacity: 30.0,
+                                ..ThemePattern::default()
+                            })
+                        });
+                    },
+                    window,
+                    cx,
+                );
+            };
+            div()
+                .id(SharedString::from(format!("styler-pattern-{index}")))
+                .debug_selector(move || format!("styler-pattern-{index}"))
+                .a11y(Role::Button, crate::i18n::t(label))
+                .track_focus(&focus)
+                .relative()
+                .w(px(TILE_W))
+                .h(px(TILE_H))
+                .rounded(px(crate::primitives::tokens::radius::control()))
+                .overflow_hidden()
+                .cursor_pointer()
+                .bg(p.control)
+                .flex()
+                .items_center()
+                .justify_center()
+                .map(|this| match image {
+                    Some(image) => {
+                        this.child(img(image).size_full().object_fit(gpui::ObjectFit::Cover))
+                    }
+                    None => this.child(
+                        div()
+                            .text_color(p.text_tertiary)
+                            .text_size(px(crate::primitives::tokens::type_size::caption()))
+                            .child(crate::i18n::t(label)),
+                    ),
+                })
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(crate::primitives::tokens::radius::control()))
+                        .border(px(if selected || ring { 2.0 } else { 1.0 }))
+                        .border_color(if ring {
+                            p.form_accent
+                        } else if selected {
+                            p.text
+                        } else {
+                            p.hairline
+                        }),
+                )
+                .on_key_down(
+                    cx.listener(move |this, e: &gpui::KeyDownEvent, window, cx| {
+                        if crate::primitives::controls::presses_focused_button(&e.keystroke) {
+                            pick(this, window, cx);
+                            cx.stop_propagation();
+                        }
+                    }),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| pick(this, window, cx)))
+        };
+        let mut grid = div().flex().flex_wrap().gap(px(TILE_GAP)).child(tile(
+            0,
+            "None",
+            None,
+            current.is_none(),
+            window,
+            cx,
+        ));
+        for (i, image) in tiles.into_iter().enumerate() {
+            let selected = current.is_some_and(|pattern| pattern.kind == PatternKind::ALL[i]);
+            grid = grid.child(tile(i + 1, names[i], Some(image), selected, window, cx));
+        }
+        let mut pane = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.group_label("Pattern", None))
+            .child(grid);
+        if let Some(pattern) = current {
+            pane = pane
+                .child(self.slider(
+                    "Opacity",
+                    pattern.opacity,
+                    100.0,
+                    "%",
+                    |this, v| {
+                        if let Some(pattern) = &mut this.art.pattern {
+                            pattern.opacity = v;
+                        }
+                    },
+                    cx,
+                ))
+                .child(self.ranged(
+                    "Scale",
+                    pattern.scale,
+                    50.0,
+                    200.0,
+                    "%",
+                    |this, v| {
+                        if let Some(pattern) = &mut this.art.pattern {
+                            pattern.scale = v;
+                        }
+                    },
+                    cx,
+                ))
+                .child(self.choice_row(
+                    "styler-pattern-ink",
+                    Some("Ink"),
+                    &["Light", "Dark"],
+                    usize::from(pattern.ink == PatternInk::Dark),
+                    |this, index| {
+                        if let Some(pattern) = &mut this.art.pattern {
+                            pattern.ink = if index == 0 {
+                                PatternInk::Light
+                            } else {
+                                PatternInk::Dark
+                            };
+                        }
+                    },
+                    cx,
+                ));
+        }
+        pane.into_any_element()
+    }
+
+    fn grain_pane(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let texture = ThemeTexture::ALL
+            .iter()
+            .position(|texture| *texture == self.theme.look.texture)
+            .unwrap_or(0);
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(self.group_label("Texture", None))
+            .child(self.choice_row(
+                "styler-texture",
+                None,
+                &["Grain", "Sand", "Denim", "Tweed"],
+                texture,
+                |this, index| {
+                    this.theme.look.texture = ThemeTexture::ALL[index];
+                    if this.theme.look.grain == 0.0 {
+                        this.theme.look.grain = 0.4;
+                    }
+                },
+                cx,
+            ))
+            .child(self.slider(
+                "Amount",
+                self.theme.look.grain * 100.0,
+                100.0,
+                "%",
+                |this, v| this.theme.look.grain = v / 100.0,
+                cx,
+            ))
+            .into_any_element()
     }
 
     fn preset_images(&mut self) -> Vec<Arc<gpui::Image>> {
@@ -798,10 +1211,41 @@ impl Render for ThemeStyler {
             .flex_none()
             .flex()
             .flex_col()
-            .gap(px(20.0))
-            .child(colour)
-            .child(blend);
-        let header = div()
+            .gap(px(20.0));
+        let right = match self.tab {
+            Tab::Colour => right.child(colour).child(blend),
+            Tab::Photo => right.child(self.photo_pane(cx)),
+            Tab::Pattern => right.child(self.pattern_pane(window, cx)),
+            Tab::Grain => right.child(self.grain_pane(cx)),
+        };
+        let tabs = {
+            let entity = cx.entity().downgrade();
+            let selected = Tab::ALL
+                .iter()
+                .position(|tab| *tab == self.tab)
+                .unwrap_or(0);
+            div()
+                .debug_selector(|| "styler-tabs".into())
+                .w(px(RIGHT))
+                .flex_none()
+                .child(
+                    Segmented::new("styler-tabs", selected, &p)
+                        .fill(true)
+                        .option("Colour", None)
+                        .option("Photo", None)
+                        .option("Pattern", None)
+                        .option("Grain", None)
+                        .on_select(move |index, _, cx| {
+                            let _ = entity.update(cx, |this, cx| {
+                                this.tab = Tab::ALL[index];
+                                cx.notify();
+                            });
+                        }),
+                )
+        };
+        let title = div()
+            .w(px(LEFT))
+            .flex_none()
             .flex()
             .items_baseline()
             .gap(px(8.0))
@@ -820,6 +1264,12 @@ impl Render for ThemeStyler {
                     .text_color(p.text_secondary)
                     .child(self.target.name.clone()),
             );
+        let header = div()
+            .flex()
+            .items_center()
+            .gap(px(GUTTER))
+            .child(title)
+            .child(tabs);
         let footer = div()
             .mx(px(-PAD))
             .px(px(PAD))
