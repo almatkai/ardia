@@ -75,7 +75,13 @@ fn photo_endpoints_match_source_and_mesh_and_bad_files_fall_back() {
         if mode == PhotoFilter::Color {
             let lum =
                 |p: &[u8]| 0.3 * f32::from(p[0]) + 0.59 * f32::from(p[1]) + 0.11 * f32::from(p[2]);
-            for (p, q) in mixed.rgba.chunks_exact(4).zip(photo.rgba.chunks_exact(4)) {
+            for (p, q) in mixed
+                .rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(photo.rgba.as_chunks::<4>().0)
+            {
                 assert!((lum(p) - lum(q)).abs() <= 0.51);
             }
         }
@@ -130,7 +136,9 @@ fn layered_rasters_use_device_pixels_up_to_the_cap_and_stay_premultiplied() {
         assert_eq!([out.width, out.height], expected);
         assert!(
             out.rgba
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .all(|p| p[3] == 64 && p[..3].iter().all(|&v| v <= p[3]))
         );
     }

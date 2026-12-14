@@ -152,7 +152,10 @@ impl ThemeStyler {
             let Some(source) = crate::file_prompt::chosen_path(paths, "theme photo").await else {
                 return;
             };
-            let result = cx.background_executor().spawn(async move { host.import_theme_photo(&source) }).await;
+            let result = cx
+                .background_executor()
+                .spawn(async move { host.import_theme_photo(&source) })
+                .await;
             let prompt = view.update_in(cx, |this, window, cx| {
                 let Ok(file) = result else {
                     return Some(window.prompt(
@@ -163,13 +166,21 @@ impl ThemeStyler {
                         cx,
                     ));
                 };
-                this.edit_art(|art| art.photo.get_or_insert_default().file = file, window, cx);
+                this.set_photo(file, window, cx);
                 None
             });
             if let Ok(Some(prompt)) = prompt {
                 let _ = prompt.await;
             }
         }).detach();
+    }
+
+    fn set_photo(&mut self, file: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.edit_art(
+            |art| art.photo.get_or_insert_default().file = file,
+            window,
+            cx,
+        );
     }
 
     #[allow(dead_code)]
