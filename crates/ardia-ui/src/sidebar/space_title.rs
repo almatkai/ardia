@@ -61,7 +61,7 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
     };
     let right_click = menu_at(profile.clone(), c.emit.clone());
     let more_click = menu_at(profile.clone(), c.emit.clone());
-    let badge = crate::profiles::profile_badge(c.host.as_ref(), space, lead);
+    let badge = crate::profiles::space_mark(c.host.as_ref(), space, lead + 4.0);
     let leading = div()
         .id("sidebar-space-fold")
         .debug_selector(|| "sidebar-space-fold".into())
