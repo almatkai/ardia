@@ -217,6 +217,7 @@ pub mod telemetry;
 pub mod telemetry_events;
 pub mod telemetry_snapshot;
 pub mod text_services;
+mod theme_photo;
 pub mod theme_preset_counts;
 pub mod translate;
 pub mod typed_redirects;
