@@ -48,7 +48,9 @@ fn create_slide_stays_in_narrow_and_regular_sidebars(cx: &mut TestAppContext) {
         assert!(page.left() >= sidebar.left() && page.right() <= sidebar.right());
         assert!(page.top() >= sidebar.top() && page.bottom() <= sidebar.bottom());
         assert_eq!(browser.view(cx, |view| view.layout.unwrap().page()), web);
-        assert!(browser.bounds(cx, "create-dot").is_some());
+        let draft = browser.bounds(cx, "create-dot-mark").unwrap();
+        let space = browser.bounds(cx, "profile-dot-mark").unwrap();
+        assert_eq!(draft.center().y, space.center().y);
     }
 }
 
