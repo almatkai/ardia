@@ -116,8 +116,7 @@ impl FallbackBackdrop {
         let group = match &self.gradients.overlay {
             Some(overlay) => Premultiplied::of(gradient_color(overlay, at, size)).over(base),
             None => base,
-        }
-        .scaled(self.gradients.opacity);
+        };
         let group = if let Some(raster) = &self.gradients.raster {
             Premultiplied::of(crate::theme_mesh::sample(
                 raster,
@@ -128,7 +127,9 @@ impl FallbackBackdrop {
         } else {
             group
         };
-        let stack = group.over(Premultiplied::of(self.spec.base_tint));
+        let stack = group
+            .scaled(self.gradients.opacity)
+            .over(Premultiplied::of(self.spec.base_tint));
         stack
             .scaled(self.overlay_opacity())
             .over(Premultiplied::of(self.material()))
@@ -481,7 +482,7 @@ mod tests {
         };
         let light = FallbackBackdrop {
             spec: clear_spec(BackdropAppearance::Light),
-            ..dark
+            ..dark.clone()
         };
         assert_eq!(
             dark.material(),
@@ -698,7 +699,7 @@ mod tests {
         };
         let inactive = FallbackBackdrop {
             active: false,
-            ..active
+            ..active.clone()
         };
         assert!(close(
             active.color_at([10.0, 10.0], SIZE),

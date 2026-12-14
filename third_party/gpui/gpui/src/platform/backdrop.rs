@@ -352,7 +352,7 @@ impl BackdropGradients {
 
     pub fn sanitized(self) -> Self {
         Self {
-            raster: self.raster,
+            raster: self.raster.filter(|raster| raster.valid()),
             base: self.base.map(BackdropGradient::sanitized),
             overlay: self.overlay.map(BackdropGradient::sanitized),
             opacity: if self.opacity.is_finite() {
@@ -797,4 +797,17 @@ pub struct BackdropRaster {
     pub width: usize,
     pub height: usize,
     pub rgba: Vec<u8>,
+}
+
+impl BackdropRaster {
+    pub fn valid(&self) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self
+                .width
+                .checked_mul(self.height)
+                .filter(|pixels| *pixels <= 1_048_576)
+                .and_then(|pixels| pixels.checked_mul(4))
+                == Some(self.rgba.len())
+    }
 }

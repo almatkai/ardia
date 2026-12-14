@@ -6648,8 +6648,8 @@ impl BrowserWindowView {
                 let viewport = window.viewport_size();
                 let aspect =
                     f64::from(f32::from(viewport.width) / f32::from(viewport.height).max(1.0));
-                let sidebar = self.state.sidebar_width(Some(f32::from(viewport.width)));
-                styler.update(cx, |styler, _| styler.position(aspect, sidebar));
+                let page = layout.page();
+                styler.update(cx, |styler, _| styler.position(aspect, page));
                 deferred(styler.clone()).with_priority(5)
             }))
             .children(crate::sidebar::tile_letters::tile_letters_panel(&chrome))

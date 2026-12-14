@@ -184,6 +184,7 @@ fn pixel(image: &gpui::RenderImage, at: [f32; 2], size: [f32; 2]) -> Rgba {
 fn assert_fallback_under_everything(painted: &Painted, what: &str) -> FallbackBackdrop {
     let backdrop = painted
         .backdrop
+        .clone()
         .unwrap_or_else(|| panic!("{what} without native materials paints a backdrop of its own"));
     let image = painted
         .image
@@ -654,6 +655,7 @@ fn the_floating_sidebar_paints_the_theme_gradient_and_grain_without_native_mater
         let scene = panel_scene(&browser, cx, "peek-sidebar");
         let backdrop = scene
             .backdrop
+            .clone()
             .unwrap_or_else(|| panic!("a {appearance} window without native materials"));
         let raster = scene
             .window_raster
@@ -737,6 +739,7 @@ fn the_floating_sidebar_paints_the_theme_gradient_and_grain_without_native_mater
         }
         let key = scene
             .grain
+            .clone()
             .unwrap_or_else(|| panic!("a {appearance} grainy window rasterizes its grain"));
         let tiles = grain_sprites(&scene, gradient);
         assert!(
@@ -852,6 +855,7 @@ fn the_docked_sidebar_shows_the_window_grain_without_native_materials(cx: &mut T
         assert!(scene.backdrop.is_some(), "{appearance}");
         let key = scene
             .grain
+            .clone()
             .unwrap_or_else(|| panic!("a {appearance} grainy window rasterizes its grain"));
         let side = key.side as f32;
         let tiles: Vec<_> = scene

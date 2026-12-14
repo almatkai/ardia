@@ -491,6 +491,7 @@ mod tests {
                 "split:stacked",
                 "profile:moveTab",
                 "profile:rename",
+                "theme-styler:open",
                 "profile:edit",
                 "moveTabToProfile:new",
             ]
@@ -500,7 +501,7 @@ mod tests {
             .map(|a| a.title)
             .collect();
         assert_eq!(titles[0], "Split View Side by Side");
-        assert_eq!(titles[5], "Move Tab to New Profile");
+        assert_eq!(titles[6], "Move Tab to New Profile");
     }
 
     #[test]

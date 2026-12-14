@@ -114,7 +114,10 @@ pub fn backdrop_gradients(treatment: &WindowTreatment, size: [f32; 2]) -> Backdr
     };
     if let Some(art) = &custom.art {
         return BackdropGradients {
-            raster: Some(crate::theme_mesh::raster(art, size)),
+            raster: Some(match &custom.sidebar {
+                Some(sidebar) => crate::theme_mesh::shaded(art, size, sidebar),
+                None => crate::theme_mesh::raster(art, size),
+            }),
             base: Some(gpui::BackdropGradient::even(
                 &[gpui::Rgba::default()],
                 [0.0, 0.0],
@@ -654,6 +657,7 @@ mod tests {
     #[test]
     fn custom_backdrops_carry_their_grain_and_fade_it_when_inactive() {
         let custom = ardia_theme::CustomBackdrop {
+            sidebar: None,
             art: None,
             colors: vec![RgbaColor::hex(0xFF0000), RgbaColor::hex(0x0000FF)],
             opacity: 0.5,
@@ -687,6 +691,7 @@ mod tests {
 
     fn three_stop_theme() -> WindowTreatment {
         let custom = ardia_theme::CustomBackdrop {
+            sidebar: None,
             art: None,
             colors: vec![
                 RgbaColor::new(0.886, 0.649, 0.314, 1.0),
@@ -772,6 +777,7 @@ mod tests {
             backdrop_spec_sized(&preset, true, [500.0, 1600.0], [0.0, 0.0])
         );
         let empty = ardia_theme::CustomBackdrop {
+            sidebar: None,
             art: None,
             colors: Vec::new(),
             ..treatment.custom.unwrap_or_else(|| unreachable!())
@@ -821,6 +827,7 @@ mod tests {
         let mut treatment =
             Theme::preset(ThemeFamily::Preset(ProfileColor::Plum), dark).treatment();
         treatment.custom = Some(CustomBackdrop {
+            sidebar: None,
             art: None,
             colors: vec![
                 RgbaColor::new(0.42, 0.2, 0.4, 1.0),

@@ -5,6 +5,7 @@ use ardia_theme::theme_art::ThemeArt;
 use gpui::BackdropRaster;
 
 thread_local! {
+    static SHADED: RefCell<Vec<(Arc<BackdropRaster>, ardia_theme::theme_art::ArtSidebar, Arc<BackdropRaster>)>> = const { RefCell::new(Vec::new()) };
     static IMAGES: RefCell<Vec<(Arc<BackdropRaster>, Arc<gpui::Image>)>> = const { RefCell::new(Vec::new()) };
     static CACHE: RefCell<Vec<(ThemeArt, [usize; 2], Arc<BackdropRaster>)>> = const { RefCell::new(Vec::new()) };
 }
@@ -82,7 +83,7 @@ pub fn image(raster: Arc<BackdropRaster>) -> Arc<gpui::Image> {
             return Arc::clone(image);
         }
         let mut bgra = raster.rgba.clone();
-        for pixel in bgra.chunks_exact_mut(4) {
+        for pixel in bgra.as_chunks_mut::<4>().0.iter_mut() {
             pixel.swap(0, 2);
         }
         let image = Arc::new(gpui::Image::from_bytes(
@@ -169,4 +170,46 @@ mod tests {
             assert!((near.r - expected[0]).abs() < 0.01 && (near.b - expected[1]).abs() < 0.01);
         }
     }
+}
+
+pub fn shaded(
+    art: &ThemeArt,
+    size: [f32; 2],
+    sidebar: &ardia_theme::theme_art::ArtSidebar,
+) -> Arc<BackdropRaster> {
+    let base = raster(art, size);
+    if sidebar.shade.a == 0.0 {
+        return base;
+    }
+    SHADED.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some((_, _, image)) = cache
+            .iter()
+            .find(|(key, shade, _)| Arc::ptr_eq(key, &base) && shade == sidebar)
+        {
+            return Arc::clone(image);
+        }
+        let mut image = (*base).clone();
+        let shade = sidebar.shade;
+        for row in 0..image.height {
+            for col in 0..image.width {
+                if (col as f64 + 0.5) / image.width as f64 > sidebar.fraction {
+                    continue;
+                }
+                let i = (row * image.width + col) * 4;
+                for (channel, value) in [shade.r, shade.g, shade.b, 1.0].into_iter().enumerate() {
+                    image.rgba[i + channel] = (f32::from(image.rgba[i + channel]) * (1.0 - shade.a)
+                        + value * shade.a * 255.0)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+        let image = Arc::new(image);
+        if cache.len() >= 32 {
+            cache.remove(0);
+        }
+        cache.push((base, sidebar.clone(), Arc::clone(&image)));
+        image
+    })
 }

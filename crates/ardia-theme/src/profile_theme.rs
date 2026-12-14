@@ -206,10 +206,14 @@ impl ThemeLook {
         if stops.is_empty() {
             return None;
         }
+        let art = fields
+            .get("art")
+            .and_then(crate::theme_art::ThemeArt::sanitize);
+        let stops = art
+            .as_ref()
+            .map_or(stops, crate::theme_art::ThemeArt::classic_stops);
         Some(ThemeLook {
-            art: fields
-                .get("art")
-                .and_then(crate::theme_art::ThemeArt::sanitize),
+            art,
             stops,
             intensity: clamp01(number_or(fields.get("intensity"), 0.6)),
             grain: clamp01(number_or(fields.get("grain"), 0.0)),
@@ -308,6 +312,23 @@ impl ThemeLook {
     }
 
     pub fn opaque_tint(&self, dark: bool) -> [RgbaColor; 2] {
+        if self.art.is_some() {
+            let mut darkest = RgbaColor::WHITE;
+            let mut lightest = RgbaColor::BLACK;
+            for column in 0..5 {
+                for row in 0..17 {
+                    let color =
+                        unit_color(self.composite(dark, column as f64 * 0.075, row as f64 / 16.0));
+                    if color.luminance() < darkest.luminance() {
+                        darkest = color;
+                    }
+                    if color.luminance() > lightest.luminance() {
+                        lightest = color;
+                    }
+                }
+            }
+            return [darkest, lightest];
+        }
         [
             unit_color(self.composite(dark, 0.0, 0.0)),
             unit_color(self.composite(dark, 1.0, 1.0)),
@@ -318,6 +339,7 @@ impl ThemeLook {
         let mut sum = 0.0;
         for x in SAMPLE_POINTS {
             for y in SAMPLE_POINTS {
+                let x = if self.art.is_some() { x * 0.3 } else { x };
                 sum += color::unit_relative_luminance(self.composite(dark, x, y));
             }
         }
@@ -649,6 +671,7 @@ impl ProfileTheme {
         let look = if source != LookSource::Own
             && requested_dark
             && light_only
+            && resolved.look.art.is_none()
             && !resolved.look.readable_dark(true)
         {
             ProfileTheme {
@@ -798,6 +821,7 @@ impl VibrancyMaterial {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CustomBackdrop {
+    pub sidebar: Option<crate::theme_art::ArtSidebar>,
     pub art: Option<crate::theme_art::ThemeArt>,
     pub colors: Vec<RgbaColor>,
     pub opacity: f32,
@@ -811,6 +835,7 @@ pub struct CustomBackdrop {
 impl CustomBackdrop {
     pub fn of(look: &ThemeLook, dark: bool, mode: ThemeMode) -> Self {
         CustomBackdrop {
+            sidebar: None,
             art: look.art.clone(),
             colors: look
                 .stops
@@ -1369,6 +1394,24 @@ impl Theme {
             ),
             None => given,
         }
+    }
+
+    pub fn art_sidebar(
+        mut self,
+        aspect: f64,
+        fraction: f64,
+        previous_dark_ink: Option<bool>,
+    ) -> Self {
+        if let Some(custom) = &mut self.backdrop.custom
+            && let Some(art) = &custom.art
+        {
+            let under = backdrop_under_grey(f64::from(custom.base_alpha), self.roles.dark);
+            let sidebar = art.sidebar(aspect, fraction, under, previous_dark_ink);
+            self.window_tint = sidebar.tint;
+            self.adaptive_ink = true;
+            custom.sidebar = Some(sidebar);
+        }
+        self
     }
 
     pub fn treatment(&self) -> WindowTreatment {

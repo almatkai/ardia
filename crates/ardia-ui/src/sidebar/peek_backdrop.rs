@@ -164,6 +164,11 @@ pub fn peek_backdrop(
     window: [f32; 2],
     panel: Rect,
 ) -> PeekBackdrop {
+    let mut classic = treatment.clone();
+    if let Some(custom) = &mut classic.custom {
+        custom.art = None;
+    }
+    let treatment = &classic;
     let focus = [panel.x + panel.w / 2.0, panel.y + panel.h / 2.0];
     let spec = backdrop_spec_sized(treatment, active, window, focus);
     let window_gradients = backdrop_gradients(treatment, window);

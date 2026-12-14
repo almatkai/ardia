@@ -99,13 +99,18 @@ impl ThemeArt {
     }
 
     pub fn render(&self, width: usize, height: usize) -> Vec<u8> {
-        if width == 0 || height == 0 {
+        if width == 0
+            || height == 0
+            || width
+                .checked_mul(height)
+                .is_none_or(|pixels| pixels > 1_048_576)
+        {
             return Vec::new();
         }
         let prepared = Prepared::new(self);
         let aspect = width as f64 / height as f64;
         let mut rgba = vec![0; width * height * 4];
-        for (i, pixel) in rgba.chunks_exact_mut(4).enumerate() {
+        for (i, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let x = i % width;
             let y = i / width;
             let color = prepared.sample(
@@ -209,4 +214,90 @@ fn rgb([a, b, c]: [f64; 3]) -> [f64; 3] {
         -0.0042 * l - 0.7034 * m + 1.7076 * s,
     ]
     .map(|v| crate::color::encode(v.clamp(0.0, 1.0)))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArtSidebar {
+    pub fraction: f64,
+    pub shade: crate::RgbaColor,
+    pub tint: [crate::RgbaColor; 2],
+    pub dark_ink: bool,
+}
+
+impl ThemeArt {
+    pub fn sidebar(
+        &self,
+        aspect: f64,
+        fraction: f64,
+        under: f64,
+        previous_dark_ink: Option<bool>,
+    ) -> ArtSidebar {
+        let prepared = Prepared::new(self);
+        let fraction = fraction.clamp(0.0, 1.0);
+        let mut samples = Vec::with_capacity(85);
+        for col in 0..5 {
+            for row in 0..17 {
+                let c = prepared.sample(col as f64 / 4.0 * fraction, row as f64 / 16.0, aspect);
+                samples.push([
+                    c[0] * c[3] + under * (1.0 - c[3]),
+                    c[1] * c[3] + under * (1.0 - c[3]),
+                    c[2] * c[3] + under * (1.0 - c[3]),
+                ]);
+            }
+        }
+        let shade_for = |dark_ink: bool| {
+            let shade = if dark_ink { 1.0 } else { 0.0 };
+            let passes = |alpha: f64| {
+                samples.iter().all(|c| {
+                    let l = crate::color::unit_relative_luminance(
+                        c.map(|v| v * (1.0 - alpha) + shade * alpha),
+                    );
+                    if dark_ink {
+                        (l + 0.05) / 0.05 >= 4.5
+                    } else {
+                        1.05 / (l + 0.05) >= 4.5
+                    }
+                })
+            };
+            if passes(0.0) {
+                return 0.0;
+            }
+            let (mut lo, mut hi) = (0.0, 1.0);
+            for _ in 0..16 {
+                let mid = (lo + hi) / 2.0;
+                if passes(mid) {
+                    hi = mid;
+                } else {
+                    lo = mid;
+                }
+            }
+            hi
+        };
+        let light_shade = shade_for(true);
+        let dark_shade = shade_for(false);
+        let dark_ink = match previous_dark_ink {
+            Some(true) => light_shade <= dark_shade + 0.04,
+            Some(false) => light_shade + 0.04 < dark_shade,
+            None => light_shade < dark_shade,
+        };
+        let alpha = if dark_ink { light_shade } else { dark_shade };
+        let shade = if dark_ink { 1.0 } else { 0.0 };
+        let mut tint = [crate::RgbaColor::WHITE, crate::RgbaColor::BLACK];
+        for c in samples {
+            let c = c.map(|v| v * (1.0 - alpha) + shade * alpha);
+            let c = crate::RgbaColor::new(c[0] as f32, c[1] as f32, c[2] as f32, 1.0);
+            if c.luminance() < tint[0].luminance() {
+                tint[0] = c;
+            }
+            if c.luminance() > tint[1].luminance() {
+                tint[1] = c;
+            }
+        }
+        ArtSidebar {
+            fraction,
+            shade: crate::RgbaColor::new(shade as f32, shade as f32, shade as f32, alpha as f32),
+            tint,
+            dark_ink,
+        }
+    }
 }

@@ -801,6 +801,7 @@ mod gradient_tests {
     fn custom(dark: bool, colors: [[f32; 3]; 3], angle: f32) -> ardia_theme::WindowTreatment {
         let mut treatment = inbuilt(ardia_theme::ProfileColor::Plum, dark);
         treatment.custom = Some(ardia_theme::CustomBackdrop {
+            sidebar: None,
             art: None,
             colors: colors
                 .iter()
@@ -824,7 +825,7 @@ mod gradient_tests {
         lightness(
             FallbackBackdrop {
                 spec: look.0,
-                gradients: look.1,
+                gradients: look.1.clone(),
                 active: true,
             }
             .color_at(at, WINDOW),

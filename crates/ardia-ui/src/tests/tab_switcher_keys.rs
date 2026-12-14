@@ -1441,6 +1441,7 @@ fn deck_cards_expose_pressable_button_nodes_in_accessibility_tree(cx: &mut TestA
 #[test]
 fn classic_all_black_theme_with_grain_preserves_black_theme_layer() {
     let custom = ardia_theme::CustomBackdrop {
+        sidebar: None,
         art: None,
         colors: vec![
             ardia_theme::RgbaColor::hex(0x000000),

@@ -73,7 +73,7 @@ fn renderer_matches_symmetry_hardness_and_premultiplication() {
     assert!(hard[0] > soft[0] && hard[2] < soft[2]);
     assert!(hard[0] > 0.99 && hard[2] < 0.002);
     art.transparency = 50.0;
-    for pixel in art.render(31, 27).chunks_exact(4) {
+    for pixel in art.render(31, 27).as_chunks::<4>().0.iter() {
         assert_eq!(pixel[3], 128);
         assert!(pixel[..3].iter().all(|&v| v <= pixel[3]));
     }
@@ -140,4 +140,88 @@ fn edges_override_only_the_amount_and_keep_frame_rules() {
         ),
         0.0
     );
+}
+
+#[test]
+#[ignore]
+fn renderer_timing() {
+    let mut art = art();
+    art.points = (0..10)
+        .map(|i| ThemeStop {
+            x: (i % 5) as f64 / 4.0,
+            y: (i / 5) as f64,
+            color: art.points[i % 2].color,
+        })
+        .collect();
+    let mut times = Vec::new();
+    for i in 0..100 {
+        art.points[0].x = i as f64 / 100.0;
+        let start = std::time::Instant::now();
+        std::hint::black_box(art.render(128, 96));
+        times.push(start.elapsed().as_secs_f64() * 1000.0);
+    }
+    times.sort_by(f64::total_cmp);
+    println!(
+        "128x96, 10 points: p50={:.3}ms p95={:.3}ms max={:.3}ms",
+        times[50], times[95], times[99]
+    );
+}
+
+#[test]
+fn art_ink_uses_sidebar_luminance_and_meets_contrast_on_uniform_looks() {
+    for (value, expected_dark) in [(0.02, true), (0.98, false)] {
+        let mut look = ProfileTheme::starting(ardia_theme::ProfileColor::Green.spec().swatch).look;
+        let mut art = art();
+        art.points.truncate(1);
+        art.points[0].color = ThemeColor::new(value, value, value, 1.0);
+        look.art = Some(art);
+        assert_eq!(look.readable_dark(true), expected_dark);
+        let tint = look.opaque_tint(true);
+        let ink = ardia_theme::ink_on(&tint, expected_dark);
+        assert!(
+            tint.into_iter()
+                .all(|surface| ink.contrast_ratio(surface) >= 4.5)
+        );
+    }
+}
+
+#[test]
+fn art_keeps_its_colors_when_the_app_appearance_changes() {
+    let mut theme = ProfileTheme::starting(ardia_theme::ProfileColor::Green.spec().swatch);
+    let mut art = art();
+    for point in &mut art.points {
+        point.color = ThemeColor::new(0.95, 0.95, 0.95, 1.0);
+    }
+    theme.look.art = Some(art.clone());
+    assert_eq!(
+        theme
+            .shown(true, ardia_theme::LookSource::App)
+            .look
+            .look
+            .art,
+        Some(art)
+    );
+}
+
+#[test]
+fn sidebar_shading_guarantees_contrast_and_keeps_ink_near_a_tie() {
+    let art = art();
+    let treatment = art.sidebar(1.5, 0.3, 0.16, None);
+    let ink = if treatment.dark_ink {
+        ardia_theme::RgbaColor::BLACK
+    } else {
+        ardia_theme::RgbaColor::WHITE
+    };
+    assert!(
+        treatment
+            .tint
+            .into_iter()
+            .all(|surface| ink.contrast_ratio(surface) >= 4.499)
+    );
+    assert!((0.0..=1.0).contains(&treatment.shade.a));
+    let mut neutral = art.clone();
+    neutral.points.truncate(1);
+    neutral.points[0].color = ThemeColor::new(0.46, 0.46, 0.46, 1.0);
+    assert!(neutral.sidebar(1.5, 0.3, 0.16, Some(true)).dark_ink);
+    assert!(!neutral.sidebar(1.5, 0.3, 0.16, Some(false)).dark_ink);
 }

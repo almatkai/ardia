@@ -96,6 +96,34 @@ fn styler_canvas_adds_to_the_limit_and_drag_tracks_the_pointer(cx: &mut TestAppC
         visual.run_until_parked();
     }
     assert_eq!(stored(&browser).unwrap().look.art.unwrap().points.len(), 10);
+    let art = stored(&browser).unwrap().look.art.unwrap();
+    let selected = art.points.last().unwrap();
+    let origin = point(
+        bounds.left() + bounds.size.width * selected.x as f32,
+        bounds.top() + bounds.size.height * selected.y as f32,
+    );
+    visual.simulate_event(gpui::MouseDownEvent {
+        position: origin,
+        button: gpui::MouseButton::Left,
+        ..Default::default()
+    });
+    let destination = point(
+        bounds.left() + bounds.size.width * 0.82,
+        bounds.top() + bounds.size.height * 0.72,
+    );
+    visual.simulate_event(gpui::MouseMoveEvent {
+        position: destination,
+        pressed_button: Some(gpui::MouseButton::Left),
+        ..Default::default()
+    });
+    visual.simulate_event(gpui::MouseUpEvent {
+        position: destination,
+        button: gpui::MouseButton::Left,
+        ..Default::default()
+    });
+    visual.run_until_parked();
+    let dragged = stored(&browser).unwrap().look.art.unwrap().points[9];
+    assert!((dragged.x - 0.82).abs() < 0.001 && (dragged.y - 0.72).abs() < 0.001);
     visual.simulate_keystrokes("escape");
     visual.run_until_parked();
     assert_eq!(stored(&browser).unwrap().look.art.unwrap().points.len(), 10);

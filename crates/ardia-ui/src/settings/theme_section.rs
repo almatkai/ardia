@@ -33,6 +33,7 @@ pub struct ThemeTarget {
     pub preset: ProfileColor,
     pub follows_app: bool,
     pub app_dark: bool,
+    pub default_edges: f64,
 }
 
 impl ThemeTarget {
@@ -50,6 +51,7 @@ impl ThemeTarget {
             preset,
             follows_app: state.settings.spaces_follow_appearance,
             app_dark: state.app_dark(system_dark),
+            default_edges: state.settings.page_frame,
         })
     }
 

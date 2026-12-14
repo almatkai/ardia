@@ -389,13 +389,13 @@ impl LayerStack {
         let gradient_group = unsafe { new_layer() };
         let grain = unsafe { new_layer() };
         let raster = unsafe { new_layer() };
-        for sublayer in [&gradient, &overlay_gradient] {
+        for sublayer in [&gradient, &overlay_gradient, &raster] {
             unsafe {
                 let _: () = msg_send![&**sublayer, setAutoresizingMask: SIZABLE_LAYER];
                 let _: () = msg_send![&*gradient_group, addSublayer: &**sublayer];
             }
         }
-        for sublayer in [&base, &gradient_group, &raster, &grain] {
+        for sublayer in [&base, &gradient_group, &grain] {
             unsafe {
                 let _: () = msg_send![&**sublayer, setAutoresizingMask: SIZABLE_LAYER];
                 let _: () = msg_send![&*content, addSublayer: &**sublayer];
