@@ -185,10 +185,74 @@ impl PeopleLayer {
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        if crate::sidebar::create_slide::cancel(self.window_id.as_str(), None, cx.reduce_motion()) {
+            self.picker = None;
+            cx.notify();
+            return;
+        }
         self.create = None;
         self.rename = None;
         self.picker = None;
         cx.notify();
+    }
+
+    pub(crate) fn finish_sidebar(
+        &mut self,
+        destination: Option<ProfileId>,
+        cx: &mut Context<Self>,
+    ) {
+        self.create = None;
+        self.picker = None;
+        if let Some(profile) = destination {
+            let state = self.host.store().snapshot();
+            let order = ardia_state::people::space_order(&state, &profile);
+            let index = order.iter().position(|id| *id == profile).unwrap_or(0);
+            crate::sidebar::create_slide::land(self.window_id.as_str(), &profile, index);
+            self.host.dispatch(Action::SwitchProfile {
+                window: self.window_id.clone(),
+                profile,
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn render_sidebar(
+        &mut self,
+        width: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(sheet) = self.create.as_ref() else {
+            return div().into_any_element();
+        };
+        let kind = if matches!(sheet.kind, CreateKind::Space(_)) {
+            create_page::PageKind::Space
+        } else {
+            create_page::PageKind::Person
+        };
+        let state = self.host.store().snapshot();
+        let draft = crate::sidebar::create_slide::draft_state(
+            &state,
+            self.window_id.as_str(),
+            sheet.form.color,
+        );
+        let look = Look::new(&draft, self.window_id.as_str(), window.appearance());
+        let p = &look.ink().p;
+        sheet.input.update(cx, |input, cx| {
+            input.set_style(crate::primitives::text_input::InputStyle::palette(p), cx)
+        });
+        create_page::render(
+            kind,
+            &sheet.form,
+            &sheet.input,
+            self.host.as_ref(),
+            &state,
+            self.window_id.as_str(),
+            width,
+            p,
+            true,
+            cx,
+        )
     }
 
     fn open_create(
@@ -239,6 +303,13 @@ impl PeopleLayer {
         ) {
             return;
         }
+        if crate::sidebar::create_slide::filling_in(self.window_id.as_str())
+            && let Some(sheet) = self.create.as_ref()
+            && std::mem::discriminant(&sheet.kind) == std::mem::discriminant(&kind)
+        {
+            focus_input(&sheet.input, window, cx);
+            return;
+        }
         self.open_create(Vec::new(), window, cx);
         if let Some(sheet) = self.create.as_mut() {
             let (page, person) = match &kind {
@@ -255,6 +326,18 @@ impl PeopleLayer {
         }
         if let Some(sheet) = self.create.as_mut() {
             sheet._typing = Some(cx.observe(&sheet.input, |_, _, cx| cx.notify()));
+        }
+        if let Some(sheet) = &self.create
+            && let Some(browser) = state.window(self.window_id.as_str())
+        {
+            crate::sidebar::create_slide::open(
+                self.window_id.as_str(),
+                browser.profile_id.clone(),
+                matches!(sheet.kind, CreateKind::Person),
+                sheet.form.color,
+                ardia_state::people::space_order(&state, &browser.profile_id),
+                cx,
+            );
         }
     }
 
@@ -295,6 +378,11 @@ impl PeopleLayer {
     pub fn edit_form(&mut self, edit: impl FnOnce(&mut CreateForm), cx: &mut Context<Self>) {
         if let Some(sheet) = self.create.as_mut() {
             edit(&mut sheet.form);
+            crate::sidebar::create_slide::edit(
+                self.window_id.as_str(),
+                sheet.form.color,
+                sheet.form.icon.clone(),
+            );
             cx.notify();
         }
     }
@@ -374,6 +462,7 @@ impl PeopleLayer {
                 name: typed.trim().to_owned(),
             },
         };
+        let on_page = crate::sidebar::create_slide::active(self.window_id.as_str());
         self.host.dispatch(action);
         let after = self.host.store().snapshot();
         if let Some(created) = after
@@ -422,6 +511,12 @@ impl PeopleLayer {
                     background: false,
                 });
             } else if after.window(self.window_id.as_str()).is_some() {
+                if on_page {
+                    crate::sidebar::create_slide::commit(self.window_id.as_str(), &created);
+                    let order = ardia_state::people::space_order(&after, &created);
+                    let index = order.iter().position(|id| *id == created).unwrap_or(0);
+                    crate::sidebar::create_slide::land(self.window_id.as_str(), &created, index);
+                }
                 self.host.dispatch(Action::SwitchProfile {
                     window: self.window_id.clone(),
                     profile: created,
@@ -684,6 +779,7 @@ impl PeopleLayer {
                 self.window_id.as_str(),
                 sidebar,
                 p,
+                false,
                 cx,
             );
         }
@@ -876,7 +972,9 @@ impl Render for PeopleLayer {
             self.rename = None;
         }
         let p = self.look(window).p;
-        if let Some(sheet) = &self.create {
+        if let Some(sheet) = &self.create
+            && !crate::sidebar::create_slide::active(self.window_id.as_str())
+        {
             sheet.input.update(cx, |input, cx| {
                 input.set_style(crate::primitives::text_input::InputStyle::palette(&p), cx)
             });
@@ -892,6 +990,7 @@ impl Render for PeopleLayer {
         let create = self
             .create
             .as_ref()
+            .filter(|_| !crate::sidebar::create_slide::active(self.window_id.as_str()))
             .map(|sheet| self.render_create(sheet, &p, cx));
         let rename = self
             .rename

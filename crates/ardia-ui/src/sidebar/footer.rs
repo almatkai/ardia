@@ -384,7 +384,8 @@ pub fn dots_shown(c: &Chrome) -> bool {
     c.state.settings.show_profile_dots
         && !crate::sidebar::header::minimal_parts_hidden(c)
         && !ardia_theme::theme_look::hides("profile")
-        && ardia_state::people::space_order(c.state, &c.window.profile_id).len() > 1
+        && (ardia_state::people::space_order(c.state, &c.window.profile_id).len() > 1
+            || super::create_slide::active(c.window.id.as_str()))
         && c.window.kind != WindowKind::Incognito
 }
 
@@ -427,9 +428,13 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
     let p = *c.p;
     let window_id = c.window.id.clone();
     let key = window_id.as_str().to_owned();
-    let ids = ardia_state::people::space_order(c.state, &c.window.profile_id);
+    let draft = super::create_slide::frame(&key, c.layout.sidebar_width);
+    let ids = draft.as_ref().map_or_else(
+        || ardia_state::people::space_order(c.state, &c.window.profile_id),
+        |draft| draft.order.clone(),
+    );
     let width = c.layout.sidebar_width;
-    let saved: Vec<Option<String>> = ids
+    let mut saved: Vec<Option<String>> = ids
         .iter()
         .map(|id| {
             c.state
@@ -437,8 +442,15 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                 .and_then(|profile| profile.switcher_icon().map(str::to_owned))
         })
         .collect();
+    if let Some(draft) = &draft {
+        saved.push(draft.icon.clone());
+    }
     let pixel = 1.0 / crate::scale::current();
-    let active = ids.iter().position(|id| *id == c.window.profile_id);
+    let active = if draft.is_some() {
+        Some(ids.len())
+    } else {
+        ids.iter().position(|id| *id == c.window.profile_id)
+    };
     let plus = if create_shown(c) {
         side_room_beside_downloads()
     } else {
@@ -571,7 +583,16 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
         } else {
             levels.idle
         };
-        let opacity = levels.at(index as f32 - position, rest);
+        let opacity = if let Some(draft) = &draft {
+            let selected = if *id == draft.original {
+                1.0 - draft.progress
+            } else {
+                0.0
+            };
+            rest + (levels.selected - rest) * selected
+        } else {
+            levels.at(index as f32 - position, rest)
+        };
         let cell = widths.get(index).copied().unwrap_or(0.0);
         let name = SharedString::from(profile.name.clone());
         let lifted = reorder.as_ref().is_some_and(|r| r.started && r.id == *id);
@@ -721,7 +742,24 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                     commit_up(window, cx)
                 })
                 .on_mouse_up_out(MouseButton::Left, move |_, window, cx| commit(window, cx))
-                .children(cells),
+                .children(cells)
+                .children(draft.as_ref().map(|draft| {
+                    let cell = widths.last().copied().unwrap_or(sidebar::SWITCHER_ITEM);
+                    let icon = icons.last().cloned().flatten();
+                    let levels = switcher_levels(icon.is_some());
+                    div()
+                        .id("create-dot")
+                        .debug_selector(|| "create-dot".into())
+                        .w(px(cell))
+                        .h(px(sidebar::SWITCHER_BAND_HEIGHT))
+                        .child(mark(
+                            c.host.as_ref(),
+                            icon.as_deref(),
+                            cell,
+                            p.mark,
+                            levels.idle + (levels.selected - levels.idle) * draft.progress,
+                        ))
+                })),
         )
         .into_any_element()
 }
@@ -734,6 +772,14 @@ pub fn page_to_profile(
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) {
+    if super::create_slide::cancel(
+        window_id.as_str(),
+        Some(profile.clone()),
+        cx.reduce_motion(),
+    ) {
+        window.refresh();
+        return;
+    }
     crate::sidebar::hover_card::interrupt(window_id.as_str(), window, cx);
     crate::sidebar::strip_hover::interrupt(window_id.as_str(), window);
     crate::sidebar::row_look::clear_hovered(window_id.as_str());

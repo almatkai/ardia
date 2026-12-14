@@ -2,7 +2,7 @@ use ardia_state::people::people;
 use ardia_state::windows::WindowKind;
 use gpui::TestAppContext;
 
-use super::support::{Browser, send_and_park as send};
+use super::support::{Browser, SteppedClock, send_and_park as send};
 use crate::popovers::context_menu::{MenuEntry, MenuItem, find, titles};
 use crate::sidebar::create_menu::menu;
 
@@ -79,10 +79,13 @@ fn incognito_create_menu_has_no_space_or_profile_entries(cx: &mut TestAppContext
 
 #[gpui::test]
 fn the_create_space_page_applies_the_chosen_icon_and_theme(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
     let browser = Browser::open(cx);
     for msg in item(&browser, "New Space…").msgs {
         send(&browser, cx, msg);
     }
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(800));
+    browser.redraw(cx);
     browser.typed(cx, "Study");
     browser.click(cx, "create-icon:📚");
     browser.click(cx, "create-color:green");
@@ -100,10 +103,13 @@ fn the_create_space_page_applies_the_chosen_icon_and_theme(cx: &mut TestAppConte
 
 #[gpui::test]
 fn the_create_profile_page_gives_the_person_their_icon(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
     let browser = Browser::open(cx);
     for msg in item(&browser, "New Profile…").msgs {
         send(&browser, cx, msg);
     }
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(800));
+    browser.redraw(cx);
     browser.typed(cx, "Roky");
     browser.click(cx, "create-icon:🦊");
     browser.click(cx, "create-confirm");
