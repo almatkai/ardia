@@ -750,15 +750,23 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                     div()
                         .id("create-dot")
                         .debug_selector(|| "create-dot".into())
+                        .flex_none()
                         .w(px(cell))
                         .h(px(sidebar::SWITCHER_BAND_HEIGHT))
-                        .child(mark(
-                            c.host.as_ref(),
-                            icon.as_deref(),
-                            cell,
-                            p.mark,
-                            levels.idle + (levels.selected - levels.idle) * draft.progress,
-                        ))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .debug_selector(|| "create-dot-mark".into())
+                                .child(mark(
+                                    c.host.as_ref(),
+                                    icon.as_deref(),
+                                    cell,
+                                    p.mark,
+                                    levels.idle + (levels.selected - levels.idle) * draft.progress,
+                                )),
+                        )
                 })),
         )
         .into_any_element()

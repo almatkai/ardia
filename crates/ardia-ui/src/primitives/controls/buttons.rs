@@ -1420,6 +1420,7 @@ pub struct PushButton {
     kind: ButtonKind,
     glyph: Option<Icon>,
     height: f32,
+    corner: Option<f32>,
     disabled: bool,
     p: Palette,
     on_click: Option<ClickHandler>,
@@ -1433,6 +1434,7 @@ impl PushButton {
             kind: ButtonKind::Plain,
             glyph: None,
             height: PUSH_HEIGHT,
+            corner: None,
             disabled: false,
             p: *p,
             on_click: None,
@@ -1451,6 +1453,11 @@ impl PushButton {
 
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
+        self
+    }
+
+    pub fn corner(mut self, corner: f32) -> Self {
+        self.corner = Some(corner);
         self
     }
 
@@ -1485,7 +1492,7 @@ impl RenderOnce for PushButton {
             |hovered, pressed| enabled && swaps && (hovered || pressed),
             false,
         );
-        let corner = radius::control();
+        let corner = self.corner.unwrap_or_else(radius::control);
         let layers: Vec<Div> = match (look.rest, kind) {
             (Some(rest), ButtonKind::Primary) => {
                 let fill = match look.pressed {
