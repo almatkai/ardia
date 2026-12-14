@@ -117,3 +117,30 @@ fn outside_full_screen_the_profile_name_keeps_its_place_right_of_the_traffic_lig
         lefts[0]
     );
 }
+
+#[gpui::test]
+fn a_single_space_keeps_both_identities_in_the_sidebar(cx: &mut TestAppContext) {
+    let browser = Browser::open_with(cx, |host| {
+        host.dispatch(Action::UpdateSettings {
+            patch: SettingsPatch::new()
+                .set("sidebarWidth", 320.0)
+                .set("addressBar", "sidebar")
+                .set("tabLayout", "sidebar"),
+            from_sync: false,
+        });
+    });
+    assert_eq!(browser.state().profile_order.len(), 1);
+    for width in WIDTHS {
+        resize_sidebar(&browser, cx, width);
+        for selector in [
+            "sidebar-space-title",
+            "sidebar-owner-name",
+            "sidebar-space-name",
+        ] {
+            let bounds = browser
+                .bounds(cx, selector)
+                .unwrap_or_else(|| panic!("{selector} missing at {width} pt"));
+            assert!(bounds.size.width > px(0.0));
+        }
+    }
+}

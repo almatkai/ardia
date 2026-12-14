@@ -58,6 +58,7 @@ struct CreateSheet {
     input: Entity<TextInput>,
     form: CreateForm,
     moving: Vec<ardia_state::TabId>,
+    person_expanded: bool,
     _input: Subscription,
     _typing: Option<Subscription>,
 }
@@ -244,6 +245,7 @@ impl PeopleLayer {
         create_page::render(
             kind,
             &sheet.form,
+            sheet.person_expanded,
             &sheet.input,
             self.host.as_ref(),
             &state,
@@ -290,6 +292,7 @@ impl PeopleLayer {
                 person: None,
             },
             moving,
+            person_expanded: false,
             _input: subscription,
             _typing: None,
         });
@@ -375,6 +378,22 @@ impl PeopleLayer {
         .detach();
     }
 
+    pub fn toggle_person_chooser(&mut self, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.create.as_mut() {
+            sheet.person_expanded = !sheet.person_expanded;
+            cx.notify();
+        }
+    }
+
+    pub fn select_person(&mut self, person: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.create.as_mut() {
+            sheet.form.person = Some(person);
+            sheet.person_expanded = false;
+            focus_input(&sheet.input, window, cx);
+            cx.notify();
+        }
+    }
+
     pub fn edit_form(&mut self, edit: impl FnOnce(&mut CreateForm), cx: &mut Context<Self>) {
         if let Some(sheet) = self.create.as_mut() {
             edit(&mut sheet.form);
@@ -457,10 +476,21 @@ impl PeopleLayer {
             CreateKind::Person => Action::CreatePerson {
                 name: typed.trim().to_owned(),
             },
-            CreateKind::Space(person) => Action::CreateSpace {
-                person: sheet.form.person.clone().unwrap_or_else(|| person.clone()),
-                name: typed.trim().to_owned(),
-            },
+            CreateKind::Space(_) => {
+                let owner = sheet.form.person.as_ref().filter(|key| {
+                    ardia_state::people::people(&state)
+                        .iter()
+                        .any(|person| &person.key == *key)
+                });
+                let Some(person) = owner.cloned() else {
+                    self.create = Some(sheet);
+                    return;
+                };
+                Action::CreateSpace {
+                    person,
+                    name: typed.trim().to_owned(),
+                }
+            }
         };
         let on_page = crate::sidebar::create_slide::active(self.window_id.as_str());
         self.host.dispatch(action);
@@ -773,6 +803,7 @@ impl PeopleLayer {
             return create_page::render(
                 kind,
                 &sheet.form,
+                sheet.person_expanded,
                 &sheet.input,
                 self.host.as_ref(),
                 &state,

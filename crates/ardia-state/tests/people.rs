@@ -129,6 +129,118 @@ fn a_new_space_joins_its_person_after_their_last_space() {
 }
 
 #[test]
+fn editing_a_legacy_source_space_preserves_person_identity_across_reload() {
+    for patch in [
+        ProfilePatch {
+            name: Some("1".into()),
+            ..ProfilePatch::default()
+        },
+        ProfilePatch {
+            icon: Some(Some("symbol:star".into())),
+            ..ProfilePatch::default()
+        },
+        ProfilePatch {
+            color: Some(ardia_theme::ProfileColor::Green),
+            ..ProfilePatch::default()
+        },
+    ] {
+        let mut w = World::new();
+        let space = w.default_profile();
+        let before = person_of(&w.state, &space).unwrap();
+        assert!(!w.state.settings.people.contains_key(&before.key));
+        w.act(Action::UpdateProfile {
+            profile: space.clone(),
+            patch: patch.clone(),
+        });
+        let updated = &w.state.profiles[&space];
+        if let Some(name) = patch.name {
+            assert_eq!(updated.name, name);
+        }
+        if let Some(icon) = patch.icon {
+            assert_eq!(updated.icon, icon);
+        }
+        if let Some(color) = patch.color {
+            assert_eq!(updated.color, ColorChoice::Preset(color));
+        }
+        assert_eq!(person_of(&w.state, &space).unwrap(), before);
+        let back = reloaded(&w.state, w.now);
+        assert_eq!(person_of(&back, &space).unwrap(), before);
+        check_invariants(&w.state);
+        check_invariants(&back);
+    }
+}
+
+#[test]
+fn unrelated_space_updates_do_not_materialize_legacy_person_metadata() {
+    let mut w = World::new();
+    let first = w.default_profile();
+    let before = person_of(&w.state, &first).unwrap();
+    w.act(Action::UpdateProfile {
+        profile: first.clone(),
+        patch: ProfilePatch {
+            name: Some(before.name.clone()),
+            icon: Some(before.icon.clone()),
+            share_top_apps: Some(true),
+            ..ProfilePatch::default()
+        },
+    });
+    let second = w
+        .act(Action::CreateSpace {
+            person: before.key.clone(),
+            name: "Work".into(),
+        })
+        .profile
+        .unwrap();
+    w.act(Action::UpdateProfile {
+        profile: second,
+        patch: ProfilePatch {
+            name: Some("Other".into()),
+            icon: Some(Some("symbol:star".into())),
+            color: Some(ardia_theme::ProfileColor::Green),
+            ..ProfilePatch::default()
+        },
+    });
+    assert!(!w.state.settings.people.contains_key(&before.key));
+    let back = reloaded(&w.state, w.now);
+    assert!(!back.settings.people.contains_key(&before.key));
+    assert_eq!(person_of(&back, &first).unwrap().name, before.name);
+    check_invariants(&w.state);
+    check_invariants(&back);
+}
+
+#[test]
+fn replacing_a_legacy_first_space_preserves_person_identity_across_reload() {
+    for delete in [false, true] {
+        let mut w = World::new();
+        let first = w.default_profile();
+        let mut before = person_of(&w.state, &first).unwrap();
+        let second = w
+            .act(Action::CreateSpace {
+                person: before.key.clone(),
+                name: "Work".into(),
+            })
+            .profile
+            .unwrap();
+        assert!(!w.state.settings.people.contains_key(&before.key));
+        let action = if delete {
+            before.spaces = vec![second.clone()];
+            Action::DeleteProfile { profile: first }
+        } else {
+            before.spaces = vec![second.clone(), first.clone()];
+            Action::ReorderProfiles {
+                order: before.spaces.clone(),
+            }
+        };
+        w.act(action);
+        assert_eq!(person_of(&w.state, &second).unwrap(), before);
+        let back = reloaded(&w.state, w.now);
+        assert_eq!(person_of(&back, &second).unwrap(), before);
+        check_invariants(&w.state);
+        check_invariants(&back);
+    }
+}
+
+#[test]
 fn person_metadata_is_separate_from_spaces_and_survives_reload() {
     let mut w = World::new();
     let space = w
@@ -148,12 +260,23 @@ fn person_metadata_is_separate_from_spaces_and_survives_reload() {
         icon: Some(Some("symbol:person".into())),
         color: Some(ColorChoice::Other("custom".into())),
     });
+    let metadata = w.state.settings.people.clone();
+    w.act(Action::UpdateProfile {
+        profile: space.clone(),
+        patch: ProfilePatch {
+            name: Some("1".into()),
+            icon: Some(Some("symbol:star".into())),
+            color: Some(ardia_theme::ProfileColor::Green),
+            ..ProfilePatch::default()
+        },
+    });
+    assert_eq!(w.state.settings.people, metadata);
     let back = reloaded(&w.state, w.now);
     let renamed = person_of(&back, &space).unwrap();
     assert_eq!(renamed.name, "Roky renamed");
     assert_eq!(renamed.icon.as_deref(), Some("symbol:person"));
     assert_eq!(renamed.color, ColorChoice::Other("custom".into()));
-    assert_eq!(back.profiles[&space].name, "Space");
+    assert_eq!(back.profiles[&space].name, "1");
     check_invariants(&w.state);
     check_invariants(&back);
     w.act(Action::UpdatePerson {
@@ -265,6 +388,7 @@ fn invalid_person_actions_leave_state_unchanged() {
             ..ProfilePatch::default()
         },
     });
-    assert_eq!(people(&w.state)[0].name, "Home");
+    assert_eq!(people(&w.state)[0].name, "Personal");
+    assert_eq!(w.state.profiles[&w.default_profile()].name, "Home");
     check_invariants(&w.state);
 }

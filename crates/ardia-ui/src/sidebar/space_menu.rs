@@ -16,11 +16,13 @@ pub fn menu(
     if state.profile(space.as_str()).is_none() {
         return Vec::new();
     }
-    let owner = person_of(state, space).map(|person| person.key);
+    let Some(owner) = person_of(state, space) else {
+        return Vec::new();
+    };
     let profiles = people(state)
         .into_iter()
         .map(|person| {
-            let mine = owner.as_deref() == Some(person.key.as_str());
+            let mine = owner.key == person.key;
             let mut item =
                 MenuItem::new(format!("space-profile:{}", person.key), person.name).checked(mine);
             if !mine && let Some(with) = person.spaces.first() {
@@ -32,7 +34,7 @@ pub fn menu(
             item.entry()
         })
         .collect();
-    let last = person_of(state, space).is_none_or(|person| person.spaces.len() <= 1);
+    let last = owner.spaces.len() <= 1;
     sections(vec![
         vec![
             MenuItem::new("space-icon", "Change Space Icon…")
@@ -66,6 +68,9 @@ pub fn menu(
                 .entry(),
         ],
         vec![
+            MenuItem::new("new-space", "New Space…")
+                .msg(Msg::People(PeopleMsg::CreateSpace(owner.key)))
+                .entry(),
             MenuItem::new("space-manage", "Manage Spaces…")
                 .msg(Msg::ProfileSettings(space.clone()))
                 .entry(),

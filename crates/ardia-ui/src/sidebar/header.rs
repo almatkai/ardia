@@ -392,7 +392,8 @@ fn indicator_plate(c: &Chrome, id: &'static str, incognito: bool) -> gpui::State
         .when(!incognito, |this| {
             let name = ardia_state::people::person_of(c.state, &c.window.profile_id)
                 .map_or_else(String::new, |person| person.name);
-            this.a11y_raw(Role::Button, name)
+            let label = SharedString::from(format!("{} {name}", crate::i18n::t("Profile")));
+            this.a11y_raw(Role::Button, label.clone())
                 .tab_index(0)
                 .on_key_down(|event: &gpui::KeyDownEvent, _, cx| {
                     if crate::primitives::controls::presses_focused_button(&event.keystroke) {
@@ -401,7 +402,7 @@ fn indicator_plate(c: &Chrome, id: &'static str, incognito: bool) -> gpui::State
                 })
                 .hover(move |style| style.bg(p.tab_hover))
                 .active(move |style| style.bg(p.tab_pressed))
-                .tooltip(tooltip("Switch between profiles".into(), c.p))
+                .tooltip(crate::primitives::controls::tooltip_raw(label, c.p))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, {
                     let emit = c.emit.clone();
@@ -438,7 +439,7 @@ pub fn indicator_wanted(c: &Chrome) -> bool {
 
 pub fn person_shown(c: &Chrome) -> bool {
     c.window.kind != WindowKind::Incognito
-        && c.state.profile_order.len() >= 2
+        && !c.state.profile_order.is_empty()
         && !minimal_parts_hidden(c)
         && !ardia_theme::theme_look::hides("profile")
 }

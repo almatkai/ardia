@@ -5,39 +5,27 @@ use crate::scale::px;
 use crate::sidebar::{header, row_look};
 use crate::window::chrome::Chrome;
 use ardia_state::people::person_of;
-use ardia_state::windows::WindowKind;
 use ardia_state::{Action, ProfileId, ProfilePatch};
 use ardia_theme::layout::sidebar;
 use ardia_theme::tokens::radius;
 use gpui::{
     AnyElement, FontWeight, IntoElement, MouseButton, ParentElement, SharedString, Styled, div,
-    prelude::*,
+    prelude::*, relative,
 };
 
 pub const TITLE_GAP: f32 = sidebar::DIA_ROW_TITLE_GAP;
-
-pub fn wanted(space_count: usize, incognito: bool, quiet: bool, profile_hidden: bool) -> bool {
-    space_count >= 2 && !incognito && !quiet && !profile_hidden
-}
-
-pub fn shown(c: &Chrome, profile: &ProfileId) -> bool {
-    wanted(
-        person_of(c.state, profile).map_or(0, |_| c.state.profile_order.len()),
-        c.window.kind == WindowKind::Incognito,
-        header::minimal_parts_hidden(c),
-        ardia_theme::theme_look::hides("profile"),
-    )
-}
 
 pub const TITLE_GROUP: &str = "sidebar-space-title";
 pub const MORE_SIZE: f32 = 24.0;
 pub const MORE_GLYPH: f32 = 14.0;
 pub const LEAD_GLYPH: f32 = 12.0;
+pub const OWNER_NAME_MIN_SIDEBAR: f32 = 240.0;
 
 pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
-    if !shown(c, profile) {
+    if !header::person_shown(c) {
         return None;
     }
+    let owner = person_of(c.state, profile)?;
     let space = c.state.profile(profile.as_str())?;
     let name = space.name.trim();
     if name.is_empty() {
@@ -147,12 +135,21 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(move |event, window, cx| more_click(event.position(), window, cx))
         .child(icon(Icon::Ellipsis, MORE_GLYPH, p.text_secondary));
+    let space_label = crate::i18n::t("Space");
+    let profile_label = crate::i18n::t("Profile");
+    let switch = c.emit.clone();
+    let roomy = c.layout.sidebar_width >= OWNER_NAME_MIN_SIDEBAR;
+    let description = SharedString::from(format!(
+        "{space_label} {name} · {profile_label} {}",
+        owner.name
+    ));
     Some(
         div()
             .id(SharedString::from(format!("sidebar-space-title:{profile}")))
             .debug_selector(|| "sidebar-space-title".into())
             .group(TITLE_GROUP)
-            .a11y(Role::Heading, name.clone())
+            .a11y_raw(Role::Heading, description.clone())
+            .tooltip(crate::primitives::controls::tooltip_raw(description, c.p))
             .flex_none()
             .h(px(height))
             .pl(px(sidebar::ROW_CONTENT_LEFT))
@@ -170,35 +167,52 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
             .child(leading)
             .child(
                 div()
+                    .debug_selector(|| "sidebar-space-name".into())
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(40.0))
                     .truncate()
                     .text_size(px(row_look::title_size(c)))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text_secondary)
+                    .text_color(p.text)
                     .child(name),
+            )
+            .child(
+                div()
+                    .id("sidebar-space-owner")
+                    .debug_selector(|| "sidebar-owner-name".into())
+                    .a11y_raw(Role::Button, format!("{profile_label} {}", owner.name))
+                    .flex_none()
+                    .max_w(relative(0.35))
+                    .min_w_0()
+                    .h(px(20.0))
+                    .px(px(4.0))
+                    .rounded(px(radius::control()))
+                    .flex()
+                    .items_center()
+                    .gap(px(3.0))
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(p.row_hover))
+                    .child(icon(Icon::Person, LEAD_GLYPH - 1.0, p.text_tertiary))
+                    .when(roomy, |this| {
+                        this.child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(row_look::title_size(c) - 1.0))
+                                .text_color(p.text_secondary)
+                                .child(owner.name.clone()),
+                        )
+                    })
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |event, window, cx| {
+                        switch.send(
+                            Msg::Menu(Some((MenuTarget::Profile, event.position()))),
+                            window,
+                            cx,
+                        );
+                    }),
             )
             .child(more)
             .into_any_element(),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::wanted;
-
-    #[test]
-    fn the_space_name_shows_once_the_browser_has_more_than_one_space() {
-        assert!(!wanted(0, false, false, false));
-        assert!(!wanted(1, false, false, false));
-        assert!(wanted(2, false, false, false));
-        assert!(wanted(3, false, false, false));
-    }
-
-    #[test]
-    fn the_space_name_stays_hidden_for_incognito_minimalism_or_a_hidden_profile() {
-        assert!(!wanted(2, true, false, false));
-        assert!(!wanted(2, false, true, false));
-        assert!(!wanted(2, false, false, true));
-    }
 }

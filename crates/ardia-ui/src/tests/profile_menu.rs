@@ -58,6 +58,18 @@ fn item(browser: &Browser, title: &str) -> MenuItem {
     item.clone()
 }
 
+fn new_space(browser: &Browser, cx: &mut TestAppContext) {
+    let state = browser.state();
+    let window = state.window(browser.window.as_str()).unwrap();
+    let entries = crate::sidebar::space_menu::menu(&state, window, &window.profile_id, None);
+    let Some(MenuEntry::Item(item)) = find(&entries, &["New Space…"]) else {
+        panic!("missing New Space");
+    };
+    for msg in item.msgs.clone() {
+        send(browser, cx, msg);
+    }
+}
+
 fn pick(browser: &Browser, cx: &mut TestAppContext, title: &str) {
     for msg in item(browser, title).msgs {
         send(browser, cx, msg);
@@ -80,7 +92,7 @@ fn the_header_names_the_person_not_the_space(cx: &mut TestAppContext) {
     let (header, node) = tree
         .nodes
         .iter()
-        .find(|(_, node)| node.role() == Role::Button && node.label() == Some("Roky"))
+        .find(|(_, node)| node.role() == Role::Button && node.label() == Some("Profile Roky"))
         .expect("the header names the person");
     assert!(node.supports_action(gpui::accesskit::Action::Click));
     assert!(
@@ -103,7 +115,8 @@ fn the_header_names_the_person_not_the_space(cx: &mut TestAppContext) {
     assert!(
         tree.nodes
             .iter()
-            .any(|(_, node)| node.role() == Role::Heading && node.label() == Some("Personal"))
+            .any(|(_, node)| node.role() == Role::Heading
+                && node.label() == Some("Space Personal · Profile Roky"))
     );
 }
 
@@ -183,7 +196,7 @@ fn an_unvisited_person_uses_their_first_space(cx: &mut TestAppContext) {
 #[gpui::test]
 fn new_space_asks_for_a_name_and_creates_inside_this_person(cx: &mut TestAppContext) {
     let browser = setup(cx);
-    pick(&browser, cx, "New Space…");
+    new_space(&browser, cx);
     assert_eq!(browser.state().profile_order.len(), 3);
     browser.typed(cx, "  Research  ");
     browser.keys(cx, "enter");
@@ -217,7 +230,7 @@ fn new_space_targets_the_selected_person_instead_of_the_default(cx: &mut TestApp
     let key = person_of(&browser.state(), &active_profile(&browser))
         .unwrap()
         .key;
-    pick(&browser, cx, "New Space…");
+    new_space(&browser, cx);
     browser.typed(cx, "Studio");
     browser.keys(cx, "enter");
     let person = person_of(&browser.state(), &active_profile(&browser)).unwrap();
@@ -263,7 +276,7 @@ fn emoji_profiles_keep_their_name_icon_and_check_separate(cx: &mut TestAppContex
 #[gpui::test]
 fn escape_cancels_new_space_without_creating_it(cx: &mut TestAppContext) {
     let browser = setup(cx);
-    pick(&browser, cx, "New Space…");
+    new_space(&browser, cx);
     browser.typed(cx, "Discard");
     browser.keys(cx, "escape");
     assert_eq!(browser.state().profile_order.len(), 3);

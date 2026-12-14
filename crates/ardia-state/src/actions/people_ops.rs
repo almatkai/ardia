@@ -107,6 +107,16 @@ impl Tx<'_> {
         Ok(())
     }
 
+    pub(super) fn preserve_space_person(&mut self, space: &ProfileId) -> Result<(), ActionError> {
+        if let Some(person) = people(self.s).into_iter().find(|person| {
+            person.spaces.first() == Some(space)
+                && !self.s.settings.people.contains_key(&person.key)
+        }) {
+            self.update_person(&person.key, None, None, None)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn delete_person(&mut self, person: &str) -> Result<(), ActionError> {
         let person = self.require_person(person)?;
         if person.spaces.len() == self.s.profiles.len() {

@@ -43,6 +43,25 @@ impl Tx<'_> {
         id: &ProfileId,
         patch: ProfilePatch,
     ) -> Result<(), ActionError> {
+        let profile = self
+            .s
+            .profiles
+            .get(id)
+            .ok_or_else(|| ActionError::NoProfile(id.to_string()))?;
+        if patch
+            .name
+            .as_ref()
+            .is_some_and(|name| !name.trim().is_empty() && name.trim() != profile.name)
+            || patch
+                .color
+                .is_some_and(|color| ColorChoice::Preset(color) != profile.color)
+            || patch
+                .icon
+                .as_ref()
+                .is_some_and(|icon| *icon != profile.icon)
+        {
+            self.preserve_space_person(id)?;
+        }
         let profiles = Arc::make_mut(&mut self.s.profiles);
         let profile = profiles
             .get_mut(id)
@@ -123,6 +142,13 @@ impl Tx<'_> {
         let Some(first) = order.first().cloned() else {
             return Err(ActionError::Invalid("the last profile can't be deleted"));
         };
+        let engine = self.s.engine_profile(id);
+        if order
+            .iter()
+            .any(|space| self.s.engine_profile(space) == engine)
+        {
+            self.preserve_space_person(id)?;
+        }
         let private: Vec<WindowId> = self
             .s
             .windows
@@ -186,7 +212,6 @@ impl Tx<'_> {
             .map(|t| t.id.clone())
             .collect();
         self.remove_tabs(&doomed, false);
-        let engine = self.s.engine_profile(id);
         let engine_left = !order.iter().any(|p| self.s.engine_profile(p) == engine);
         if self.s.groups.values().any(|g| g.profile_id == *id) {
             let kept: groups::Groups = self
@@ -497,6 +522,14 @@ impl Tx<'_> {
             });
         for p in self.s.profile_order.iter() {
             push_unique(&mut next, p);
+        }
+        for person in crate::people::people(self.s) {
+            let first = next.iter().find(|space| person.spaces.contains(space));
+            if first != person.spaces.first()
+                && let Some(space) = person.spaces.first()
+            {
+                self.preserve_space_person(space)?;
+            }
         }
         self.s.profile_order = Arc::new(next);
         self.out.changes.note(Topics::PROFILES, false);

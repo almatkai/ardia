@@ -444,6 +444,7 @@ pub fn main() {
             theme_ink::film_menu_hover_under_a_theme_file,
         ),
         ("space-title", space_title::shoot_the_space_title_icons),
+        ("space-owner", space_title::shoot_the_space_owner),
         (
             "theme-styler",
             theme_styler::shoot_the_theme_styler_in_light_and_dark,

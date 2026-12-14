@@ -137,6 +137,7 @@ fn the_space_menu_follows_arcs_order(cx: &mut TestAppContext) {
             "-",
             "New Folder",
             "-",
+            "New Space…",
             "Manage Spaces…",
             "-",
             "Delete Space",
@@ -149,4 +150,112 @@ fn the_space_menu_follows_arcs_order(cx: &mut TestAppContext) {
         !delete.enabled,
         "the only space of a profile cannot be deleted"
     );
+}
+
+#[gpui::test]
+fn a_single_profile_still_has_an_explicit_space_owner(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    let owner = people(&browser.state())[0].clone();
+    for msg in item(&browser, "New Space…").msgs {
+        send(&browser, cx, msg);
+    }
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(800));
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "create-person-selector").is_some());
+    browser.click(cx, "create-person-selector");
+    let selector = Box::leak(format!("create-person:{}", owner.key).into_boxed_str());
+    assert!(browser.bounds(cx, selector).is_some());
+    browser.click(cx, selector);
+    browser.typed(cx, "Solo");
+    browser.click(cx, "create-confirm");
+    let state = browser.state();
+    let created = state
+        .profiles
+        .values()
+        .find(|space| space.name == "Solo")
+        .unwrap();
+    assert_eq!(
+        ardia_state::people::person_of(&state, &created.id)
+            .unwrap()
+            .key,
+        owner.key
+    );
+    assert_eq!(
+        state.window(browser.window.as_str()).unwrap().profile_id,
+        created.id
+    );
+    assert!(
+        owner
+            .spaces
+            .iter()
+            .all(|id| state.profile(id.as_str()).is_some())
+    );
+}
+
+#[gpui::test]
+fn choosing_another_profile_preserves_the_space_draft_and_existing_spaces(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    browser.act(
+        cx,
+        ardia_state::Action::CreatePerson {
+            name: "Other".into(),
+        },
+    );
+    let before = browser.state();
+    let owners = people(&before);
+    let current = ardia_state::people::person_of(
+        &before,
+        &before.window(browser.window.as_str()).unwrap().profile_id,
+    )
+    .unwrap();
+    let target = owners
+        .iter()
+        .find(|person| person.key != current.key)
+        .unwrap();
+    for msg in item(&browser, "New Space…").msgs {
+        send(&browser, cx, msg);
+    }
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(800));
+    browser.redraw(cx);
+    browser.typed(cx, "Chosen owner");
+    browser.click(cx, "create-icon:📚");
+    browser.click(cx, "create-color:green");
+    browser.click(cx, "create-person-selector");
+    let selector = Box::leak(format!("create-person:{}", target.key).into_boxed_str());
+    browser.click(cx, selector);
+    browser.click(cx, "create-confirm");
+    let state = browser.state();
+    let created = state
+        .profiles
+        .values()
+        .find(|space| space.name == "Chosen owner")
+        .unwrap();
+    assert_eq!(
+        ardia_state::people::person_of(&state, &created.id)
+            .unwrap()
+            .key,
+        target.key
+    );
+    assert_eq!(
+        state.window(browser.window.as_str()).unwrap().profile_id,
+        created.id
+    );
+    assert_eq!(created.icon.as_deref(), Some("📚"));
+    assert_eq!(created.color.preset(), ardia_theme::ProfileColor::Green);
+    for id in before.profile_order.iter() {
+        assert_eq!(state.profiles[id].name, before.profiles[id].name);
+    }
+    for owner in &owners {
+        let after = people(&state)
+            .into_iter()
+            .find(|person| person.key == owner.key)
+            .unwrap();
+        assert!(owner.spaces.iter().all(|id| after.spaces.contains(id)));
+        assert_eq!(
+            after.spaces.len(),
+            owner.spaces.len() + usize::from(owner.key == target.key)
+        );
+    }
 }

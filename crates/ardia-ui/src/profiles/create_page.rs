@@ -118,6 +118,7 @@ fn label(text: &'static str, p: &Palette) -> AnyElement {
 pub fn render(
     kind: PageKind,
     form: &CreateForm,
+    person_expanded: bool,
     input: &Entity<TextInput>,
     host: &dyn UiHost,
     state: &BrowserState,
@@ -223,64 +224,102 @@ pub fn render(
                 .on_click(cx.listener(|layer, _, window, cx| layer.open_form_picker(window, cx))),
         );
 
-    let person_list = (kind == PageKind::Space && people(state).len() >= 2).then(|| {
-        let picked = form.person.clone();
+    let owners = (kind == PageKind::Space).then(|| people(state));
+    let selected = owners.as_ref().and_then(|list| {
+        list.iter()
+            .find(|person| form.person.as_ref() == Some(&person.key))
+    });
+    let person_list = owners.as_ref().map(|list| {
+        let title = crate::i18n::t("Profile");
+        let selected_name = selected.map_or(title, |person| person.name.as_str());
+        let badge = |person: &ardia_state::people::Person| {
+            let mut badge = state
+                .profile(person.spaces.first()?.as_str())?
+                .as_ref()
+                .clone();
+            badge.name = person.name.clone();
+            badge.icon = person.icon.clone();
+            badge.color = person.color.clone();
+            Some(crate::profiles::profile_badge(host, &badge, PERSON_BADGE))
+        };
+        let row = || {
+            div()
+                .flex_none()
+                .h(px(PERSON_ROW))
+                .px(px(space::S))
+                .rounded(px(radius::tile()))
+                .flex()
+                .items_center()
+                .gap(px(space::S))
+                .cursor_pointer()
+        };
+        let name = |value: &str| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(type_size::body()))
+                .text_color(p.text)
+                .child(value.to_owned())
+        };
         div()
+            .flex_none()
             .flex()
             .flex_col()
             .gap(px(2.))
             .child(label("Profile", p))
-            .children(people(state).into_iter().map(|person| {
-                let on = picked.as_deref() == Some(person.key.as_str());
-                let key = person.key.clone();
-                let mut badge = person
-                    .spaces
-                    .first()
-                    .and_then(|id| state.profile(id.as_str()))
-                    .map(|space| space.as_ref().clone());
-                if let Some(badge) = badge.as_mut() {
-                    badge.name = person.name.clone();
-                    badge.icon = person.icon.clone();
-                    badge.color = person.color.clone();
-                }
-                div()
-                    .id(SharedString::from(format!("create-person:{}", person.key)))
-                    .debug_selector({
-                        let key = person.key.clone();
-                        move || format!("create-person:{key}")
-                    })
-                    .a11y_raw(Role::Button, SharedString::from(person.name.clone()))
-                    .h(px(PERSON_ROW))
-                    .px(px(space::S))
-                    .rounded(px(radius::tile()))
-                    .flex()
-                    .items_center()
-                    .gap(px(space::S))
-                    .cursor_pointer()
-                    .when(on, |this| this.bg(p.row_selected))
-                    .when(!on, |this| this.hover(|s| s.bg(p.row_hover)))
-                    .children(badge.map(|b| crate::profiles::profile_badge(host, &b, PERSON_BADGE)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(type_size::body()))
-                            .text_color(p.text)
-                            .child(person.name),
-                    )
-                    .when(on, |this| {
-                        this.child(crate::primitives::icons::icon(
-                            crate::primitives::icons::Icon::Check,
-                            12.,
-                            p.text_secondary,
-                        ))
-                    })
-                    .on_click(cx.listener(move |layer, _, _, cx| {
-                        let key = key.clone();
-                        layer.edit_form(move |form| form.person = Some(key), cx)
-                    }))
-            }))
+            .child(
+                row()
+                    .id("create-person-selector")
+                    .debug_selector(|| "create-person-selector".into())
+                    .a11y_raw(Role::Button, format!("{title} {selected_name}"))
+                    .tab_index(0)
+                    .bg(p.field)
+                    .border(px(1.))
+                    .border_color(p.field_border)
+                    .hover(|s| s.bg(p.row_hover))
+                    .children(selected.and_then(badge))
+                    .child(name(selected_name))
+                    .child(crate::primitives::icons::icon(
+                        if person_expanded {
+                            crate::primitives::icons::Icon::ChevronUp
+                        } else {
+                            crate::primitives::icons::Icon::ChevronDown
+                        },
+                        12.,
+                        p.text_secondary,
+                    ))
+                    .on_click(cx.listener(|layer, _, _, cx| layer.toggle_person_chooser(cx))),
+            )
+            .when(person_expanded, |this| {
+                this.children(list.iter().map(|person| {
+                    let on = form.person.as_ref() == Some(&person.key);
+                    let key = person.key.clone();
+                    row()
+                        .id(SharedString::from(format!("create-person:{key}")))
+                        .debug_selector({
+                            let key = key.clone();
+                            move || format!("create-person:{key}")
+                        })
+                        .a11y_raw(Role::Button, person.name.clone())
+                        .a11y_toggled(on)
+                        .tab_index(0)
+                        .when(on, |this| this.bg(p.row_selected))
+                        .when(!on, |this| this.hover(|s| s.bg(p.row_hover)))
+                        .children(badge(person))
+                        .child(name(&person.name))
+                        .when(on, |this| {
+                            this.child(crate::primitives::icons::icon(
+                                crate::primitives::icons::Icon::Check,
+                                12.,
+                                p.text_secondary,
+                            ))
+                        })
+                        .on_click(cx.listener(move |layer, _, window, cx| {
+                            layer.select_person(key.clone(), window, cx)
+                        }))
+                }))
+            })
     });
 
     let color = form.color;
@@ -327,7 +366,10 @@ pub fn render(
                         .kind(ButtonKind::Primary)
                         .height(ardia_theme::layout::sidebar::row_height())
                         .corner(radius::tile())
-                        .disabled(typed.trim().is_empty())
+                        .disabled(
+                            typed.trim().is_empty()
+                                || (kind == PageKind::Space && selected.is_none()),
+                        )
                         .on_click(
                             cx.listener(|layer, _, window, cx| layer.submit_create(window, cx)),
                         ),
@@ -408,9 +450,9 @@ pub fn render(
                                 .child(crate::i18n::t(words.subtitle)),
                         ),
                 )
+                .children(person_list)
                 .child(name_row)
                 .child(icon_grid)
-                .children(person_list)
                 .child(swatches),
         )
         .child(buttons);

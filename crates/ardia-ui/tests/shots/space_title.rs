@@ -36,3 +36,34 @@ pub(super) fn shoot_the_space_title_icons() {
         }
     }
 }
+
+pub(super) fn shoot_the_space_owner() {
+    let mut shot = Shot::open(|host, _| {
+        host.dispatch(Action::UpdateSettings {
+            patch: SettingsPatch::new()
+                .set("sidebarWidth", 320.0)
+                .set("addressBar", "sidebar")
+                .set("tabLayout", "sidebar")
+                .set("appearance", "dark"),
+            from_sync: false,
+        });
+        host.dispatch(Action::UpdatePerson {
+            person: String::new(),
+            name: Some("Almat".into()),
+            icon: None,
+            color: None,
+        });
+    });
+    shot.film_frame("one-space", 0, 320, 210);
+    shot.host
+        .dispatch(Action::CreatePerson { name: "AFM".into() });
+    let plus = bounds_of(&mut shot, "sidebar-create");
+    click(&mut shot, plus.center(), 1);
+    key(&mut shot, "down");
+    key(&mut shot, "enter");
+    let selector = bounds_of(&mut shot, "create-person-selector");
+    shot.film_frame("space-owner", 0, 320, 520);
+    click(&mut shot, selector.center(), 1);
+    shot.settle();
+    shot.film_frame("choose-owner", 0, 320, 590);
+}
