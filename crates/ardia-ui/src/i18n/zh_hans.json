@@ -2378,5 +2378,7 @@
  "JPEG or PNG up to 30 MB. It stays on this Mac.": "JPEG 或 PNG，最大 30 MB。照片只保存在这台 Mac 上。",
  "Choose Photo": "选择照片",
  "Couldn’t import this photo": "无法导入这张照片",
- "Choose a readable image up to 30 MB and check that storage is available.": "请选择不超过 30 MB 的可读取图片，并确认存储空间充足。"
+ "Choose a readable image up to 30 MB and check that storage is available.": "请选择不超过 30 MB 的可读取图片，并确认存储空间充足。",
+ "Mode": "模式",
+ "Colour wheel": "色轮"
 }

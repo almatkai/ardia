@@ -16,7 +16,7 @@ use crate::look::Palette;
 use crate::msg::{Emit, Msg};
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{
-    ButtonKind, PushButton, Segmented, Slider, StepperButton, TextButton, TextLook,
+    ButtonKind, PopUp, PushButton, Segmented, Slider, StepperButton, TextButton, TextLook,
 };
 use crate::primitives::icons::Icon;
 use crate::primitives::theme_bridge::hsla;
@@ -35,6 +35,10 @@ const PRESETS: usize = 8;
 const TILE_GAP: f32 = 6.0;
 const TILE_W: f32 = 36.0;
 const TILE_H: f32 = 30.0;
+const WHEEL: f32 = 120.0;
+const WHEEL_KNOB: f32 = 16.0;
+const WHEEL_DOT: f32 = 10.0;
+const FILTERS: [&str; 5] = ["Tint", "Multiply", "Screen", "Overlay", "Color"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -65,6 +69,7 @@ pub struct ThemeStyler {
     art: ThemeArt,
     selected: usize,
     dragging: bool,
+    wheel_drag: bool,
     dirty: bool,
     shuffle: u64,
     sidebar_dark_ink: Option<bool>,
@@ -107,6 +112,7 @@ impl ThemeStyler {
             art,
             selected: 0,
             dragging: false,
+            wheel_drag: false,
             dirty: false,
             shuffle: 0x9e3779b97f4a7c15,
             sidebar_dark_ink: None,
@@ -441,6 +447,67 @@ impl ThemeStyler {
             .into_any_element()
     }
 
+    fn filter_mode(&self, mode: usize, cx: &Context<Self>) -> gpui::AnyElement {
+        let entity = cx.entity().downgrade();
+        let host = Arc::clone(&self.host);
+        div()
+            .debug_selector(|| "styler-photo-mode-row".into())
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(24.0))
+            .child(
+                div()
+                    .w(px(84.0))
+                    .flex_none()
+                    .text_color(self.p.text)
+                    .child(crate::i18n::t("Mode")),
+            )
+            .child(named(
+                "styler-photo-mode",
+                PopUp::new("styler-photo-mode", FILTERS[mode], &self.p)
+                    .label(crate::i18n::t("Filter mode"))
+                    .widest_of(
+                        FILTERS
+                            .iter()
+                            .map(|name| crate::i18n::shared((*name).into()))
+                            .collect(),
+                    )
+                    .on_click(move |_, window, cx| {
+                        let choices: Vec<_> = FILTERS
+                            .iter()
+                            .enumerate()
+                            .map(|(i, name)| {
+                                crate::primitives::pop_up_menu::PopUpChoice::new(
+                                    *name,
+                                    i == mode,
+                                    Vec::new(),
+                                )
+                            })
+                            .collect();
+                        let pick = entity.clone();
+                        let set = move |index: usize, window: &mut Window, cx: &mut App| {
+                            let _ = pick.update(cx, |this, cx| {
+                                if let Some(photo) = &mut this.art.photo {
+                                    photo.filter_mode = PhotoFilter::ALL[index];
+                                }
+                                this.apply(window, cx);
+                            });
+                        };
+                        if !crate::primitives::pop_up_menu::show_native(
+                            &host,
+                            &choices,
+                            window,
+                            cx,
+                            set.clone(),
+                        ) {
+                            set((mode + 1) % FILTERS.len(), window, cx);
+                        }
+                    }),
+            ))
+            .into_any_element()
+    }
+
     fn photo_pane(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let p = self.p;
         let pane = div()
@@ -526,18 +593,7 @@ impl ThemeStyler {
             },
             cx,
         ))
-        .child(self.choice_row(
-            "styler-photo-mode",
-            Some("Filter mode"),
-            &["Tint", "Multiply", "Screen", "Overlay", "Color"],
-            mode,
-            |this, index| {
-                if let Some(photo) = &mut this.art.photo {
-                    photo.filter_mode = PhotoFilter::ALL[index];
-                }
-            },
-            cx,
-        ))
+        .child(self.filter_mode(mode, cx))
         .into_any_element()
     }
 
@@ -789,6 +845,142 @@ impl ThemeStyler {
         ardia_theme::color::rgb_to_hsl(c.r, c.g, c.b)
     }
 
+    fn pick_wheel(&mut self, x: f64, y: f64, window: &mut Window, cx: &mut Context<Self>) {
+        let (_, _, l) = self.hsl();
+        self.art.points[self.selected].color = ardia_theme::profile_theme::pad_color(x, y, l);
+        self.apply(window, cx);
+    }
+
+    fn nudge_wheel(
+        &mut self,
+        hue: f64,
+        saturation: f64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (h, s, l) = self.hsl();
+        self.set_hsl(
+            (h + hue).rem_euclid(1.0),
+            (s + saturation).clamp(0.0, 1.0),
+            l,
+        );
+        self.apply(window, cx);
+    }
+
+    fn wheel(
+        &self,
+        bounds: Rc<Cell<Bounds<Pixels>>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let p = self.p;
+        let recorded = Rc::clone(&bounds);
+        let focus =
+            crate::primitives::controls::keyboard_focus(&"styler-wheel".into(), true, window, cx);
+        let ring = focus.is_focused(window);
+        let (h, s, _) = self.hsl();
+        let spot = |color: ThemeColor, side: f32| {
+            let (x, y) = ardia_theme::profile_theme::pad_position(color);
+            div()
+                .absolute()
+                .left(px(x as f32 * WHEEL - side / 2.0))
+                .top(px(y as f32 * WHEEL - side / 2.0))
+                .size(px(side))
+                .rounded_full()
+                .bg(hsla(color.to_rgba()))
+                .border_color(gpui::white())
+        };
+        let lift = vec![
+            crate::primitives::controls::shadow(gpui::black().opacity(0.32), 1.0, 3.0),
+            crate::primitives::controls::shadow(gpui::black().opacity(0.16), 0.0, 1.0),
+        ];
+        div()
+            .id("styler-wheel")
+            .debug_selector(|| "styler-wheel".into())
+            .a11y(Role::Slider, crate::i18n::t("Colour wheel"))
+            .aria_value(format!(
+                "{}° {}%",
+                (h * 360.0).round() as i32,
+                (s * 100.0).round() as i32
+            ))
+            .track_focus(&focus)
+            .relative()
+            .flex_none()
+            .size(px(WHEEL))
+            .rounded_full()
+            .cursor_crosshair()
+            .child(img(crate::theme_editor::pad_image()).absolute().size_full())
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded_full()
+                    .border(px(if ring { 2.0 } else { 1.0 }))
+                    .border_color(if ring { p.form_accent } else { p.hairline }),
+            )
+            .child(
+                canvas(move |b, _, _| recorded.set(b), |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
+            .children(
+                self.art
+                    .points
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != self.selected)
+                    .map(|(i, point)| {
+                        spot(point.color, WHEEL_DOT)
+                            .id(SharedString::from(format!("styler-wheel-point-{i}")))
+                            .debug_selector(move || format!("styler-wheel-point-{i}"))
+                            .border(px(1.5))
+                            .cursor_pointer()
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, window, cx| {
+                                    cx.stop_propagation();
+                                    this.selected = i;
+                                    window.focus(&this.focus, cx);
+                                    cx.notify();
+                                }),
+                            )
+                    }),
+            )
+            .child(
+                spot(self.art.points[self.selected].color, WHEEL_KNOB)
+                    .debug_selector(|| "styler-wheel-knob".into())
+                    .border(px(2.0))
+                    .shadow(lift),
+            )
+            .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                let step = if e.keystroke.modifiers.shift {
+                    10.0
+                } else {
+                    1.0
+                };
+                match e.keystroke.key.as_str() {
+                    "left" => this.nudge_wheel(-step / 360.0, 0.0, window, cx),
+                    "right" => this.nudge_wheel(step / 360.0, 0.0, window, cx),
+                    "up" => this.nudge_wheel(0.0, step / 100.0, window, cx),
+                    "down" => this.nudge_wheel(0.0, -step / 100.0, window, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    let b = bounds.get();
+                    let x = f64::from(f32::from(e.position.x - b.left()) / f32::from(b.size.width));
+                    let y = f64::from(f32::from(e.position.y - b.top()) / f32::from(b.size.height));
+                    this.wheel_drag = true;
+                    this.pick_wheel(x, y, window, cx);
+                }),
+            )
+            .into_any_element()
+    }
+
     fn set_hsl(&mut self, h: f64, s: f64, l: f64) {
         let (r, g, b) = ardia_theme::color::hsl_to_rgb(h, s, l);
         self.art.points[self.selected].color = ThemeColor::new(r, g, b, 1.0);
@@ -843,6 +1035,8 @@ impl Render for ThemeStyler {
         let recorded = Rc::clone(&bounds);
         let down_bounds = Rc::clone(&bounds);
         let move_bounds = Rc::clone(&bounds);
+        let wheel_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let wheel_moves = Rc::clone(&wheel_bounds);
         let count = self.art.points.len();
         let lift = vec![
             crate::primitives::controls::shadow(gpui::black().opacity(0.32), 1.0, 4.0),
@@ -1120,7 +1314,7 @@ impl Render for ThemeStyler {
                         }),
                     )),
             );
-        let (h, s, l) = self.hsl();
+        let (_, _, l) = self.hsl();
         let entity = cx.entity().downgrade();
         let hex = crate::theme_editor::hex::HexEntry {
             id: "styler-hex".into(),
@@ -1133,7 +1327,7 @@ impl Render for ThemeStyler {
                 });
             }),
             p,
-            width: RIGHT,
+            width: RIGHT - WHEEL - 12.0,
         };
         let colour = div()
             .flex()
@@ -1143,28 +1337,30 @@ impl Render for ThemeStyler {
                 "Colour",
                 Some(format!("{} {}", crate::i18n::t("Point"), self.selected + 1)),
             ))
-            .child(self.slider(
-                "Hue",
-                h * 360.0,
-                359.0,
-                "°",
-                |this, v| {
-                    let (_, s, l) = this.hsl();
-                    this.set_hsl(v / 360.0, s, l);
-                },
-                cx,
-            ))
-            .child(self.slider(
-                "Saturation",
-                s * 100.0,
-                100.0,
-                "%",
-                |this, v| {
-                    let (h, _, l) = this.hsl();
-                    this.set_hsl(h, v / 100.0, l);
-                },
-                cx,
-            ))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(12.0))
+                    .child(self.wheel(Rc::clone(&wheel_bounds), window, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .justify_between()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .rounded(px(crate::primitives::tokens::radius::tile()))
+                                    .bg(hsla(self.art.points[self.selected].color.to_rgba()))
+                                    .border(px(1.0))
+                                    .border_color(p.hairline),
+                            )
+                            .child(hex),
+                    ),
+            )
             .child(self.slider(
                 "Lightness",
                 l * 100.0,
@@ -1175,8 +1371,7 @@ impl Render for ThemeStyler {
                     this.set_hsl(h, s, v / 100.0);
                 },
                 cx,
-            ))
-            .child(hex);
+            ));
         let blend = div()
             .flex()
             .flex_col()
@@ -1354,8 +1549,22 @@ impl Render for ThemeStyler {
             )
             .on_mouse_move(
                 cx.listener(move |this, e: &gpui::MouseMoveEvent, window, cx| {
-                    if !this.dragging || e.pressed_button != Some(MouseButton::Left) {
+                    if e.pressed_button != Some(MouseButton::Left) {
                         this.dragging = false;
+                        this.wheel_drag = false;
+                        return;
+                    }
+                    if this.wheel_drag {
+                        let b = wheel_moves.get();
+                        this.pick_wheel(
+                            f64::from(f32::from(e.position.x - b.left()) / f32::from(b.size.width)),
+                            f64::from(f32::from(e.position.y - b.top()) / f32::from(b.size.height)),
+                            window,
+                            cx,
+                        );
+                        return;
+                    }
+                    if !this.dragging {
                         return;
                     }
                     let b = move_bounds.get();
@@ -1369,7 +1578,10 @@ impl Render for ThemeStyler {
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.dragging = false),
+                cx.listener(|this, _, _, _| {
+                    this.dragging = false;
+                    this.wheel_drag = false;
+                }),
             )
             .pl(px(self.sidebar))
             .pr(px((width - self.page.right()).max(0.0)))

@@ -214,3 +214,57 @@ fn pattern_and_grain_tabs_store_their_layers_and_cancel_drops_them(cx: &mut Test
     browser.click(cx, "styler-cancel");
     assert_eq!(stored(&browser), original);
 }
+
+#[gpui::test]
+fn the_colour_wheel_sets_hue_and_saturation_and_keeps_lightness(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let original = stored(&browser);
+    open(&browser, cx);
+    browser.click(cx, "styler-hex");
+    browser.keys(cx, "cmd-a");
+    browser.typed(cx, "#336699");
+    browser.keys(cx, "enter");
+    let hsl = |browser: &Browser| {
+        let c = stored(browser).unwrap().look.art.unwrap().points[0].color;
+        ardia_theme::color::rgb_to_hsl(c.r, c.g, c.b)
+    };
+    let (_, _, lightness) = hsl(&browser);
+    let wheel = browser.bounds(cx, "styler-wheel").unwrap();
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    let at = |x: f32, y: f32| {
+        point(
+            wheel.left() + wheel.size.width * x,
+            wheel.top() + wheel.size.height * y,
+        )
+    };
+    visual.simulate_event(gpui::MouseDownEvent {
+        position: at(0.95, 0.5),
+        button: gpui::MouseButton::Left,
+        ..Default::default()
+    });
+    visual.run_until_parked();
+    let (h, s, l) = hsl(&browser);
+    assert!(h.min(1.0 - h) < 0.01, "{h}");
+    assert!((s - 0.9).abs() < 0.03, "{s}");
+    assert!((l - lightness).abs() < 0.01);
+    visual.simulate_event(gpui::MouseMoveEvent {
+        position: at(0.5, 0.8),
+        pressed_button: Some(gpui::MouseButton::Left),
+        ..Default::default()
+    });
+    visual.simulate_event(gpui::MouseUpEvent {
+        position: at(0.5, 0.8),
+        button: gpui::MouseButton::Left,
+        ..Default::default()
+    });
+    visual.run_until_parked();
+    let (h, s, l) = hsl(&browser);
+    assert!((h - 0.25).abs() < 0.01, "{h}");
+    assert!((s - 0.6).abs() < 0.03, "{s}");
+    assert!((l - lightness).abs() < 0.01);
+    assert!(browser.bounds(cx, "styler-wheel-point-1").is_some());
+    browser.click(cx, "styler-wheel-point-1");
+    assert!(browser.bounds(cx, "styler-wheel-point-0").is_some());
+    browser.click(cx, "styler-cancel");
+    assert_eq!(stored(&browser), original);
+}
