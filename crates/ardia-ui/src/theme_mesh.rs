@@ -42,8 +42,10 @@ pub(super) fn layers(art: &ThemeArt, size: [f32; 2], path: Option<&Path>) -> Arc
     if art.photo.is_none() && art.pattern.is_none() {
         return plain(art, size);
     }
-    let factor = (1600.0 / size[0].max(size[1])).min(1.0);
-    let dims = size.map(|v| ((v * factor).round() as usize).clamp(1, 1600));
+    let area = f64::from(size[0].max(1.0)) * f64::from(size[1].max(1.0));
+    let fit = (gpui::MAX_BACKDROP_RASTER_PIXELS as f64 / area).sqrt() as f32;
+    let factor = (1600.0 / size[0].max(size[1])).min(fit).min(1.0);
+    let dims = size.map(|v| ((v * factor).floor() as usize).clamp(1, 1600));
     LAYERS.with_borrow_mut(|cache| {
         if let Some((_, _, _, image)) = cache
             .iter()

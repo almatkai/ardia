@@ -131,9 +131,17 @@ fn layered_rasters_use_device_pixels_up_to_the_cap_and_stay_premultiplied() {
     for (size, expected) in [
         ([410.0, 720.0], [410, 720]),
         ([3200.0, 2000.0], [1600, 1000]),
+        ([3024.0, 1898.0], [1600, 1004]),
+        ([5000.0, 5000.0], [1600, 1600]),
     ] {
         let out = raster(&art, size);
         assert_eq!([out.width, out.height], expected);
+        assert!(out.valid(), "{size:?}");
+        let gradients = gpui::BackdropGradients {
+            raster: Some(Arc::clone(&out)),
+            ..Default::default()
+        };
+        assert!(gradients.sanitized().raster.is_some(), "{size:?}");
         assert!(
             out.rgba
                 .as_chunks::<4>()

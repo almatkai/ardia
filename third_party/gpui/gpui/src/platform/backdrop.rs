@@ -151,6 +151,7 @@ impl BackdropLayerSpec {
 }
 
 pub const MAX_BACKDROP_GRADIENT_STOPS: usize = 17;
+pub const MAX_BACKDROP_RASTER_PIXELS: usize = 4_194_304;
 pub const ARC_GRADIENT_SAMPLES: usize = 16;
 pub const ARC_GRADIENT_REACH: f32 = 0.75;
 pub const ARC_GRADIENT_DEFAULT_ANGLE: f32 = 135.;
@@ -806,7 +807,7 @@ impl BackdropRaster {
             && self
                 .width
                 .checked_mul(self.height)
-                .filter(|pixels| *pixels <= 1_048_576)
+                .filter(|pixels| *pixels <= MAX_BACKDROP_RASTER_PIXELS)
                 .and_then(|pixels| pixels.checked_mul(4))
                 == Some(self.rgba.len())
     }
