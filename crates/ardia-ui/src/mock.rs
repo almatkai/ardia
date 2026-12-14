@@ -323,6 +323,7 @@ pub struct Staged {
 
 #[derive(Default)]
 struct Recorded {
+    theme_photos: Option<std::path::PathBuf>,
     tracks_page_slots: bool,
     window_corner: Option<crate::host::WindowCorner>,
     editing_pages: HashMap<TabId, Option<bool>>,
@@ -471,6 +472,10 @@ impl MockUiHost {
     ) -> bool {
         let sink = self.recorded.lock().sidebar_edges.get(window).cloned();
         sink.map(|sink| sink(event)).is_some()
+    }
+
+    pub fn keep_theme_photos_in(&self, dir: &std::path::Path) {
+        self.recorded.lock().theme_photos = Some(dir.to_owned());
     }
 
     pub fn enable_page_slots(&self) {
@@ -1349,6 +1354,20 @@ impl MockUiHost {
 }
 
 impl UiHost for MockUiHost {
+    fn import_theme_photo(&self, source: &std::path::Path) -> anyhow::Result<String> {
+        let file = "0123456789abcdef.jpg";
+        let Some(stored) = self.theme_photo_path(file) else {
+            anyhow::bail!("Theme photo storage is not available");
+        };
+        std::fs::copy(source, stored)?;
+        Ok(file.to_owned())
+    }
+
+    fn theme_photo_path(&self, file: &str) -> Option<std::path::PathBuf> {
+        let dir = self.recorded.lock().theme_photos.clone()?;
+        ardia_theme::theme_art::ThemePhoto::valid_file(file).then(|| dir.join(file))
+    }
+
     fn watch_sidebar_edge(
         &self,
         _window: &gpui::Window,

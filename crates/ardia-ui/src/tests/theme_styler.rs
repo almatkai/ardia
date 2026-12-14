@@ -322,3 +322,57 @@ fn the_effects_tab_tunes_the_whole_background(cx: &mut TestAppContext) {
     browser.click(cx, "styler-cancel");
     assert_eq!(stored(&browser), original);
 }
+
+type Raster = std::sync::Arc<gpui::BackdropRaster>;
+
+fn still_backdrop(browser: &Browser, cx: &mut TestAppContext) -> (Option<Raster>, Raster) {
+    browser
+        .handle
+        .update(cx, |view, window, _| {
+            let sent = view.backdrop().fallback_backdrop(window).unwrap().gradients;
+            let viewport = window.viewport_size();
+            let size = [viewport.width, viewport.height]
+                .map(|side| f32::from(side) * window.scale_factor());
+            let without_photo =
+                crate::primitives::theme_bridge::backdrop_gradients(&view.look.treatment, size);
+            (sent.sanitized().raster, without_photo.raster.unwrap())
+        })
+        .unwrap()
+}
+
+#[gpui::test]
+fn a_still_window_shows_the_photo_and_every_later_edit_without_a_swipe(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.png");
+    image::RgbImage::from_fn(64, 48, |x, _| image::Rgb([x as u8 * 4, 20, 200]))
+        .save(&source)
+        .unwrap();
+    let browser = Browser::open_with(cx, |host| host.keep_theme_photos_in(dir.path()));
+    open(&browser, cx);
+    pick_tab(&browser, cx, 1);
+    browser.click(cx, "styler-photo-choose");
+    cx.simulate_path_prompt_response(|_| Some(vec![source]));
+    cx.run_until_parked();
+    let art = stored(&browser).unwrap().look.art.unwrap();
+    assert!(art.photo.is_some());
+
+    let (photo, without_photo) = still_backdrop(&browser, cx);
+    let photo = photo.expect("the window keeps the photo raster");
+    assert!(photo.width * photo.height > 1_048_576);
+    assert_eq!(
+        [photo.width, photo.height],
+        [without_photo.width, without_photo.height]
+    );
+    assert_ne!(photo.rgba, without_photo.rgba);
+
+    slide_to(&browser, cx, "Opacity", 0.5);
+    let (faded, _) = still_backdrop(&browser, cx);
+    let faded = faded.unwrap();
+    assert_ne!(faded.rgba, photo.rgba);
+    assert_ne!(faded.rgba, without_photo.rgba);
+
+    pick_tab(&browser, cx, 2);
+    browser.click(cx, "styler-pattern-3");
+    let (patterned, _) = still_backdrop(&browser, cx);
+    assert_ne!(patterned.unwrap().rgba, faded.rgba);
+}
