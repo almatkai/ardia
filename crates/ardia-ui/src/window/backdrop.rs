@@ -502,7 +502,7 @@ impl BackdropDriver {
         self.gradients.clone()
     }
 
-    pub fn fit(&mut self, look: &crate::look::Look, window: &Window) {
+    pub fn fit(&mut self, look: &crate::look::Look, window: &Window, host: &dyn crate::UiHost) {
         let viewport = window.viewport_size();
         let size = [f32::from(viewport.width), f32::from(viewport.height)];
         let frame = [size[0], size[1], size[0] / 2.0, size[1] / 2.0];
@@ -514,7 +514,7 @@ impl BackdropDriver {
             );
             self.resize(frame, spec);
         }
-        self.aim_gradients(look.backdrop_gradients(size));
+        self.aim_gradients(look.backdrop_gradients(window, host));
     }
 
     pub fn size(&self) -> Option<[f32; 4]> {

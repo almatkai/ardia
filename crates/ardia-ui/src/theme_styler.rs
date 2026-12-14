@@ -42,6 +42,7 @@ pub fn open(window_id: &WindowId, profile: &ProfileId, cx: &mut App) {
 }
 
 pub struct ThemeStyler {
+    host: Arc<dyn crate::UiHost>,
     target: ThemeTarget,
     theme: ProfileTheme,
     art: ThemeArt,
@@ -62,6 +63,7 @@ pub struct ThemeStyler {
 
 impl ThemeStyler {
     pub fn new(
+        host: Arc<dyn crate::UiHost>,
         target: ThemeTarget,
         emit: Emit,
         p: Palette,
@@ -80,6 +82,7 @@ impl ThemeStyler {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         Self {
+            host,
             target,
             theme,
             art,
@@ -319,7 +322,7 @@ impl ThemeStyler {
         self.art.points[self.selected].color = ThemeColor::new(r, g, b, 1.0);
     }
 
-    fn preview(&mut self, size: [f32; 2]) -> Arc<gpui::Image> {
+    fn preview(&mut self, size: [f32; 2], scale: f32) -> Arc<gpui::Image> {
         let dark = self
             .theme
             .shown(self.target.app_dark, self.target.source())
@@ -335,7 +338,17 @@ impl ThemeStyler {
             self.sidebar_dark_ink,
         );
         self.sidebar_dark_ink = Some(sidebar.dark_ink);
-        let raster = crate::theme_mesh::shaded(&self.art, size, &sidebar);
+        let path = self
+            .art
+            .photo
+            .as_ref()
+            .and_then(|photo| self.host.theme_photo_path(&photo.file));
+        let raster = crate::theme_mesh::shaded(
+            &self.art,
+            size.map(|v| v * scale),
+            &sidebar,
+            path.as_deref(),
+        );
         if let Some((key, image)) = &self.image
             && Arc::ptr_eq(key, &raster)
         {
@@ -374,10 +387,13 @@ impl Render for ThemeStyler {
             .bg(p.control)
             .cursor_crosshair()
             .child(
-                img(self.preview([f32::from(size.width), f32::from(size.height)]))
-                    .absolute()
-                    .size_full()
-                    .object_fit(gpui::ObjectFit::Fill),
+                img(self.preview(
+                    [f32::from(size.width), f32::from(size.height)],
+                    window.scale_factor(),
+                ))
+                .absolute()
+                .size_full()
+                .object_fit(gpui::ObjectFit::Fill),
             )
             .child(
                 canvas(move |b, _, _| recorded.set(b), |_, _, _, _| {})

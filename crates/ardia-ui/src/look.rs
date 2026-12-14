@@ -575,8 +575,25 @@ impl Look {
         backdrop_spec(&self.treatment, active)
     }
 
-    pub fn backdrop_gradients(&self, size: [f32; 2]) -> gpui::BackdropGradients {
-        crate::primitives::theme_bridge::backdrop_gradients(&self.treatment, size)
+    pub fn backdrop_gradients(
+        &self,
+        window: &gpui::Window,
+        host: &dyn crate::UiHost,
+    ) -> gpui::BackdropGradients {
+        let viewport = window.viewport_size();
+        let size = [f32::from(viewport.width), f32::from(viewport.height)];
+        let Some(art) = self.treatment.custom.as_ref().and_then(|c| c.art.as_ref()) else {
+            return crate::primitives::theme_bridge::backdrop_gradients(&self.treatment, size);
+        };
+        let path = art
+            .photo
+            .as_ref()
+            .and_then(|photo| host.theme_photo_path(&photo.file));
+        crate::primitives::theme_bridge::backdrop_gradients_with_photo(
+            &self.treatment,
+            size.map(|v| v * window.scale_factor()),
+            path.as_deref(),
+        )
     }
 
     pub fn backdrop_in(&self, active: bool, size: [f32; 2], focus: [f32; 2]) -> BackdropLayerSpec {

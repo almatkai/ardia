@@ -1,5 +1,11 @@
 use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use rayon::prelude::*;
+
+mod pattern;
+mod photo;
 
 use ardia_theme::theme_art::ThemeArt;
 use gpui::BackdropRaster;
@@ -11,14 +17,113 @@ type ShadedEntry = (
 );
 type ImageEntry = (Arc<BackdropRaster>, Arc<gpui::Image>);
 type RasterEntry = (ThemeArt, [usize; 2], Arc<BackdropRaster>);
+type LayerEntry = (ThemeArt, [usize; 2], Option<PathBuf>, Arc<BackdropRaster>);
 
 thread_local! {
     static SHADED: RefCell<Vec<ShadedEntry>> = const { RefCell::new(Vec::new()) };
     static IMAGES: RefCell<Vec<ImageEntry>> = const { RefCell::new(Vec::new()) };
     static CACHE: RefCell<Vec<RasterEntry>> = const { RefCell::new(Vec::new()) };
+    static MESHES: RefCell<Vec<RasterEntry>> = const { RefCell::new(Vec::new()) };
+    static LAYERS: RefCell<Vec<LayerEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+fn remember<T>(cache: &mut Vec<T>, item: T, capacity: usize) {
+    if cache.len() >= capacity {
+        cache.remove(0);
+    }
+    cache.push(item);
 }
 
 pub fn raster(art: &ThemeArt, size: [f32; 2]) -> Arc<BackdropRaster> {
+    layers(art, size, None)
+}
+
+pub(super) fn layers(art: &ThemeArt, size: [f32; 2], path: Option<&Path>) -> Arc<BackdropRaster> {
+    if art.photo.is_none() && art.pattern.is_none() {
+        return plain(art, size);
+    }
+    let factor = (1600.0 / size[0].max(size[1])).min(1.0);
+    let dims = size.map(|v| ((v * factor).round() as usize).clamp(1, 1600));
+    LAYERS.with_borrow_mut(|cache| {
+        if let Some((_, _, _, image)) = cache
+            .iter()
+            .find(|(key, d, file, _)| key == art && *d == dims && file.as_deref() == path)
+        {
+            return Arc::clone(image);
+        }
+        let mut mesh = art.clone();
+        mesh.photo = None;
+        mesh.pattern = None;
+        let base = enlarged(&mesh, dims);
+        let mut image = (*base).clone();
+        if let Some(layer) = &art.photo
+            && let Some(path) = path
+            && let Some(photo) = photo::load(path, dims, layer.blur)
+        {
+            photo::composite(&mut image.rgba, &photo, layer);
+        }
+        if let Some(layer) = art.pattern.filter(|p| p.opacity > 0.0) {
+            pattern::draw(&mut image.rgba, dims, layer);
+        }
+        let image = Arc::new(image);
+        remember(
+            cache,
+            (
+                art.clone(),
+                dims,
+                path.map(Path::to_owned),
+                Arc::clone(&image),
+            ),
+            4,
+        );
+        image
+    })
+}
+
+fn enlarged(art: &ThemeArt, dims: [usize; 2]) -> Arc<BackdropRaster> {
+    MESHES.with_borrow_mut(|cache| {
+        if let Some((_, _, image)) = cache.iter().find(|(key, d, _)| key == art && *d == dims) {
+            return Arc::clone(image);
+        }
+        let [width, height] = dims;
+        let mesh = plain(art, [width as f32, height as f32]);
+        if [mesh.width, mesh.height] == dims {
+            return mesh;
+        }
+        let mut rgba = vec![0; width * height * 4];
+        let axis = |i: usize, target: usize, source: usize| {
+            let at = ((i as f32 + 0.5) * source as f32 / target as f32 - 0.5)
+                .clamp(0.0, (source - 1) as f32);
+            (at as usize, (at as usize + 1).min(source - 1), at.fract())
+        };
+        let columns: Vec<_> = (0..width).map(|i| axis(i, width, mesh.width)).collect();
+        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        rgba.par_chunks_exact_mut(width * 4)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let (top, bottom, ty) = axis(y, height, mesh.height);
+                let pixels = mesh.rgba.as_chunks::<4>().0;
+                let top = &pixels[top * mesh.width..];
+                let bottom = &pixels[bottom * mesh.width..];
+                for (pixel, &(l, r, tx)) in row.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
+                    for (c, v) in pixel.iter_mut().enumerate() {
+                        let a = mix(f32::from(top[l][c]), f32::from(top[r][c]), tx);
+                        let b = mix(f32::from(bottom[l][c]), f32::from(bottom[r][c]), tx);
+                        *v = mix(a, b, ty).round() as u8;
+                    }
+                }
+            });
+        let image = Arc::new(BackdropRaster {
+            width,
+            height,
+            rgba,
+        });
+        remember(cache, (art.clone(), dims, Arc::clone(&image)), 2);
+        image
+    })
+}
+
+fn plain(art: &ThemeArt, size: [f32; 2]) -> Arc<BackdropRaster> {
     let aspect = (size[0] / size[1].max(1.0)).clamp(0.1, 10.0);
     let aspect = (aspect * 64.0).round() / 64.0;
     let width = if aspect >= 1.0 {
@@ -44,10 +149,11 @@ pub fn raster(art: &ThemeArt, size: [f32; 2]) -> Arc<BackdropRaster> {
             height,
             rgba: art.render(width, height),
         });
-        if cache.len() >= 32 {
-            cache.remove(0);
-        }
-        cache.push((art.clone(), [width, height], Arc::clone(&image)));
+        remember(
+            &mut cache,
+            (art.clone(), [width, height], Arc::clone(&image)),
+            32,
+        );
         image
     })
 }
@@ -98,10 +204,7 @@ pub fn image(raster: Arc<BackdropRaster>) -> Arc<gpui::Image> {
             gpui::ImageFormat::Bmp,
             crate::theme_editor::bmp(raster.width, raster.height, &bgra),
         ));
-        if images.len() >= 32 {
-            images.remove(0);
-        }
-        images.push((raster, Arc::clone(&image)));
+        remember(&mut images, (raster, Arc::clone(&image)), 4);
         image
     })
 }
@@ -110,8 +213,9 @@ pub fn shaded(
     art: &ThemeArt,
     size: [f32; 2],
     sidebar: &ardia_theme::theme_art::ArtSidebar,
+    path: Option<&Path>,
 ) -> Arc<BackdropRaster> {
-    let base = raster(art, size);
+    let base = layers(art, size, path);
     if sidebar.shade.a == 0.0 {
         return base;
     }
@@ -140,13 +244,13 @@ pub fn shaded(
             }
         }
         let image = Arc::new(image);
-        if cache.len() >= 32 {
-            cache.remove(0);
-        }
-        cache.push((base, sidebar.clone(), Arc::clone(&image)));
+        remember(&mut cache, (base, sidebar.clone(), Arc::clone(&image)), 4);
         image
     })
 }
+
+#[cfg(test)]
+mod layer_tests;
 
 #[cfg(test)]
 mod tests {

@@ -143,7 +143,15 @@ impl FallbackBackdrop {
     }
 
     pub fn raster(&self, size: [f32; 2]) -> RgbaImage {
-        let [columns, rows] = Self::raster_size(size);
+        let [columns, rows] = self
+            .gradients
+            .raster
+            .as_ref()
+            .filter(|r| r.width.max(r.height) > RASTER_LONG_SIDE as usize)
+            .map_or_else(
+                || Self::raster_size(size),
+                |r| [r.width as u32, r.height as u32],
+            );
         let base = self.base_gradient(size);
         let inside = |index: u32, count: u32| index.saturating_sub(RASTER_BORDER).min(count - 1);
         RgbaImage::from_fn(
