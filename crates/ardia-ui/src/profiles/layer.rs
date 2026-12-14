@@ -448,7 +448,8 @@ impl PeopleLayer {
                 )
             });
         });
-        crate::theme_styler::open_draft(&self.window_id, target, sink, cx);
+        let window_id = self.window_id.clone();
+        cx.defer(move |cx| crate::theme_styler::open_draft(&window_id, target, sink, cx));
     }
 
     pub fn open_form_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {

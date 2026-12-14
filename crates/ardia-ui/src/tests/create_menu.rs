@@ -324,3 +324,57 @@ fn a_colour_dot_clears_the_preset_and_creates_a_plain_space(cx: &mut TestAppCont
         .unwrap();
     assert!(created.theme.is_none());
 }
+
+#[gpui::test]
+fn customize_theme_edits_a_draft_that_the_new_space_keeps(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    let before = browser.state();
+    let current = before
+        .window(browser.window.as_str())
+        .unwrap()
+        .profile_id
+        .clone();
+    let current_theme = before.profile(current.as_str()).unwrap().theme.clone();
+    let owner = people(&before)[0].clone();
+    for msg in item(&browser, "New Space…").msgs {
+        send(&browser, cx, msg);
+    }
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(800));
+    browser.redraw(cx);
+    browser.click(cx, "create-customize-theme");
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "theme-styler-panel").is_some());
+    browser.click(cx, "styler-preset-0");
+    browser.click(cx, "styler-done");
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "theme-styler-panel").is_none());
+    assert_eq!(
+        browser.state().profile(current.as_str()).unwrap().theme,
+        current_theme
+    );
+    assert!(browser.bounds(cx, "create-confirm").is_some());
+    browser.click(cx, "create-person-selector");
+    let selector = Box::leak(format!("create-person:{}", owner.key).into_boxed_str());
+    browser.click(cx, selector);
+    browser.typed(cx, "Custom");
+    browser.click(cx, "create-confirm");
+    let state = browser.state();
+    let created = state
+        .profiles
+        .values()
+        .find(|space| space.name == "Custom")
+        .unwrap();
+    assert_eq!(
+        created
+            .theme
+            .as_deref()
+            .unwrap()
+            .look
+            .art
+            .as_ref()
+            .unwrap()
+            .points,
+        crate::theme_styler::preset(0).points
+    );
+}
