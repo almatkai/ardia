@@ -19,6 +19,7 @@ use crate::primitives::text_input::{InputEvent, TextInput, focus_input};
 use crate::profiles::create::{
     self, CreateForm, SHEET_WIDTH, SUBTITLE, SWATCH_GAP, TITLE, chosen_name, selected_group,
 };
+use crate::profiles::create_page;
 use crate::profiles::{PROFILE_SYMBOLS, unused_profile_color};
 use crate::scale::px;
 
@@ -57,6 +58,7 @@ struct CreateSheet {
     form: CreateForm,
     moving: Vec<ardia_state::TabId>,
     _input: Subscription,
+    _typing: Option<Subscription>,
 }
 
 struct RenameSheet {
@@ -70,6 +72,7 @@ struct RenameSheet {
 struct Picker {
     profile: ProfileId,
     live_folder: Option<String>,
+    form: bool,
     view: Entity<IconPickerView>,
     _events: Subscription,
 }
@@ -217,9 +220,12 @@ impl PeopleLayer {
                 color: unused_profile_color(&state),
                 share: false,
                 share_with: current,
+                icon: None,
+                person: None,
             },
             moving,
             _input: subscription,
+            _typing: None,
         });
     }
 
@@ -233,15 +239,72 @@ impl PeopleLayer {
         }
         self.open_create(Vec::new(), window, cx);
         if let Some(sheet) = self.create.as_mut() {
-            let placeholder = match &kind {
-                CreateKind::Space(_) => "Space name",
-                _ => "Profile name",
+            let (page, person) = match &kind {
+                CreateKind::Space(person) => (create_page::PageKind::Space, Some(person.clone())),
+                _ => (create_page::PageKind::Person, None),
             };
+            sheet.form.person =
+                person.or_else(|| create_page::default_person(&state, self.window_id.as_str()));
+            let placeholder = create_page::copy(page).placeholder;
             sheet
                 .input
                 .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
             sheet.kind = kind;
         }
+        if let Some(sheet) = self.create.as_mut() {
+            sheet._typing = Some(cx.observe(&sheet.input, |_, _, cx| cx.notify()));
+        }
+    }
+
+    pub fn edit_form(&mut self, edit: impl FnOnce(&mut CreateForm), cx: &mut Context<Self>) {
+        if let Some(sheet) = self.create.as_mut() {
+            edit(&mut sheet.form);
+            cx.notify();
+        }
+    }
+
+    pub fn open_form_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(current) = self.create.as_ref().map(|sheet| sheet.form.icon.clone()) else {
+            return;
+        };
+        let p = self.look(window).p;
+        let viewport = window.viewport_size();
+        let room = Room {
+            width: crate::scale::points(viewport.width),
+            height: crate::scale::points(viewport.height),
+        };
+        let actions = picker_actions(ProfilePlace::Sidebar, current.as_deref());
+        let place_at = near_anchor(self.anchor.take(), picker::height(true), room);
+        let host = Arc::clone(&self.host);
+        let view = cx.new(|cx| {
+            IconPickerView::new(
+                host,
+                PickerSetup {
+                    current,
+                    symbols: PROFILE_SYMBOLS,
+                    actions,
+                    place: place_at,
+                    p,
+                },
+                window,
+                cx,
+            )
+        });
+        let events = cx.subscribe(&view, |layer, _, event, cx| {
+            if let IconPickerEvent::Choose(icon) = event {
+                let icon = icon.clone();
+                layer.edit_form(|form| form.icon = icon, cx);
+            }
+            layer.picker = None;
+            cx.notify();
+        });
+        self.picker = Some(Picker {
+            profile: ProfileId::default_profile(),
+            live_folder: None,
+            form: true,
+            view,
+            _events: events,
+        });
     }
 
     pub fn set_share(&mut self, on: bool, cx: &mut Context<Self>) {
@@ -271,7 +334,7 @@ impl PeopleLayer {
                 name: typed.trim().to_owned(),
             },
             CreateKind::Space(person) => Action::CreateSpace {
-                person: person.clone(),
+                person: sheet.form.person.clone().unwrap_or_else(|| person.clone()),
                 name: typed.trim().to_owned(),
             },
         };
@@ -283,6 +346,27 @@ impl PeopleLayer {
             .find(|id| !state.profile_order.contains(id))
             .cloned()
         {
+            if !matches!(sheet.kind, CreateKind::Legacy) {
+                self.host.dispatch(Action::UpdateProfile {
+                    profile: created.clone(),
+                    patch: ProfilePatch {
+                        color: Some(sheet.form.color),
+                        icon: matches!(sheet.kind, CreateKind::Space(_))
+                            .then(|| sheet.form.icon.clone()),
+                        ..ProfilePatch::default()
+                    },
+                });
+            }
+            if matches!(sheet.kind, CreateKind::Person)
+                && let Some(person) = ardia_state::people::person_of(&after, &created)
+            {
+                self.host.dispatch(Action::UpdatePerson {
+                    person: person.key,
+                    name: None,
+                    icon: Some(sheet.form.icon.clone()),
+                    color: Some(ardia_state::profiles::ColorChoice::Preset(sheet.form.color)),
+                });
+            }
             if matches!(sheet.kind, CreateKind::Legacy) && sheet.form.share {
                 let groups = create::groups(&state);
                 if let Some(with) = selected_group(&groups, sheet.form.share_with.as_ref())
@@ -428,6 +512,7 @@ impl PeopleLayer {
         self.picker = Some(Picker {
             profile,
             live_folder: None,
+            form: false,
             view,
             _events: events,
         });
@@ -518,6 +603,7 @@ impl PeopleLayer {
         self.picker = Some(Picker {
             profile: ProfileId::default_profile(),
             live_folder: Some(folder),
+            form: false,
             view,
             _events: events,
         });
@@ -547,30 +633,22 @@ impl PeopleLayer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if !matches!(sheet.kind, CreateKind::Legacy) {
-            let (title, confirm) = match sheet.kind {
-                CreateKind::Space(_) => ("New Space", "Create Space"),
-                _ => ("New Profile", "Create Profile"),
+            let kind = match sheet.kind {
+                CreateKind::Space(_) => create_page::PageKind::Space,
+                _ => create_page::PageKind::Person,
             };
-            return sheet_frame(
-                "create-profile",
+            let state = self.host.store().snapshot();
+            let sidebar = state.sidebar_width(None);
+            return create_page::render(
+                kind,
+                &sheet.form,
+                &sheet.input,
+                self.host.as_ref(),
+                &state,
+                self.window_id.as_str(),
+                sidebar,
                 p,
                 cx,
-                vec![
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(space::L))
-                        .child(create::title_block(title, None, p))
-                        .child(create::field(&sheet.input, p))
-                        .into_any_element(),
-                    actions(
-                        p,
-                        ("create-cancel", "Cancel"),
-                        ("create-confirm", confirm),
-                        cx.listener(|layer, _, _, cx| layer.close(cx)),
-                        cx.listener(|layer, _, window, cx| layer.submit_create(window, cx)),
-                    ),
-                ],
             );
         }
         let form = sheet.form.clone();
@@ -750,6 +828,7 @@ impl Render for PeopleLayer {
         let state = self.host.store().snapshot();
         if let Some(picker) = &self.picker
             && picker.live_folder.is_none()
+            && !picker.form
             && state.profile(picker.profile.as_str()).is_none()
         {
             self.picker = None;

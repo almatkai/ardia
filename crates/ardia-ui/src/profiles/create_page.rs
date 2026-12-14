@@ -1,0 +1,394 @@
+use ardia_state::model::SidebarSide;
+use ardia_state::people::{people, person_of};
+use ardia_state::profiles::ColorChoice;
+use ardia_state::{BrowserState, ProfileId};
+use ardia_theme::ProfileColor;
+use ardia_theme::tokens::{radius, space};
+use gpui::{
+    AnyElement, Context, Entity, FontWeight, IntoElement, ParentElement, SharedString, Styled, div,
+    prelude::*,
+};
+
+use crate::host::UiHost;
+use crate::look::Palette;
+use crate::primitives::a11y::{Accessible, Role};
+use crate::primitives::controls::{ButtonKind, PushButton};
+use crate::primitives::text_input::TextInput;
+use crate::primitives::tokens::{line_height, type_size};
+use crate::profiles::create::{self, CreateForm, SWATCH_GAP};
+use crate::profiles::layer::PeopleLayer;
+use crate::scale::px;
+
+pub const PAGE_MIN_WIDTH: f32 = 272.0;
+pub const PAGE_MAX_WIDTH: f32 = 340.0;
+pub const PREVIEW_SIZE: f32 = 22.0;
+pub const CHOICE_SIZE: f32 = 30.0;
+pub const CHOICE_GAP: f32 = 4.0;
+pub const PERSON_ROW: f32 = 30.0;
+pub const PERSON_BADGE: f32 = 18.0;
+
+pub const SPACE_ICONS: [&str; 15] = [
+    "💼", "🏠", "🎨", "📚", "🎮", "🎧", "✈️", "🧪", "💡", "🛒", "🌿", "🍳", "🏃", "⭐", "🔥",
+];
+pub const PERSON_ICONS: [&str; 15] = [
+    "😎", "🦊", "🐻", "🐼", "🐱", "🐶", "🦁", "🐸", "🐙", "🦄", "🤖", "👾", "🌙", "⚡", "☕",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageKind {
+    Space,
+    Person,
+}
+
+pub struct Copy {
+    pub title: &'static str,
+    pub subtitle: &'static str,
+    pub placeholder: &'static str,
+    pub confirm: &'static str,
+}
+
+pub fn copy(kind: PageKind) -> Copy {
+    match kind {
+        PageKind::Space => Copy {
+            title: "Create a Space",
+            subtitle: "Separate your tabs for life, work and projects. Spaces share this profile's logins and Favorites.",
+            placeholder: "Space name",
+            confirm: "Create Space",
+        },
+        PageKind::Person => Copy {
+            title: "Create a Profile",
+            subtitle: "A profile is a separate person, with their own logins, accounts and Favorites.",
+            placeholder: "Profile name",
+            confirm: "Create Profile",
+        },
+    }
+}
+
+pub fn icons(kind: PageKind) -> &'static [&'static str] {
+    match kind {
+        PageKind::Space => &SPACE_ICONS,
+        PageKind::Person => &PERSON_ICONS,
+    }
+}
+
+pub fn page_width(sidebar: f32) -> f32 {
+    sidebar.clamp(PAGE_MIN_WIDTH, PAGE_MAX_WIDTH)
+}
+
+pub fn default_person(state: &BrowserState, window: &str) -> Option<String> {
+    state
+        .window(window)
+        .and_then(|w| person_of(state, &w.profile_id))
+        .or_else(|| people(state).into_iter().next())
+        .map(|person| person.key)
+}
+
+fn preview(
+    host: &dyn UiHost,
+    state: &BrowserState,
+    seed: Option<&ProfileId>,
+    name: &str,
+    form: &CreateForm,
+    size: f32,
+) -> Option<AnyElement> {
+    let seed = seed
+        .and_then(|id| state.profile(id.as_str()))
+        .or_else(|| state.profiles.values().next())?;
+    let mut badge = seed.as_ref().clone();
+    badge.name = if name.trim().is_empty() {
+        "?".to_owned()
+    } else {
+        name.trim().to_owned()
+    };
+    badge.icon = form.icon.clone();
+    badge.color = ColorChoice::Preset(form.color);
+    Some(crate::profiles::profile_badge(host, &badge, size))
+}
+
+fn label(text: &'static str, p: &Palette) -> AnyElement {
+    div()
+        .text_size(px(type_size::small()))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.text_secondary)
+        .child(crate::i18n::t(text))
+        .into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render(
+    kind: PageKind,
+    form: &CreateForm,
+    input: &Entity<TextInput>,
+    host: &dyn UiHost,
+    state: &BrowserState,
+    window_id: &str,
+    sidebar_width: f32,
+    p: &Palette,
+    cx: &mut Context<PeopleLayer>,
+) -> AnyElement {
+    let words = copy(kind);
+    let typed = input.read(cx).text().to_owned();
+    let seed = state.window(window_id).map(|w| w.profile_id.clone());
+    let right = state.settings.sidebar_side == SidebarSide::Right;
+
+    let name_row = div()
+        .flex()
+        .items_center()
+        .gap(px(space::S))
+        .child(
+            div()
+                .flex_none()
+                .size(px(CHOICE_SIZE))
+                .rounded(px(radius::control()))
+                .border(px(1.))
+                .border_color(p.field_border)
+                .flex()
+                .items_center()
+                .justify_center()
+                .children(preview(
+                    host,
+                    state,
+                    seed.as_ref(),
+                    &typed,
+                    form,
+                    PREVIEW_SIZE,
+                )),
+        )
+        .child(div().flex_1().min_w_0().child(create::field(input, p)));
+
+    let chosen = form.icon.clone();
+    let icon_grid = div()
+        .flex()
+        .flex_wrap()
+        .gap(px(CHOICE_GAP))
+        .children(icons(kind).iter().map(|emoji| {
+            let emoji = *emoji;
+            let on = chosen.as_deref() == Some(emoji);
+            div()
+                .id(SharedString::from(format!("create-icon:{emoji}")))
+                .debug_selector(move || format!("create-icon:{emoji}"))
+                .a11y_raw(Role::Button, SharedString::from(emoji))
+                .size(px(CHOICE_SIZE))
+                .rounded(px(radius::control()))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(type_size::large()))
+                .cursor_pointer()
+                .when(on, |this| {
+                    this.bg(p.row_selected)
+                        .border(px(1.))
+                        .border_color(p.field_border)
+                })
+                .when(!on, |this| this.hover(|s| s.bg(p.row_hover)))
+                .child(emoji)
+                .on_click(cx.listener(move |layer, _, _, cx| {
+                    layer.edit_form(
+                        |form| {
+                            form.icon = if form.icon.as_deref() == Some(emoji) {
+                                None
+                            } else {
+                                Some(emoji.to_owned())
+                            }
+                        },
+                        cx,
+                    )
+                }))
+        }))
+        .child(
+            div()
+                .id("create-icon-more")
+                .debug_selector(|| "create-icon-more".into())
+                .a11y_raw(Role::Button, crate::i18n::t("More Icons"))
+                .h(px(CHOICE_SIZE))
+                .px(px(space::S))
+                .rounded(px(radius::control()))
+                .flex()
+                .items_center()
+                .text_size(px(type_size::small()))
+                .text_color(p.text_secondary)
+                .cursor_pointer()
+                .hover(|s| s.bg(p.row_hover))
+                .child(crate::i18n::t("More…"))
+                .on_click(cx.listener(|layer, _, window, cx| layer.open_form_picker(window, cx))),
+        );
+
+    let person_list = (kind == PageKind::Space).then(|| {
+        let picked = form.person.clone();
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .child(label("Profile", p))
+            .children(people(state).into_iter().map(|person| {
+                let on = picked.as_deref() == Some(person.key.as_str());
+                let key = person.key.clone();
+                let mut badge = person
+                    .spaces
+                    .first()
+                    .and_then(|id| state.profile(id.as_str()))
+                    .map(|space| space.as_ref().clone());
+                if let Some(badge) = badge.as_mut() {
+                    badge.name = person.name.clone();
+                    badge.icon = person.icon.clone();
+                    badge.color = person.color.clone();
+                }
+                div()
+                    .id(SharedString::from(format!("create-person:{}", person.key)))
+                    .debug_selector({
+                        let key = person.key.clone();
+                        move || format!("create-person:{key}")
+                    })
+                    .a11y_raw(Role::Button, SharedString::from(person.name.clone()))
+                    .h(px(PERSON_ROW))
+                    .px(px(space::S))
+                    .rounded(px(radius::control()))
+                    .flex()
+                    .items_center()
+                    .gap(px(space::S))
+                    .cursor_pointer()
+                    .when(on, |this| this.bg(p.row_selected))
+                    .when(!on, |this| this.hover(|s| s.bg(p.row_hover)))
+                    .children(badge.map(|b| crate::profiles::profile_badge(host, &b, PERSON_BADGE)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(type_size::body()))
+                            .text_color(p.text)
+                            .child(person.name),
+                    )
+                    .when(on, |this| {
+                        this.child(crate::primitives::icons::icon(
+                            crate::primitives::icons::Icon::Check,
+                            12.,
+                            p.text_secondary,
+                        ))
+                    })
+                    .on_click(cx.listener(move |layer, _, _, cx| {
+                        let key = key.clone();
+                        layer.edit_form(move |form| form.person = Some(key), cx)
+                    }))
+            }))
+    });
+
+    let color = form.color;
+    let swatches = div()
+        .flex()
+        .flex_col()
+        .gap(px(space::S))
+        .child(label("Theme", p))
+        .child(div().flex().flex_wrap().gap(px(SWATCH_GAP)).children(
+            ProfileColor::ALL.into_iter().map(|choice| {
+                create::swatch(choice, color == choice)
+                    .id(SharedString::from(format!("create-color:{}", choice.key())))
+                    .debug_selector(move || format!("create-color:{}", choice.key()))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |layer, _, _, cx| {
+                        layer.edit_form(|form| form.color = choice, cx)
+                    }))
+            }),
+        ));
+
+    let buttons = div()
+        .flex()
+        .flex_col()
+        .gap(px(space::S))
+        .child(
+            div().debug_selector(|| "create-confirm".into()).child(
+                PushButton::new("create-confirm", words.confirm, p)
+                    .kind(ButtonKind::Primary)
+                    .disabled(typed.trim().is_empty())
+                    .on_click(cx.listener(|layer, _, window, cx| layer.submit_create(window, cx))),
+            ),
+        )
+        .child(
+            div().debug_selector(|| "create-cancel".into()).child(
+                PushButton::new("create-cancel", "Cancel", p)
+                    .on_click(cx.listener(|layer, _, _, cx| layer.close(cx))),
+            ),
+        );
+
+    let page = div()
+        .id("create-page")
+        .debug_selector(|| "create-profile".into())
+        .a11y(Role::Dialog, crate::i18n::t(words.title))
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .when(right, |this| this.right_0())
+        .when(!right, |this| this.left_0())
+        .w(px(page_width(sidebar_width)))
+        .bg(p.panel)
+        .border_color(p.panel_border)
+        .when(right, |this| this.border_l(px(1.)))
+        .when(!right, |this| this.border_r(px(1.)))
+        .occlude()
+        .on_click(|_, _, cx| cx.stop_propagation())
+        .flex()
+        .flex_col()
+        .px(px(space::XL))
+        .pt(px(44.))
+        .pb(px(space::XL))
+        .gap(px(space::L))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(space::S))
+                .child(
+                    div()
+                        .text_size(px(type_size::title()))
+                        .line_height(px(line_height::title()))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .child(crate::i18n::t(words.title)),
+                )
+                .child(
+                    div()
+                        .text_center()
+                        .text_size(px(type_size::small()))
+                        .line_height(px(line_height::body()))
+                        .text_color(p.text_secondary)
+                        .child(crate::i18n::t(words.subtitle)),
+                ),
+        )
+        .child(name_row)
+        .child(icon_grid)
+        .children(person_list)
+        .child(swatches)
+        .child(div().flex_1())
+        .child(buttons);
+
+    div()
+        .id("create-page-scrim")
+        .absolute()
+        .inset_0()
+        .bg(p.scrim)
+        .occlude()
+        .child(crate::content::web_slot::page_cover())
+        .on_click(cx.listener(|layer, _, _, cx| layer.close(cx)))
+        .child(page)
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_takes_the_sidebar_width_within_bounds() {
+        assert_eq!(page_width(200.0), PAGE_MIN_WIDTH);
+        assert_eq!(page_width(300.0), 300.0);
+        assert_eq!(page_width(600.0), PAGE_MAX_WIDTH);
+    }
+
+    #[test]
+    fn spaces_and_profiles_offer_different_icons() {
+        assert_ne!(icons(PageKind::Space), icons(PageKind::Person));
+        assert_eq!(copy(PageKind::Space).confirm, "Create Space");
+        assert_eq!(copy(PageKind::Person).confirm, "Create Profile");
+    }
+}
