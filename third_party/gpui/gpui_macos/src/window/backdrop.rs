@@ -21,7 +21,7 @@ use objc2_app_kit::{
 };
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGBitmapContextGetBytesPerRow,
-    CGBitmapContextGetData, CGColor, CGColorSpace, CGImageAlphaInfo,
+    CGBitmapContextGetData, CGColor, CGColorSpace, CGImage, CGImageAlphaInfo,
     kCGColorSpaceExtendedDisplayP3, kCGColorSpaceExtendedSRGB, kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
@@ -491,7 +491,8 @@ impl LayerStack {
                         CGImageAlphaInfo::PremultipliedLast.0,
                     ) {
                         if let Some(image) = CGBitmapContextCreateImage(Some(&context)) {
-                            let _: () = msg_send![&*self.raster, setContents: &*image];
+                            let contents: *const AnyObject = (&*image as *const CGImage).cast();
+                            let _: () = msg_send![&*self.raster, setContents: contents];
                         }
                     }
                 }
