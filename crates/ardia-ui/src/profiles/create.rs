@@ -90,7 +90,7 @@ pub fn title_block(title: &'static str, subtitle: Option<&'static str>, p: &Pale
                 .line_height(px(crate::primitives::tokens::line_height::title()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
-                .child(title),
+                .child(crate::i18n::t(title)),
         )
         .when_some(subtitle, |this, subtitle| {
             this.child(
@@ -99,7 +99,7 @@ pub fn title_block(title: &'static str, subtitle: Option<&'static str>, p: &Pale
                     .text_size(px(crate::primitives::tokens::type_size::small()))
                     .line_height(px(crate::primitives::tokens::line_height::body()))
                     .text_color(p.text_secondary)
-                    .child(subtitle),
+                    .child(crate::i18n::t(subtitle)),
             )
         })
         .into_any_element()

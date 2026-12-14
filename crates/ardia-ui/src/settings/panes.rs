@@ -3419,6 +3419,7 @@ fn custom_control(view: &SettingsWindowView, row: &'static Row, which: Custom) -
         Custom::SyncSection
         | Custom::SyncSectionPart
         | Custom::ProfileBar
+        | Custom::People
         | Custom::ProfileColour
         | Custom::Containers
         | Custom::TabIndicator
@@ -3674,7 +3675,7 @@ fn inline_row(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
         }
         Control::Button(label, action) => {
             let destructive = matches!(action, Act::DeleteProfile);
-            let disabled = destructive && view.state.profile_order.len() <= 1;
+            let disabled = destructive && ardia_state::people::people(&view.state).len() <= 1;
             let primary = row.id == "general.defaultBrowser";
             let button = div()
                 .debug_selector(move || format!("button:{}", row.id))
@@ -3746,6 +3747,7 @@ fn standalone(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
             .child(sync_section(view))
             .into_any_element(),
         Control::Custom(Custom::ProfileBar) => profile_bar(view),
+        Control::Custom(Custom::People) => crate::settings::people::list(view),
         Control::Custom(Custom::ProfileColour) => profile_colour(view, row),
         Control::Custom(Custom::Containers) => crate::settings::containers::section(view, row),
         Control::Custom(Custom::TabIndicator) => tab_indicator(view, row),

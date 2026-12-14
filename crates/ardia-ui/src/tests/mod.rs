@@ -112,6 +112,7 @@ mod settings_destinations;
 mod settings_engines;
 mod settings_extensions;
 mod settings_extras;
+mod settings_people;
 mod settings_platform_search;
 mod settings_profiles;
 mod settings_reopen;

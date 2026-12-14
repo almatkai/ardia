@@ -214,8 +214,10 @@ The new layer is a small, separately stored **profile record** (name, icon, colo
 - The old "Share data with…" choice in Create Profile goes away, because it's now "New Space" inside a profile.
 - Search keywords go in `settings/keyword_phrases.json`.
 
-- [ ] Write the tests first (copy `src/tests/settings_profiles.rs`), then implement, check and record a video.
-- [ ] Commit `Settings: profiles and their spaces`.
+- [x] Write the tests first (copy `src/tests/settings_profiles.rs`), then implement and check. Video not recorded (no app launch).
+- [x] Commit `Settings: profiles and their spaces`.
+
+**P5 notes (2026-12-14):** the list lives in `settings/people.rs` (row `profiles.people`). Delete Profile confirms with space and tab counts and dispatches `DeletePerson`; Delete Space is disabled for a profile's only space and for the last profile. The per-space colour row was dropped from the list: it reused `theme_section::swatches`, whose fixed element ids clashed with the existing "This profile › Colour" row on the same page. Colour is still set there for the selected space. Create Profile no longer offers data sharing. Checks: fmt, lint, strict clippy and all ardia-state and ardia-ui tests pass locally (runtime shaders, ast-grep 0.51.3).
 
 ### Task P6: Wording (English UI)
 - [ ] Every user-visible "Profile" that means today's sidebar page becomes "Space". "Profile" now means the person.

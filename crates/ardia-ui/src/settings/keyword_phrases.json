@@ -24,6 +24,7 @@
   "general.importBrowser": ["migrate", "switch", "transfer", "import from another browser", "setup code", "demo", "ardia.dev", "preset", "arc", "layout", "apply a setup code"],
   "general.redoSetup": ["onboarding", "setup", "redo", "welcome", "start over", "walkthrough", "first run"],
   "profiles.profiles": ["create profile", "new profile", "delete profile", "reorder", "work", "personal", "drag", "switch profiles", "profile settings"],
+  "profiles.people": ["new space", "delete space", "rename space", "new profile", "delete profile", "rename profile", "profile spaces", "favorites logins", "spaces", "logins", "cookies", "favorites"],
   "profiles.containers": ["container", "isolated site data", "separate cookies", "sign-ins"],
   "profiles.containerIndicator": ["tab indicator", "container indicator", "tint", "lines", "glossy"],
   "profiles.themeColor": ["theme", "theme colour", "theme color", "color", "gradient", "custom theme", "custom colour", "edit theme", "reset theme", "intensity", "pass-through blur", "noise", "grain", "direction", "tint"],

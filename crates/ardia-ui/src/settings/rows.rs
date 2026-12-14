@@ -161,6 +161,7 @@ pub enum Custom {
     SidebarTextSize,
     DefaultPageZoom,
     ProfileBar,
+    People,
     ProfileColour,
     Containers,
     TabIndicator,
@@ -297,6 +298,7 @@ impl Row {
                 | Control::Custom(
                     Custom::SyncSection
                         | Custom::ProfileBar
+                        | Custom::People
                         | Custom::ProfileColour
                         | Custom::Containers
                         | Custom::TabIndicator
@@ -879,6 +881,8 @@ pub const ROWS: &[Row] = &[
         .keys("clear history cookies cache delete data"),
     row("profiles.deleteProfile", Profiles, "Data", "Delete profile", Button("Delete…", Act::DeleteProfile))
         .explains("Removes its tabs, history, bookmarks and site data."),
+    row("profiles.people", Profiles, "Profiles and spaces", "Profiles and spaces", Control::Custom(C::People))
+        .keys("new space delete space rename profile profile spaces favorites logins"),
     row("profiles.defaultProfile", Profiles, "All profiles", "Default profile", Control::Custom(C::DefaultProfile))
         .says("Used for new windows.")
         .keys("new window"),

@@ -14,13 +14,12 @@ use crate::icon_picker::{
     tokens as picker,
 };
 use crate::look::{Look, Palette};
-use crate::primitives::controls::{ButtonKind, PushButton, Toggle};
+use crate::primitives::controls::{ButtonKind, PushButton};
 use crate::primitives::text_input::{InputEvent, TextInput, focus_input};
 use crate::profiles::create::{
     self, CreateForm, SHEET_WIDTH, SUBTITLE, SWATCH_GAP, TITLE, chosen_name, selected_group,
-    share_description, share_title,
 };
-use crate::profiles::{PROFILE_SYMBOLS, tokens, unused_profile_color};
+use crate::profiles::{PROFILE_SYMBOLS, unused_profile_color};
 use crate::scale::px;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +35,7 @@ pub enum PeopleMsg {
     CreateSpace(String),
     CreateProfileMovingTabs(Vec<ardia_state::TabId>),
     Rename(ProfileId),
+    RenamePerson(String),
     OpenIconPicker {
         profile: ProfileId,
         place: ProfilePlace,
@@ -61,6 +61,7 @@ struct CreateSheet {
 
 struct RenameSheet {
     profile: ProfileId,
+    person: Option<String>,
     live_folder: Option<String>,
     input: Entity<TextInput>,
     _input: Subscription,
@@ -154,6 +155,20 @@ impl PeopleLayer {
             }
             PeopleMsg::CreateProfileMovingTabs(tabs) => self.open_create(tabs, window, cx),
             PeopleMsg::Rename(profile) => self.open_rename(profile, window, cx),
+            PeopleMsg::RenamePerson(key) => {
+                let person = ardia_state::people::people(&self.host.store().snapshot())
+                    .into_iter()
+                    .find(|person| person.key == key);
+                if let Some(person) = person {
+                    self.open_rename(person.spaces[0].clone(), window, cx);
+                    if let Some(sheet) = self.rename.as_mut() {
+                        sheet.person = Some(key);
+                        sheet
+                            .input
+                            .update(cx, |input, cx| input.set_text(person.name, true, cx));
+                    }
+                }
+            }
             PeopleMsg::OpenIconPicker { profile, place } => {
                 self.open_picker(profile, place, window, cx)
             }
@@ -210,10 +225,10 @@ impl PeopleLayer {
 
     fn open_named(&mut self, kind: CreateKind, window: &mut Window, cx: &mut Context<Self>) {
         let state = self.host.store().snapshot();
-        if state
-            .window(self.window_id.as_str())
-            .is_none_or(|window| window.kind == ardia_state::windows::WindowKind::Incognito)
-        {
+        if state.window(self.window_id.as_str()).map_or(
+            self.window_id.as_str() != crate::settings::SETTINGS_PEOPLE_WINDOW,
+            |window| window.kind == ardia_state::windows::WindowKind::Incognito,
+        ) {
             return;
         }
         self.open_create(Vec::new(), window, cx);
@@ -318,6 +333,7 @@ impl PeopleLayer {
         focus_input(&input, window, cx);
         self.rename = Some(RenameSheet {
             profile,
+            person: None,
             live_folder: None,
             input,
             _input: subscription,
@@ -333,6 +349,18 @@ impl PeopleLayer {
             if !name.is_empty() {
                 self.host
                     .live_command(ardia_state::live::LiveCommand::Rename { folder, name });
+            }
+            cx.notify();
+            return;
+        }
+        if let Some(person) = sheet.person {
+            if !name.is_empty() {
+                self.host.dispatch(Action::UpdatePerson {
+                    person,
+                    name: Some(name),
+                    icon: None,
+                    color: None,
+                });
             }
             cx.notify();
             return;
@@ -428,6 +456,7 @@ impl PeopleLayer {
         focus_input(&input, window, cx);
         self.rename = Some(RenameSheet {
             profile: ProfileId::default_profile(),
+            person: None,
             live_folder: Some(folder),
             input,
             _input: subscription,
@@ -544,11 +573,7 @@ impl PeopleLayer {
                 ],
             );
         }
-        let state = self.host.store().snapshot();
-        let groups = create::groups(&state);
-        let single = groups.len() == 1;
         let form = sheet.form.clone();
-        let selected = selected_group(&groups, form.share_with.as_ref()).map(|g| g.data_id.clone());
         let swatches = div().flex().flex_wrap().gap(px(SWATCH_GAP)).children(
             ProfileColor::ALL.into_iter().map(|color| {
                 create::swatch(color, form.color == color)
@@ -562,100 +587,6 @@ impl PeopleLayer {
                     }))
             }),
         );
-        let toggle = Toggle::new("create-share", form.share, p).on_toggle({
-            let weak = cx.entity().downgrade();
-            move |on, _, cx| {
-                let _ = weak.update(cx, |layer, cx| {
-                    if let Some(sheet) = layer.create.as_mut() {
-                        sheet.form.share = on;
-                        cx.notify();
-                    }
-                });
-            }
-        });
-        let share_row = div()
-            .min_h(px(40.))
-            .px(px(space::L))
-            .py(px(space::M))
-            .flex()
-            .items_center()
-            .gap(px(space::L))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_size(px(crate::primitives::tokens::type_size::body()))
-                            .text_color(p.text)
-                            .child(share_title(single)),
-                    )
-                    .when(form.share, |this| {
-                        this.child(
-                            div()
-                                .mt(px(space::XXS))
-                                .text_size(px(crate::primitives::tokens::type_size::caption()))
-                                .line_height(px(crate::primitives::tokens::line_height::caption()))
-                                .text_color(p.text_secondary)
-                                .child(share_description(single)),
-                        )
-                    }),
-            )
-            .child(toggle);
-        let group_list = (form.share && !single).then(|| {
-            div().p(px(space::L)).child(
-                div()
-                    .rounded(px(radius::tile()))
-                    .bg(p.field)
-                    .border(px(1.))
-                    .border_color(p.field_border)
-                    .overflow_hidden()
-                    .children(groups.iter().enumerate().map(|(i, group)| {
-                        let first = group.profile_ids.first().cloned();
-                        let on = selected.as_deref() == Some(group.data_id.as_str());
-                        div()
-                            .id(SharedString::from(format!(
-                                "create-share:{}",
-                                group.data_id
-                            )))
-                            .when(i > 0, |this| this.border_t(px(1.)).border_color(p.divider))
-                            .h(px(tokens::SHARE_ROW_HEIGHT))
-                            .px(px(space::ML))
-                            .flex()
-                            .items_center()
-                            .gap(px(space::ML))
-                            .on_click(cx.listener(move |layer, _, _, cx| {
-                                if let Some(sheet) = layer.create.as_mut() {
-                                    sheet.form.share_with = first.clone();
-                                    cx.notify();
-                                }
-                            }))
-                            .child(create::radio(on, p))
-                            .child(create::color_stack(
-                                &create::group_swatches(&state, group),
-                                p.dark,
-                            ))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(crate::primitives::tokens::type_size::body()))
-                                    .text_color(p.text)
-                                    .child(create::group_label(&state, group)),
-                            )
-                    })),
-            )
-        });
-        let group = div()
-            .rounded(px(radius::panel()))
-            .bg(p.group_box)
-            .border(px(1.))
-            .border_color(p.group_stroke)
-            .overflow_hidden()
-            .child(share_row)
-            .children(group_list);
         sheet_frame(
             "create-profile",
             p,
@@ -674,7 +605,6 @@ impl PeopleLayer {
                             .child(create::field(&sheet.input, p))
                             .child(swatches),
                     )
-                    .child(group)
                     .into_any_element(),
                 actions(
                     p,
@@ -705,8 +635,10 @@ impl PeopleLayer {
                     .child(create::title_block(
                         if sheet.live_folder.is_some() {
                             "Rename Live Folder"
-                        } else {
+                        } else if sheet.person.is_some() {
                             "Rename Profile"
+                        } else {
+                            "Rename Space"
                         },
                         None,
                         p,
@@ -742,11 +674,17 @@ fn actions(
         .items_center()
         .gap(px(space::M))
         .child(div().flex_1())
-        .child(PushButton::new(cancel.0, cancel.1, p).on_click(on_cancel))
         .child(
-            PushButton::new(confirm.0, confirm.1, p)
-                .kind(ButtonKind::Primary)
-                .on_click(on_confirm),
+            div()
+                .debug_selector(move || cancel.0.into())
+                .child(PushButton::new(cancel.0, cancel.1, p).on_click(on_cancel)),
+        )
+        .child(
+            div().debug_selector(move || confirm.0.into()).child(
+                PushButton::new(confirm.0, confirm.1, p)
+                    .kind(ButtonKind::Primary)
+                    .on_click(on_confirm),
+            ),
         )
         .into_any_element()
 }
