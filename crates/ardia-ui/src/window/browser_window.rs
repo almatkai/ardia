@@ -1065,6 +1065,11 @@ impl BrowserWindowView {
         }
         let now = crate::sidebar::motion_clock::now();
         let switched = browser.profile_id != self.shown_profile;
+        let create_landing = switched
+            && crate::sidebar::create_slide::take_landing(
+                self.window_id.as_str(),
+                &browser.profile_id,
+            );
         if self
             .look
             .refresh(&self.state, self.window_id.as_str(), window.appearance())
@@ -1073,7 +1078,7 @@ impl BrowserWindowView {
             self.sync_key_appearance(window, cx);
             self.backdrop.aim(
                 self.backdrop_spec(window, cx),
-                switched && !self.reduce_motion(cx),
+                switched && !create_landing && !self.reduce_motion(cx),
                 now,
             );
         }
@@ -1091,7 +1096,7 @@ impl BrowserWindowView {
             self.shown_profile = browser.profile_id.clone();
             crate::press_telemetry::profile_switched(&browser, self.state.profiles.len(), window);
             crate::sidebar::drag::note_profile_shown(self.window_id.as_str(), &browser.profile_id);
-            let animate = !self.reduce_motion(cx);
+            let animate = !create_landing && !self.reduce_motion(cx);
             if let Some(to) =
                 to.filter(|_| browser.kind != ardia_state::windows::WindowKind::Incognito)
             {
@@ -2827,6 +2832,17 @@ impl BrowserWindowView {
             return;
         };
         let current = browser.profile_id.clone();
+        if let Some((spec, gradients)) = crate::sidebar::create_slide::backdrop(
+            &self.state,
+            self.window_id.as_str(),
+            window,
+            crate::window::looks_active_in(window, cx),
+            backdrop_frame(window, self.layout.as_ref()),
+        ) {
+            self.backdrop.aim(spec, false, now);
+            self.backdrop.override_gradients(Some(gradients));
+            return;
+        }
         let between = crate::sidebar::pager::pager_position(self.window_id.as_str(), now)
             .and_then(|position| {
                 crate::sidebar::pager::tint_between(
@@ -5439,6 +5455,9 @@ impl BrowserWindowView {
     ) -> impl IntoElement + use<> {
         let now = crate::sidebar::motion_clock::now();
         crate::sidebar::motion_clock::note_still(cx.reduce_motion());
+        if crate::sidebar::create_slide::step(self.window_id.as_str(), cx) {
+            window.request_interactive_frame();
+        }
         crate::primitives::retired_images::drain_retired(cx);
         if self.ui.menu.is_none()
             && let Some(target) = self.take_menu_focus_target(window, cx)
@@ -5560,6 +5579,11 @@ impl BrowserWindowView {
         } else {
             layout.reserve_side_panel_room(extension_room);
         }
+        crate::sidebar::create_slide::available(
+            self.window_id.as_str(),
+            layout.layout != EffectiveLayout::TopStrip
+                && (layout.sidebar.is_some() || layout.peek.is_some()),
+        );
         self.pager_tint(window, cx, now);
         let fading = self.sync_platform(&layout, window, cx, now);
         let sliding = self.profile_slide(now);

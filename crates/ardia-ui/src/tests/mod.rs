@@ -24,6 +24,7 @@ mod container_menus;
 mod control_pill;
 mod corner_plate_overlays;
 mod create_menu;
+mod create_slide;
 mod download_files;
 mod downloads_drag;
 mod downloads_press;

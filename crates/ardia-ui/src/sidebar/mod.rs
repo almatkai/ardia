@@ -5,6 +5,7 @@ pub mod clean_up_upsell;
 pub mod clear_divider;
 pub mod completed_footer;
 pub mod create_menu;
+pub mod create_slide;
 pub mod dock_drag;
 pub mod drag;
 pub mod drag_motion;
@@ -1680,6 +1681,9 @@ fn anchored_top_apps(c: &Chrome, slots: &[Option<usize>], page_height: f32) -> O
 }
 
 fn pages(c: &Chrome, position: f32, index: Option<usize>, page_height: f32) -> AnyElement {
+    if let Some(draft) = create_slide::frame(c.window.id.as_str(), c.layout.sidebar_width) {
+        return create_slide::pages(c, draft, page_height);
+    }
     let width = c.layout.sidebar_width;
     let current = c.window.profile_id.clone();
     let order = ardia_state::people::space_order(c.state, &current);
@@ -1933,6 +1937,17 @@ pub(crate) fn swipe_handler(
     let host = std::sync::Arc::clone(c.host);
     let redraw = crate::window::panes::redraw_here();
     move |event, window, cx| {
+        if create_slide::active(window_id.as_str()) {
+            if event.gesture_phase == gpui::ScrollPhase::Changed
+                && event.momentum_phase == gpui::ScrollPhase::None
+                && let ScrollDelta::Pixels(delta) = event.delta
+                && crate::scale::points(delta.x) > crate::scale::points(delta.y).abs().max(4.0)
+            {
+                create_slide::cancel(window_id.as_str(), None, cx.reduce_motion());
+                redraw.run(window, cx);
+            }
+            return;
+        }
         if !enabled {
             return;
         }

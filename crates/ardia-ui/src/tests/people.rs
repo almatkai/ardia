@@ -1,7 +1,7 @@
 use ardia_state::ProfileId;
 use gpui::{AppContext as _, TestAppContext};
 
-use super::support::{Browser, send_and_park as send};
+use super::support::{Browser, SteppedClock, send_and_park as send};
 use crate::msg::Msg;
 use crate::profiles::layer::{PeopleMsg, ProfilePlace};
 
@@ -44,9 +44,14 @@ fn new_profile_opens_the_sheet_and_creates_and_switches(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn escape_cancels_the_create_sheet(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
     let browser = Browser::open(cx);
     send(&browser, cx, Msg::command("newProfile"));
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(50));
+    browser.redraw(cx);
     browser.keys(cx, "escape");
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(800));
+    browser.redraw(cx);
     assert!(!people(&browser, cx, |layer| layer.is_open()));
     assert_eq!(browser.state().profile_order.len(), 1);
 }
