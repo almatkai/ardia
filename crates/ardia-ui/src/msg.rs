@@ -18,6 +18,7 @@ pub enum MenuTarget {
     StripFolder(GroupId),
     Profile,
     NewTab,
+    Create,
     CastSource(TabId),
     Extensions,
     Extension(String),

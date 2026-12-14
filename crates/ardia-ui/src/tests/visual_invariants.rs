@@ -713,7 +713,13 @@ fn chrome_surfaces_and_narrow_sidebar_never_overflow_or_clip(cx: &mut TestAppCon
                 } else {
                     ardia_theme::layout::sidebar::INSET
                 };
-                let room = sidebar_w - 2.0 * side_room;
+                let spaces = inactive_widths.len() + 1;
+                let room = if crate::sidebar::footer::create_fits(sidebar_w, side_room, spaces, 1.0)
+                {
+                    sidebar_w - side_room - crate::sidebar::footer::side_room_beside_downloads()
+                } else {
+                    sidebar_w - 2.0 * side_room
+                };
                 if let Err(err) = check_active_switcher_icon(
                     f32::from(active_bounds.size.width),
                     &inactive_widths,

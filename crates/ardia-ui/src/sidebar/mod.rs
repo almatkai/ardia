@@ -4,6 +4,7 @@ pub mod away_title;
 pub mod clean_up_upsell;
 pub mod clear_divider;
 pub mod completed_footer;
+pub mod create_menu;
 pub mod dock_drag;
 pub mod drag;
 pub mod drag_motion;

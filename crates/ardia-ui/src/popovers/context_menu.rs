@@ -457,6 +457,7 @@ pub fn menu_entries(c: &Chrome, target: &MenuTarget) -> Option<Vec<MenuEntry>> {
             profile,
             crate::profiles::menu::anchor_at(c.ui.menu.as_ref().map(|menu| menu.1)),
         ),
+        MenuTarget::Create => crate::sidebar::create_menu::menu(state, window),
         MenuTarget::NewTab => menu_items::with_symbols(
             menu_items::sidebar_menu_with(
                 state,
@@ -789,7 +790,7 @@ pub fn entries_menu_with(
 pub fn takes_keyboard_focus(target: &MenuTarget) -> bool {
     matches!(
         target,
-        MenuTarget::App | MenuTarget::Profile | MenuTarget::PaneToolbar(_)
+        MenuTarget::App | MenuTarget::Profile | MenuTarget::Create | MenuTarget::PaneToolbar(_)
     )
 }
 
