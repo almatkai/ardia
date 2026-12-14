@@ -364,6 +364,22 @@ fn mark(
     }
 }
 
+pub fn create_fits(width: f32, left_room: f32, spaces: usize, pixel: f32) -> bool {
+    spaces as f32 * on_pixel_grid(switcher_cell(false), pixel)
+        <= width - left_room.max(sidebar::INSET) - side_room_beside_downloads()
+}
+
+pub fn create_shown(c: &Chrome) -> bool {
+    crate::sidebar::create_menu::shown(c)
+        && (!dots_shown(c)
+            || create_fits(
+                c.layout.sidebar_width,
+                footer_side_room(c),
+                ardia_state::people::space_order(c.state, &c.window.profile_id).len(),
+                1.0 / crate::scale::current(),
+            ))
+}
+
 pub fn dots_shown(c: &Chrome) -> bool {
     c.state.settings.show_profile_dots
         && !crate::sidebar::header::minimal_parts_hidden(c)
@@ -423,8 +439,20 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
         .collect();
     let pixel = 1.0 / crate::scale::current();
     let active = ids.iter().position(|id| *id == c.window.profile_id);
-    let icons = switcher_icons(saved, active, width - 2.0 * side_room, pixel);
-    let Some(widths) = fitted_cells(&icons, dots_row_room(width, side_room), pixel) else {
+    let plus = if create_shown(c) {
+        side_room_beside_downloads()
+    } else {
+        0.0
+    };
+    let left_block = side_room.max(sidebar::INSET);
+    let (icon_room, cell_room) = if plus > 0.0 {
+        let room = width - left_block - plus;
+        (room, room)
+    } else {
+        (width - 2.0 * side_room, dots_row_room(width, side_room))
+    };
+    let icons = switcher_icons(saved, active, icon_room, pixel);
+    let Some(widths) = fitted_cells(&icons, cell_room, pixel) else {
         with_footer(&key, |s| s.reorder = None);
         crate::sidebar::drag::with_drag(&key, |s| {
             s.profiles.dot = None;
@@ -458,10 +486,16 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
             .map(|(j, offset)| within_row(&widths, j, offset))
             .collect()
     });
-    let left = if side_room > sidebar::INSET {
-        dots_row_left_inset(width, row, side_room)
+    let (left, right) = if plus > 0.0 {
+        if row <= width - 2.0 * left_block.max(plus) {
+            (0.0, 0.0)
+        } else {
+            (left_block, plus)
+        }
+    } else if side_room > sidebar::INSET {
+        (dots_row_left_inset(width, row, side_room), 0.0)
     } else {
-        0.0
+        (0.0, 0.0)
     };
     let commit = {
         let emit = c.emit.clone();
@@ -675,6 +709,7 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
         .flex_col()
         .items_center()
         .pl(px(left))
+        .pr(px(right))
         .child(
             div()
                 .mt(px(switcher_band_top()))
@@ -735,7 +770,11 @@ fn bottom_field_band(c: &Chrome) -> f32 {
 }
 
 fn dots_band(c: &Chrome) -> f32 {
-    if dots_shown(c) || (has_downloads(c) && downloads_in_footer(c)) || in_footer_update(c) {
+    if dots_shown(c)
+        || (has_downloads(c) && downloads_in_footer(c))
+        || in_footer_update(c)
+        || create_shown(c)
+    {
         sidebar::FOOTER_HEIGHT
     } else {
         0.0
@@ -828,6 +867,15 @@ fn stock_footer(c: &Chrome, position: f32) -> Option<AnyElement> {
                         .right_0()
                         .bottom_0()
                         .child(dots(c, side_room, position)),
+                )
+            })
+            .when(create_shown(c), |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .right(px(footer_downloads_inset()))
+                        .bottom(px(footer_downloads_inset()))
+                        .child(crate::sidebar::create_menu::button(c)),
                 )
             })
             .when(footer_downloads || footer_update, |this| {
