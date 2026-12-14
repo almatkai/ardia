@@ -760,7 +760,7 @@ impl BoostPanel {
                     .child(
                         div()
                             .font_family(sample_family(font))
-                            .text_size(px(16.0))
+                            .text_size(px(crate::primitives::tokens::type_size::large()))
                             .text_color(p.text)
                             .child("Aa"),
                     )
