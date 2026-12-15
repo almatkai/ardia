@@ -414,3 +414,39 @@ fn existing_spaces_load_unchanged_and_groups_survive_a_reload() {
     assert_eq!(members(&back, &home), vec![twin, home]);
     check_invariants(&back);
 }
+
+#[test]
+fn a_person_keeps_their_name_when_another_space_comes_first() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other_person,
+        ..
+    } = setup();
+    w.act(Action::CreateSpace {
+        person: String::new(),
+        name: "Drone".into(),
+    });
+    let drone = spaces(&w.state)
+        .into_iter()
+        .find(|id| w.state.profiles[id].name == "Drone")
+        .unwrap();
+    w.act(Action::UpdateProfile {
+        profile: drone.clone(),
+        patch: ProfilePatch {
+            icon: Some(Some("🎮".into())),
+            ..ProfilePatch::default()
+        },
+    });
+    let named = |w: &World| {
+        let person = person_of(&w.state, &drone).unwrap();
+        (person.name, person.icon)
+    };
+    assert_eq!(named(&w), ("Personal".to_owned(), None));
+    switch_person(&mut w, &win, &home, &other_person);
+    assert_eq!(named(&w), ("Personal".to_owned(), None));
+    let back = reloaded(&w.state, w.now);
+    assert_eq!(person_of(&back, &drone).unwrap().name, "Personal");
+    check_invariants(&w.state);
+}

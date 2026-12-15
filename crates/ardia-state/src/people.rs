@@ -1,4 +1,4 @@
-use crate::profiles::ColorChoice;
+use crate::profiles::{ColorChoice, Profile};
 use crate::{BrowserState, ProfileId};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -29,20 +29,61 @@ pub fn people(state: &BrowserState) -> Vec<Person> {
         };
         let key = space.engine_profile();
         let meta = state.settings.people.get(&key);
-        let person = grouped.entry(key.clone()).or_insert_with(|| Person {
-            key,
-            name: meta.map_or_else(|| space.name.clone(), |meta| meta.name.clone()),
-            icon: meta.map_or_else(|| space.icon.clone(), |meta| meta.icon.clone()),
-            color: meta
-                .and_then(|meta| meta.color.clone())
-                .unwrap_or_else(|| space.color.clone()),
-            spaces: Vec::new(),
+        let person = grouped.entry(key.clone()).or_insert_with(|| {
+            let (name, icon, color) = match meta {
+                Some(meta) => (
+                    meta.name.clone(),
+                    meta.icon.clone(),
+                    meta.color.clone().unwrap_or_else(|| space.color.clone()),
+                ),
+                None => unnamed_person(state, &key, space),
+            };
+            Person {
+                key,
+                name,
+                icon,
+                color,
+                spaces: Vec::new(),
+            }
         });
         if !person.spaces.contains(id) {
             person.spaces.push(id.clone());
         }
     }
     grouped.into_values().collect()
+}
+
+pub const DEFAULT_PERSON_NAME: &str = "Personal";
+
+fn unnamed_person(
+    state: &BrowserState,
+    key: &str,
+    first: &Profile,
+) -> (String, Option<String>, ColorChoice) {
+    if key.is_empty() {
+        return (DEFAULT_PERSON_NAME.to_owned(), None, ColorChoice::default());
+    }
+    let origin = state
+        .profiles
+        .get(&ProfileId::new(key))
+        .map_or(first, |p| p.as_ref());
+    (
+        origin.name.clone(),
+        origin.icon.clone(),
+        origin.color.clone(),
+    )
+}
+
+pub fn names_person(state: &BrowserState, person: &Person, space: &ProfileId) -> bool {
+    if person.key.is_empty() {
+        return false;
+    }
+    let origin = ProfileId::new(person.key.as_str());
+    if state.profiles.contains_key(&origin) {
+        origin == *space
+    } else {
+        person.spaces.first() == Some(space)
+    }
 }
 
 pub fn space_key(state: &BrowserState, id: &ProfileId) -> ProfileId {

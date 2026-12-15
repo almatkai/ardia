@@ -109,7 +109,7 @@ impl Tx<'_> {
 
     pub(super) fn preserve_space_person(&mut self, space: &ProfileId) -> Result<(), ActionError> {
         if let Some(person) = people(self.s).into_iter().find(|person| {
-            person.spaces.first() == Some(space)
+            crate::people::names_person(self.s, person, space)
                 && !self.s.settings.people.contains_key(&person.key)
         }) {
             self.update_person(&person.key, None, None, None)?;
