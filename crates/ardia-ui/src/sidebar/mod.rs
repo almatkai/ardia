@@ -30,6 +30,7 @@ pub mod peek_backdrop;
 pub mod pinned_grid;
 pub mod pinned_split;
 pub mod profile_menu;
+pub mod pull_ring;
 pub mod pull_tuner;
 pub mod resize;
 pub mod row_look;
@@ -2010,6 +2011,7 @@ pub(crate) fn swipe_handler(
                 );
                 let (outcome, moving) = with_pager(window_id.as_str(), |pager| {
                     pager.tune(tuning);
+                    pager.note_pointer(f32::from(event.position.y));
                     let outcome =
                         pager.swipe_at(phase, dx, dy, width, order.len(), now, event.timestamp);
                     (outcome, pager.moving())
@@ -2151,9 +2153,13 @@ pub fn sidebar_body(c: &Chrome) -> AnyElement {
     let arc = c.layout.sidebar_field;
     let index = paging_index(c);
     let window_key = c.window.id.as_str().to_owned();
-    let (position, pager_moving) = with_pager(&window_key, |pager| {
+    let (position, pager_moving, ring) = with_pager(&window_key, |pager| {
         let position = pager.sync(&c.window.profile_id, index, now);
-        (position, pager.animating())
+        (
+            position,
+            pager.animating() || pager.ring_moving(now),
+            pager.pull_ring(now),
+        )
     });
     let field = if arc {
         ARC_FIELD_ROW + ARC_FIELD_GAP
@@ -2199,6 +2205,7 @@ pub fn sidebar_body(c: &Chrome) -> AnyElement {
             surface.layout.first_row_top,
         ))
         .children(drag::pin_slot_overlay(surface))
+        .children(ring.map(|ring| pull_ring::element(ring, c.p.text)))
         .into_any_element()
 }
 
