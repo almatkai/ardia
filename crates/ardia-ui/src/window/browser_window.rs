@@ -6691,6 +6691,9 @@ impl BrowserWindowView {
             .when_some(toasts(&chrome, page, &self.toast_stack), |this, toasts| {
                 this.child(deferred(toasts).with_priority(2))
             })
+            .when_some(crate::sidebar::pull_tuner::panel(&chrome), |this, tuner| {
+                this.child(deferred(tuner).with_priority(2))
+            })
             .when_some(
                 crate::sidebar::tab_switcher::overlay_with_backdrop(
                     &chrome,

@@ -357,6 +357,16 @@ fn pull(
     cx: &mut TestAppContext,
     fraction: f32,
 ) -> Vec<crate::primitives::haptics::Wall> {
+    pull_paced(browser, cx, fraction, 40, 200)
+}
+
+fn pull_paced(
+    browser: &Browser,
+    cx: &mut TestAppContext,
+    fraction: f32,
+    step_ms: u64,
+    rest_ms: u64,
+) -> Vec<crate::primitives::haptics::Wall> {
     crate::primitives::haptics::take_walls();
     let sidebar = browser.bounds(cx, "sidebar").unwrap();
     let at = sidebar.center();
@@ -367,10 +377,10 @@ fn pull(
     visual.simulate_mouse_move(at, None, Modifiers::none());
     visual.simulate_event(swipe_event(at, 0.0, gpui::ScrollPhase::Began));
     for _ in 0..steps {
-        motion_clock::advance(Duration::from_millis(40));
+        motion_clock::advance(Duration::from_millis(step_ms));
         visual.simulate_event(swipe_event(at, step, gpui::ScrollPhase::Changed));
     }
-    motion_clock::advance(Duration::from_millis(200));
+    motion_clock::advance(Duration::from_millis(rest_ms));
     visual.simulate_event(swipe_event(at, 0.0, gpui::ScrollPhase::Ended));
     visual.run_until_parked();
     motion_clock::advance(Duration::from_millis(800));
@@ -390,9 +400,77 @@ fn pulling_past_the_last_space_taps_then_breaks_into_create_space(cx: &mut TestA
     assert_eq!(pull(&s.browser, cx, 0.3), vec![Wall::Tap]);
     assert!(s.browser.bounds(cx, "create-confirm").is_none());
     assert_eq!(profile_of(&s.browser), s.c);
-    assert_eq!(pull(&s.browser, cx, 0.6), vec![Wall::Tap, Wall::Break]);
+    assert_eq!(pull(&s.browser, cx, 0.6), vec![Wall::Tap]);
+    assert!(s.browser.bounds(cx, "create-confirm").is_none());
+    assert_eq!(profile_of(&s.browser), s.c);
+    assert_eq!(pull(&s.browser, cx, 0.9), vec![Wall::Tap, Wall::Break]);
     assert!(s.browser.bounds(cx, "create-confirm").is_some());
     assert!(s.browser.bounds(cx, "create-person-selector").is_some());
+}
+
+#[gpui::test]
+fn a_quick_flick_past_the_last_space_bounces_back_instead_of_creating(cx: &mut TestAppContext) {
+    use crate::primitives::haptics::Wall;
+    let _clock = SteppedClock::start();
+    let s = spaces(cx);
+    switch(&s.browser, cx, &s.c);
+    assert_eq!(
+        pull_paced(&s.browser, cx, 1.2, 4, 4),
+        vec![Wall::Tap, Wall::Break]
+    );
+    assert!(s.browser.bounds(cx, "create-confirm").is_none());
+    assert_eq!(profile_of(&s.browser), s.c);
+    let release = crate::sidebar::pager::pull_trace().release.unwrap();
+    assert!(!release.created);
+    assert!(release.speed > ardia_state::settings::SWIPE_CREATE_SPEED as f32);
+}
+
+#[gpui::test]
+fn the_tuner_settings_move_the_create_distance_and_silence_the_walls(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let s = spaces(cx);
+    switch(&s.browser, cx, &s.c);
+    setting(&s.browser, cx, "swipeCreateDistance", 0.3);
+    setting(&s.browser, cx, "swipeWallHaptics", false);
+    assert!(pull(&s.browser, cx, 0.4).is_empty());
+    assert!(s.browser.bounds(cx, "create-confirm").is_some());
+}
+
+#[gpui::test]
+fn the_swipe_tuner_shows_in_the_corner_only_when_turned_on(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let s = spaces(cx);
+    switch(&s.browser, cx, &s.c);
+    assert!(s.browser.bounds(cx, "pull-tuner").is_none());
+    setting(&s.browser, cx, "swipeTuner", true);
+    s.browser.redraw(cx);
+    let tuner = s.browser.bounds(cx, "pull-tuner").unwrap();
+    let size = VisualTestContext::from_window(s.browser.handle.into(), cx)
+        .update(|window, _| window.viewport_size());
+    assert!(tuner.right() <= size.width);
+    assert!(tuner.right() > size.width - crate::scale::px(40.0));
+    assert!(tuner.bottom() > size.height - crate::scale::px(40.0));
+    pull(&s.browser, cx, 0.4);
+    let release = crate::sidebar::pager::pull_trace().release.unwrap();
+    assert!(!release.created);
+    assert!(release.pull < ardia_state::settings::SWIPE_CREATE_DISTANCE as f32);
+    assert!(s.browser.bounds(cx, "pull-tuner-verdict").is_some());
+    assert!(s.browser.bounds(cx, "create-confirm").is_none());
+}
+
+fn setting(
+    browser: &Browser,
+    cx: &mut TestAppContext,
+    key: &str,
+    value: impl Into<serde_json::Value>,
+) {
+    browser.act(
+        cx,
+        ardia_state::actions::Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new().set(key, value.into()),
+            from_sync: false,
+        },
+    );
 }
 
 #[gpui::test]

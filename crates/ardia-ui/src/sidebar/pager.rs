@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -13,9 +14,90 @@ use crate::swipe_pager::{REST, SwipePager, Track, WheelBurst};
 
 pub const TRACKING_SCALE: f32 = crate::swipe_pager::TRACKING_SCALE;
 pub const WHEEL_THRESHOLD: f32 = 1.0;
-const ALIGN_PULL: f32 = 0.18;
-const CREATE_PULL: f32 = 0.45;
-const FLING_WIDTHS: f32 = 2.0;
+pub const ALIGN_PULL: f32 = 0.18;
+const TRACE_SAMPLES: usize = 240;
+const RESTED_BEFORE_RELEASE: Duration = Duration::from_millis(90);
+const STILL_DELTA: f32 = 0.5;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CreateTuning {
+    pub pull: f32,
+    pub speed: f32,
+    pub haptics: bool,
+}
+
+impl Default for CreateTuning {
+    fn default() -> Self {
+        CreateTuning {
+            pull: ardia_state::settings::SWIPE_CREATE_DISTANCE as f32,
+            speed: ardia_state::settings::SWIPE_CREATE_SPEED as f32,
+            haptics: true,
+        }
+    }
+}
+
+impl CreateTuning {
+    pub fn from_settings(settings: &ardia_state::settings::Settings) -> Self {
+        CreateTuning {
+            pull: settings.swipe_create_distance as f32,
+            speed: settings.swipe_create_speed as f32,
+            haptics: settings.swipe_wall_haptics,
+        }
+    }
+
+    pub fn creates(&self, pull: f32, speed: f32) -> bool {
+        pull >= self.pull && speed <= self.speed
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PullSample {
+    pub at: f32,
+    pub pull: f32,
+    pub speed: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PullRelease {
+    pub pull: f32,
+    pub speed: f32,
+    pub created: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PullTrace {
+    pub samples: Vec<PullSample>,
+    pub release: Option<PullRelease>,
+}
+
+thread_local! {
+    static TRACE: RefCell<PullTrace> = RefCell::new(PullTrace::default());
+}
+
+pub fn pull_trace() -> PullTrace {
+    TRACE.with_borrow(Clone::clone)
+}
+
+fn trace_start() {
+    TRACE.with_borrow_mut(|trace| *trace = PullTrace::default());
+}
+
+fn trace_sample(sample: PullSample) {
+    TRACE.with_borrow_mut(|trace| {
+        if trace.samples.len() >= TRACE_SAMPLES {
+            trace.samples.remove(0);
+        }
+        trace.samples.push(sample);
+    });
+}
+
+fn trace_release(release: PullRelease) {
+    TRACE.with_borrow_mut(|trace| trace.release = Some(release));
+}
+
+fn pull_speed(velocity: f32, width: f32) -> f32 {
+    (velocity / (width * TRACKING_SCALE)).max(0.0)
+}
 
 pub fn drag_bounds(home: usize, position: f32, pages: usize) -> (usize, usize) {
     let last = pages.saturating_sub(1);
@@ -45,6 +127,9 @@ struct Pages {
     detent: usize,
     last: bool,
     peak_pull: f32,
+    tuning: CreateTuning,
+    started: Instant,
+    moved_at: Instant,
 }
 
 impl Pages {
@@ -55,7 +140,8 @@ impl Pages {
         }
         let pull = (swipe.last_position() - home) / TRACKING_SCALE;
         outcome.alignment = self.peak_pull < ALIGN_PULL && pull >= ALIGN_PULL;
-        outcome.level_change = self.peak_pull < CREATE_PULL && pull >= CREATE_PULL;
+        let create = self.tuning.pull;
+        outcome.level_change = self.peak_pull < create && pull >= create;
         self.peak_pull = self.peak_pull.max(pull);
         let offset = if super::motion_clock::still() {
             0.0
@@ -83,6 +169,7 @@ pub struct Pager {
     index: usize,
     wheel: WheelBurst,
     own_switch: Option<ProfileId>,
+    tuning: CreateTuning,
 }
 
 impl Default for Pager {
@@ -94,6 +181,7 @@ impl Default for Pager {
             index: 0,
             wheel: profile_wheel(),
             own_switch: None,
+            tuning: CreateTuning::default(),
         }
     }
 }
@@ -123,6 +211,10 @@ impl Pager {
             self.swipe.place(index as f32);
         }
         self.position(now)
+    }
+
+    pub fn tune(&mut self, tuning: CreateTuning) {
+        self.tuning = tuning;
     }
 
     pub fn position(&mut self, now: Instant) -> f32 {
@@ -224,7 +316,13 @@ impl Pager {
                     detent: (position.round().max(lo as f32) as usize).min(hi),
                     last,
                     peak_pull: 0.0,
+                    tuning: self.tuning,
+                    started: now,
+                    moved_at: now,
                 });
+                if last {
+                    trace_start();
+                }
                 self.track(dx, dy, width, now, event_time)
             }
             Phase::Moved => self.track(dx, dy, width, now, event_time),
@@ -239,10 +337,21 @@ impl Pager {
                 let mut outcome = SwipeOutcome::default();
                 let pull = drag.resist(&mut self.swipe, &mut outcome);
                 let target = if pull > 0.0 {
-                    let fling = release.velocity >= FLING_WIDTHS * width;
+                    let rested =
+                        now.saturating_duration_since(drag.moved_at) >= RESTED_BEFORE_RELEASE;
+                    let speed = if rested {
+                        0.0
+                    } else {
+                        pull_speed(release.velocity, width)
+                    };
                     outcome.create_space = phase == Phase::Ended
                         && drag.home + 1 == pages
-                        && (pull >= CREATE_PULL || (pull >= ALIGN_PULL && fling));
+                        && drag.tuning.creates(pull, speed);
+                    trace_release(PullRelease {
+                        pull,
+                        speed,
+                        created: outcome.create_space,
+                    });
                     release.velocity = 0.0;
                     drag.home
                 } else if phase == Phase::Cancelled {
@@ -286,11 +395,21 @@ impl Pager {
                 let nearest = (position.round().max(pages.lo as f32) as usize).min(pages.hi);
                 let detent = nearest != pages.detent;
                 pages.detent = nearest;
+                if dx.abs() > STILL_DELTA {
+                    pages.moved_at = now;
+                }
                 let mut outcome = SwipeOutcome {
                     detent,
                     ..SwipeOutcome::default()
                 };
-                pages.resist(&mut self.swipe, &mut outcome);
+                let pull = pages.resist(&mut self.swipe, &mut outcome);
+                if pages.last {
+                    trace_sample(PullSample {
+                        at: now.saturating_duration_since(pages.started).as_secs_f32(),
+                        pull,
+                        speed: pull_speed(self.swipe.tracked_velocity(), width),
+                    });
+                }
                 outcome
             }
         }

@@ -30,6 +30,7 @@ pub mod peek_backdrop;
 pub mod pinned_grid;
 pub mod pinned_split;
 pub mod profile_menu;
+pub mod pull_tuner;
 pub mod resize;
 pub mod row_look;
 pub mod scroll_edge;
@@ -2004,7 +2005,11 @@ pub(crate) fn swipe_handler(
         let lines = matches!(event.delta, ScrollDelta::Lines(_));
         let target = match gesture {
             Some(phase) => {
+                let tuning = crate::sidebar::pager::CreateTuning::from_settings(
+                    &host.store().snapshot().settings,
+                );
                 let (outcome, moving) = with_pager(window_id.as_str(), |pager| {
+                    pager.tune(tuning);
                     let outcome =
                         pager.swipe_at(phase, dx, dy, width, order.len(), now, event.timestamp);
                     (outcome, pager.moving())
@@ -2012,10 +2017,10 @@ pub(crate) fn swipe_handler(
                 if outcome.detent {
                     host.haptic_alignment();
                 }
-                if outcome.alignment {
+                if outcome.alignment && tuning.haptics {
                     crate::primitives::haptics::wall(crate::primitives::haptics::Wall::Tap);
                 }
-                if outcome.level_change {
+                if outcome.level_change && tuning.haptics {
                     crate::primitives::haptics::wall(crate::primitives::haptics::Wall::Break);
                 }
                 if outcome.create_space

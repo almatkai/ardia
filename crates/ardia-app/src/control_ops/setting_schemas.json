@@ -403,6 +403,46 @@
   "synced": true
  },
  {
+  "key": "swipeTuner",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": false,
+  "writable": true,
+  "synced": false
+ },
+ {
+  "key": "swipeCreateDistance",
+  "schema": {
+   "type": "number",
+   "minimum": 0.2,
+   "maximum": 1.5
+  },
+  "default": 0.7,
+  "writable": true,
+  "synced": false
+ },
+ {
+  "key": "swipeCreateSpeed",
+  "schema": {
+   "type": "number",
+   "minimum": 0.25,
+   "maximum": 10
+  },
+  "default": 1.5,
+  "writable": true,
+  "synced": false
+ },
+ {
+  "key": "swipeWallHaptics",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": true,
+  "writable": true,
+  "synced": true
+ },
+ {
   "key": "swipeBetweenTabs",
   "schema": {
    "type": "boolean"

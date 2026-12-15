@@ -188,6 +188,19 @@ fn any<T>(_: &T) -> bool {
     true
 }
 
+pub const SWIPE_CREATE_DISTANCE: f64 = 0.7;
+pub const SWIPE_CREATE_DISTANCE_RANGE: (f64, f64) = (0.2, 1.5);
+pub const SWIPE_CREATE_SPEED: f64 = 1.5;
+pub const SWIPE_CREATE_SPEED_RANGE: (f64, f64) = (0.25, 10.0);
+
+pub fn valid_swipe_create_distance(v: &f64) -> bool {
+    (SWIPE_CREATE_DISTANCE_RANGE.0..=SWIPE_CREATE_DISTANCE_RANGE.1).contains(v)
+}
+
+pub fn valid_swipe_create_speed(v: &f64) -> bool {
+    (SWIPE_CREATE_SPEED_RANGE.0..=SWIPE_CREATE_SPEED_RANGE.1).contains(v)
+}
+
 #[expect(
     clippy::trivially_copy_pass_by_ref,
     reason = "settings validators share the fn(&T) -> bool shape of the settings table"
@@ -400,6 +413,10 @@ settings! {
     tab_switcher_view: "tabSwitcherView" => TabSwitcherView = TabSwitcherView::Thumbnails, any, true;
     pinned_tabs_reopen_at_pinned_url: "pinnedTabsReopenAtPinnedUrl" => bool = true, any, true;
     tab_reorder_haptics: "tabReorderHaptics" => bool = true, any, true;
+    swipe_tuner: "swipeTuner" => bool = false, any, false;
+    swipe_create_distance: "swipeCreateDistance" => f64 = SWIPE_CREATE_DISTANCE, valid_swipe_create_distance, false;
+    swipe_create_speed: "swipeCreateSpeed" => f64 = SWIPE_CREATE_SPEED, valid_swipe_create_speed, false;
+    swipe_wall_haptics: "swipeWallHaptics" => bool = true, any, true;
     swipe_between_tabs: "swipeBetweenTabs" => bool = true, any, true;
     undo_reopens_closed_tab: "undoReopensClosedTab" => bool = false, any, true;
     warn_before_moving_tabs_to_profile: "warnBeforeMovingTabsToProfile" => bool = true, any, true;
@@ -929,7 +946,7 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 150);
+        assert_eq!(SETTINGS.len(), 154);
         assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 18);
     }
 
