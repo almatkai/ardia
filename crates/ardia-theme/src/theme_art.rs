@@ -13,8 +13,6 @@ pub struct ThemeArt {
     pub hardness: f64,
     pub transparency: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub edges: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub photo: Option<ThemePhoto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pattern: Option<ThemePattern>,
@@ -85,11 +83,6 @@ impl ThemeArt {
             ),
             hardness: percent("hardness", 10.0),
             transparency: percent("transparency", 0.0),
-            edges: fields
-                .get("edges")
-                .and_then(Value::as_f64)
-                .filter(|v| v.is_finite())
-                .map(|v| v.clamp(0.0, 20.0)),
         })
     }
 
@@ -107,7 +100,6 @@ impl ThemeArt {
                 .to_vec(),
             hardness: 10.0,
             transparency: (1.0 - look.layer_alpha()) * 100.0,
-            edges: None,
             photo: None,
             pattern: None,
             effects: ThemeEffects::default(),
