@@ -948,6 +948,9 @@ pub const ROWS: &[Row] = &[
     row("tabs.tabReorderHaptics", Tabs, "Tabs and Top Apps", "Haptic feedback when reordering tabs", Toggle("tabReorderHaptics"))
         .says("The trackpad ticks as a dragged tab moves to a new place or over another window.")
         .keys("haptic haptics trackpad force touch tick vibration feedback drag reorder move tabs"),
+    row("tabs.swipeWallHaptics", Tabs, "Tabs and Top Apps", "Haptic feedback past the last space", Toggle("swipeWallHaptics"))
+        .says("The trackpad taps as you pull past the last space, and again once letting go will make a new one.")
+        .keys("haptic haptics trackpad force touch vibration feedback swipe pull last space new space create"),
     row("tabs.swipeBetweenTabs", Tabs, "Tabs and Top Apps", "Swipe between tabs", Toggle("swipeBetweenTabs"))
         .says("Swipe with two fingers on the address bar to change tabs.")
         .keys("swipe gesture trackpad two fingers next tab previous tab toolbar address bar scroll left right"),
@@ -1276,6 +1279,9 @@ pub const ROWS: &[Row] = &[
     row("advanced.automationRules", Advanced, "Automation", "Automation rules", Note)
         .explains("Rules from hooks.json and config.json stay off until you approve them.")
         .keys("hooks hooks.json approve launchactions address bar providers rules"),
+    row("advanced.swipeTuner", Advanced, "Developer", "Show the swipe tuner", Toggle("swipeTuner"))
+        .says("A panel in the bottom-right corner graphs each pull past the last space and sets how far and how slowly to pull for a new one.")
+        .keys("developer debug swipe tuner graph pull gesture trackpad haptics create space threshold speed"),
 ];
 
 pub fn keep_active_site_of(typed: &str) -> String {
