@@ -204,6 +204,17 @@ pub(crate) fn sample_premultiplied(image: &BackdropRaster, x: f32, y: f32) -> [f
     std::array::from_fn(|c| mix(mix(tl[c], tr[c], tx), mix(bl[c], br[c], tx), ty) / 255.0)
 }
 
+pub fn render_image(raster: &BackdropRaster) -> Option<Arc<gpui::RenderImage>> {
+    let bgra = image::RgbaImage::from_raw(
+        raster.width as u32,
+        raster.height as u32,
+        raster.rgba.clone(),
+    )?;
+    Some(Arc::new(gpui::RenderImage::new([image::Frame::new(
+        crate::content::drag_card::bgra_from_rgba(bgra),
+    )])))
+}
+
 pub fn image(raster: Arc<BackdropRaster>) -> Arc<gpui::Image> {
     IMAGES.with(|images| {
         let mut images = images.borrow_mut();

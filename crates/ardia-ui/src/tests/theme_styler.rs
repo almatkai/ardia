@@ -1,4 +1,4 @@
-use gpui::{Modifiers, TestAppContext, VisualTestContext, point, px};
+use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext, point, px};
 
 use super::support::{Browser, send_and_park};
 use crate::msg::Msg;
@@ -267,6 +267,89 @@ fn the_colour_wheel_sets_hue_and_saturation_and_keeps_lightness(cx: &mut TestApp
     assert!(browser.bounds(cx, "styler-wheel-point-0").is_some());
     browser.click(cx, "styler-cancel");
     assert_eq!(stored(&browser), original);
+}
+
+fn canvas_preview_painted(browser: &Browser, cx: &mut TestAppContext) -> bool {
+    let canvas = cx
+        .update_window(browser.handle.into(), |_, window, _| {
+            window.debug_bounds("styler-canvas")
+        })
+        .expect("window open")
+        .unwrap();
+    cx.update_window(browser.handle.into(), |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        let scale = window.scale_factor();
+        window
+            .rendered_scene()
+            .polychrome_sprites
+            .iter()
+            .any(|sprite| {
+                (sprite.bounds.size.width.0 / scale - f32::from(canvas.size.width)).abs() < 2.0
+                    && (sprite.bounds.size.height.0 / scale - f32::from(canvas.size.height)).abs()
+                        < 2.0
+            })
+    })
+    .expect("window open")
+}
+
+#[gpui::test]
+fn the_canvas_keeps_its_picture_on_every_frame_of_a_wheel_drag(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    assert!(canvas_preview_painted(&browser, cx));
+    let wheel = browser.bounds(cx, "styler-wheel").unwrap();
+    let at = |x: f32, y: f32| {
+        point(
+            wheel.left() + wheel.size.width * x,
+            wheel.top() + wheel.size.height * y,
+        )
+    };
+    let unparked = |cx: &mut TestAppContext, input: gpui::PlatformInput| {
+        cx.update_window(browser.handle.into(), |_, window, cx| {
+            window.dispatch_event(input, cx);
+        })
+        .expect("window open");
+    };
+    unparked(
+        cx,
+        gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            position: at(0.9, 0.5),
+            button: gpui::MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        }),
+    );
+    assert!(canvas_preview_painted(&browser, cx));
+    let waits = |cx: &mut TestAppContext| {
+        cx.update_window(browser.handle.into(), |_, window, _| {
+            window.pending_asset_loads()
+        })
+        .expect("window open")
+    };
+    let before = waits(cx);
+    for step in 0..6 {
+        unparked(
+            cx,
+            gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                position: at(0.5 + 0.05 * step as f32, 0.2 + 0.1 * step as f32),
+                pressed_button: Some(gpui::MouseButton::Left),
+                ..Default::default()
+            }),
+        );
+        assert!(canvas_preview_painted(&browser, cx), "frame {step}");
+        assert_eq!(waits(cx), before, "frame {step} waited on a decode");
+    }
+    unparked(
+        cx,
+        gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            position: at(0.8, 0.8),
+            button: gpui::MouseButton::Left,
+            click_count: 1,
+            ..Default::default()
+        }),
+    );
+    browser.click(cx, "styler-cancel");
 }
 
 fn slide_to(browser: &Browser, cx: &mut TestAppContext, label: &str, fraction: f32) {

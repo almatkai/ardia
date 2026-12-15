@@ -90,7 +90,7 @@ pub struct ThemeStyler {
     aspect: f64,
     sidebar: f32,
     page: crate::window::layout::Rect,
-    image: Option<(Arc<gpui::BackdropRaster>, Arc<gpui::Image>)>,
+    image: Option<(Arc<gpui::BackdropRaster>, Arc<gpui::RenderImage>)>,
     presets: Option<(f64, Vec<Arc<gpui::Image>>)>,
     pattern_tiles: Option<(PatternInk, Vec<Arc<gpui::Image>>)>,
     tab: Tab,
@@ -117,6 +117,14 @@ impl ThemeStyler {
             .unwrap_or_else(|| ThemeArt::seeded(&target.shown().look.look, aspect));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        cx.on_release_in(window, |this: &mut Self, window, _| {
+            if let Some((_, image)) = this.image.take()
+                && let Err(error) = window.drop_image(image)
+            {
+                log::warn!("the theme preview could not be freed: {error:#}");
+            }
+        })
+        .detach();
         Self {
             host,
             target,
@@ -1054,7 +1062,8 @@ impl ThemeStyler {
         self.art.points[self.selected].color = ThemeColor::new(r, g, b, 1.0);
     }
 
-    fn preview(&mut self, size: [f32; 2], scale: f32) -> Arc<gpui::Image> {
+    fn preview(&mut self, size: [f32; 2], window: &mut Window) -> Option<Arc<gpui::RenderImage>> {
+        let scale = window.scale_factor();
         let dark = self
             .theme
             .shown(self.target.app_dark, self.target.source())
@@ -1084,11 +1093,19 @@ impl ThemeStyler {
         if let Some((key, image)) = &self.image
             && Arc::ptr_eq(key, &raster)
         {
-            return Arc::clone(image);
+            return Some(Arc::clone(image));
         }
-        let image = crate::theme_mesh::image(Arc::clone(&raster));
-        self.image = Some((raster, Arc::clone(&image)));
-        image
+        let Some(image) = crate::theme_mesh::render_image(&raster) else {
+            return self.image.as_ref().map(|(_, image)| Arc::clone(image));
+        };
+        if let Some((_, stale)) = self.image.replace((raster, Arc::clone(&image))) {
+            window.on_next_frame(move |window, _| {
+                if let Err(error) = window.drop_image(stale) {
+                    log::warn!("the old theme preview could not be freed: {error:#}");
+                }
+            });
+        }
+        Some(image)
     }
 }
 
@@ -1120,14 +1137,14 @@ impl Render for ThemeStyler {
             .overflow_hidden()
             .bg(p.control)
             .cursor_crosshair()
-            .child(
-                img(self.preview(
-                    [f32::from(size.width), f32::from(size.height)],
-                    window.scale_factor(),
-                ))
-                .absolute()
-                .size_full()
-                .object_fit(gpui::ObjectFit::Fill),
+            .children(
+                self.preview([f32::from(size.width), f32::from(size.height)], window)
+                    .map(|preview| {
+                        img(preview)
+                            .absolute()
+                            .size_full()
+                            .object_fit(gpui::ObjectFit::Fill)
+                    }),
             )
             .child(
                 canvas(move |b, _, _| recorded.set(b), |_, _, _, _| {})
