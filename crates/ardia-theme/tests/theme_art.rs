@@ -20,7 +20,6 @@ fn art() -> ThemeArt {
         ],
         hardness: 10.0,
         transparency: 0.0,
-        edges: None,
         photo: None,
         pattern: None,
         effects: ThemeEffects::default(),
@@ -40,9 +39,12 @@ fn sanitation_limits_points_and_keeps_the_rest_of_a_theme() {
         let sanitized = sanitized.unwrap();
         assert_eq!(sanitized.points.len(), count.min(10));
         assert_eq!((sanitized.points[0].x, sanitized.points[0].y), (0.0, 1.0));
-        assert_eq!(
-            (sanitized.hardness, sanitized.transparency, sanitized.edges),
-            (100.0, 0.0, Some(20.0))
+        assert_eq!((sanitized.hardness, sanitized.transparency), (100.0, 0.0));
+        assert!(
+            serde_json::to_value(&sanitized)
+                .unwrap()
+                .get("edges")
+                .is_none()
         );
     }
     let mut theme = ProfileTheme::starting(ardia_theme::ProfileColor::Green.spec().swatch);
@@ -199,46 +201,6 @@ fn classic_stops_are_taken_from_the_art() {
     assert_eq!(
         art.classic_stops(),
         vec![art.points[0], art.points[4], art.points[9]]
-    );
-}
-
-#[test]
-fn edges_override_only_the_amount_and_keep_frame_rules() {
-    use ardia_theme::layout::{FrameRules, themed_page_frame_inset};
-    assert_eq!(
-        themed_page_frame_inset(9.0, None, FrameRules::default()),
-        9.0
-    );
-    assert_eq!(
-        themed_page_frame_inset(9.0, Some(20.0), FrameRules::default()),
-        20.0
-    );
-    assert_eq!(
-        themed_page_frame_inset(9.0, Some(0.0), FrameRules::default()),
-        0.0
-    );
-    assert_eq!(
-        themed_page_frame_inset(
-            9.0,
-            Some(20.0),
-            FrameRules {
-                borderless_mode: true,
-                ..Default::default()
-            }
-        ),
-        0.0
-    );
-    assert_eq!(
-        themed_page_frame_inset(
-            9.0,
-            Some(20.0),
-            FrameRules {
-                full_screen: true,
-                zero_in_full_screen: true,
-                ..Default::default()
-            }
-        ),
-        0.0
     );
 }
 

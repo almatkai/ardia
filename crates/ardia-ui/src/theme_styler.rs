@@ -409,7 +409,6 @@ impl ThemeStyler {
                     }],
                     hardness: 0.0,
                     transparency: 0.0,
-                    edges: None,
                     photo: None,
                     pattern: Some(ThemePattern {
                         kind,
@@ -1452,14 +1451,6 @@ impl Render for ThemeStyler {
                 "%",
                 |this, v| this.art.hardness = v,
                 cx,
-            ))
-            .child(self.slider(
-                "Edges",
-                self.art.edges.unwrap_or(self.target.default_edges),
-                20.0,
-                " px",
-                |this, v| this.art.edges = Some(v),
-                cx,
             ));
         let right = div()
             .w(px(RIGHT))
@@ -1719,7 +1710,6 @@ pub(crate) fn preset(index: usize) -> ThemeArt {
             .collect(),
         hardness: 10.0,
         transparency: 0.0,
-        edges: Some(8.0),
         photo: None,
         pattern: None,
         effects: ThemeEffects::default(),
