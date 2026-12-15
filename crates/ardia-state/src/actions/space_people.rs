@@ -107,10 +107,19 @@ impl Tx<'_> {
             None,
         )?;
         if let Some(person) = person {
-            let data_id = data_id_for(person);
-            let profiles = Arc::make_mut(&mut self.s.profiles);
-            if let Some(profile) = profiles.get_mut(&id).map(Arc::make_mut) {
-                profile.data_id = Some(data_id);
+            let home = people::people(self.s)
+                .into_iter()
+                .find(|known| known.key == person)
+                .and_then(|known| known.spaces.into_iter().find(|space| *space != id));
+            match home {
+                Some(home) => self.share_profile_data(&id, &home)?,
+                None => {
+                    let data_id = data_id_for(person);
+                    let profiles = Arc::make_mut(&mut self.s.profiles);
+                    if let Some(profile) = profiles.get_mut(&id).map(Arc::make_mut) {
+                        profile.data_id = Some(data_id);
+                    }
+                }
             }
         }
         self.copy_space_look(current, &id, true);

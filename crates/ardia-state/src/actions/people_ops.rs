@@ -19,6 +19,7 @@ impl Tx<'_> {
     }
 
     pub(super) fn share_people_favorites_at_load(&mut self) {
+        self.share_space_copies_favorites();
         if self.s.settings.people_favorites_shared {
             return;
         }
@@ -27,6 +28,34 @@ impl Tx<'_> {
         }
         Arc::make_mut(&mut self.s.settings).people_favorites_shared = true;
         self.out.changes.note(Topics::SETTINGS, false);
+    }
+
+    fn share_space_copies_favorites(&mut self) {
+        let mut unshared: Vec<ProfileId> = Vec::new();
+        for copy in self.s.profiles.values() {
+            if copy.space.is_none() || copy.share_top_apps {
+                continue;
+            }
+            let data = copy.engine_profile();
+            let same: Vec<ProfileId> = self
+                .s
+                .profile_order
+                .iter()
+                .filter(|id| {
+                    self.s
+                        .profiles
+                        .get(*id)
+                        .is_some_and(|p| p.engine_profile() == data && !p.share_top_apps)
+                })
+                .cloned()
+                .collect();
+            if same.len() > 1 {
+                for id in same {
+                    push_unique(&mut unshared, &id);
+                }
+            }
+        }
+        let _ = self.share_space_favorites(&unshared);
     }
 
     fn require_person(&self, key: &str) -> Result<Person, ActionError> {
