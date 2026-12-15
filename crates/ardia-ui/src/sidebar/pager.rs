@@ -18,6 +18,21 @@ pub const ALIGN_PULL: f32 = 0.18;
 const TRACE_SAMPLES: usize = 240;
 const RESTED_BEFORE_RELEASE: Duration = Duration::from_millis(90);
 const STILL_DELTA: f32 = 0.5;
+const RING_RETRACT: Duration = Duration::from_millis(220);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PullRing {
+    pub progress: f32,
+    pub armed: bool,
+    pub y: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Retract {
+    from: f32,
+    y: f32,
+    at: Instant,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CreateTuning {
@@ -127,6 +142,7 @@ struct Pages {
     detent: usize,
     last: bool,
     peak_pull: f32,
+    pull: f32,
     tuning: CreateTuning,
     started: Instant,
     moved_at: Instant,
@@ -143,6 +159,7 @@ impl Pages {
         let create = self.tuning.pull;
         outcome.level_change = self.peak_pull < create && pull >= create;
         self.peak_pull = self.peak_pull.max(pull);
+        self.pull = pull;
         let offset = if super::motion_clock::still() {
             0.0
         } else {
@@ -170,6 +187,8 @@ pub struct Pager {
     wheel: WheelBurst,
     own_switch: Option<ProfileId>,
     tuning: CreateTuning,
+    pointer_y: f32,
+    retract: Option<Retract>,
 }
 
 impl Default for Pager {
@@ -182,6 +201,8 @@ impl Default for Pager {
             wheel: profile_wheel(),
             own_switch: None,
             tuning: CreateTuning::default(),
+            pointer_y: 0.0,
+            retract: None,
         }
     }
 }
@@ -215,6 +236,33 @@ impl Pager {
 
     pub fn tune(&mut self, tuning: CreateTuning) {
         self.tuning = tuning;
+    }
+
+    pub fn note_pointer(&mut self, y: f32) {
+        self.pointer_y = y;
+    }
+
+    pub fn pull_ring(&self, now: Instant) -> Option<PullRing> {
+        if let Some(pages) = self.pages.filter(|pages| pages.last && pages.pull > 0.0) {
+            return Some(PullRing {
+                progress: pages.pull / pages.tuning.pull.max(f32::EPSILON),
+                armed: pages.pull >= pages.tuning.pull,
+                y: self.pointer_y,
+            });
+        }
+        let retract = self.retract?;
+        let t =
+            now.saturating_duration_since(retract.at).as_secs_f32() / RING_RETRACT.as_secs_f32();
+        (t < 1.0).then_some(PullRing {
+            progress: retract.from * (1.0 - t) * (1.0 - t),
+            armed: false,
+            y: retract.y,
+        })
+    }
+
+    pub fn ring_moving(&self, now: Instant) -> bool {
+        self.retract
+            .is_some_and(|retract| now.saturating_duration_since(retract.at) < RING_RETRACT)
     }
 
     pub fn position(&mut self, now: Instant) -> f32 {
@@ -316,10 +364,12 @@ impl Pager {
                     detent: (position.round().max(lo as f32) as usize).min(hi),
                     last,
                     peak_pull: 0.0,
+                    pull: 0.0,
                     tuning: self.tuning,
                     started: now,
                     moved_at: now,
                 });
+                self.retract = None;
                 if last {
                     trace_start();
                 }
@@ -352,6 +402,12 @@ impl Pager {
                         speed,
                         created: outcome.create_space,
                     });
+                    self.retract =
+                        (!outcome.create_space && !super::motion_clock::still()).then(|| Retract {
+                            from: pull / drag.tuning.pull.max(f32::EPSILON),
+                            y: self.pointer_y,
+                            at: now,
+                        });
                     release.velocity = 0.0;
                     drag.home
                 } else if phase == Phase::Cancelled {
@@ -574,6 +630,57 @@ mod tests {
         }
         assert!(1.0 - critically_damped(0.0, 1.0, 0.0, 0.25).0 < 0.02);
         assert!(1.0 - critically_damped(0.0, 1.0, 0.0, 0.4).0 < 0.001);
+    }
+
+    fn pulled(pager: &mut Pager, start: Instant, fraction: f32) -> Instant {
+        let width = 200.0;
+        pager.swipe(Phase::Started, 0.0, 0.0, width, 2, start);
+        let mut now = start;
+        for _ in 0..20 {
+            now += Duration::from_millis(16);
+            pager.swipe(Phase::Moved, -fraction * width / 20.0, 0.0, width, 2, now);
+        }
+        now
+    }
+
+    #[test]
+    fn the_pull_ring_fills_toward_the_create_distance_at_the_pointer() {
+        let start = Instant::now();
+        let mut pager = Pager::default();
+        pager.sync(&ProfileId::new("b"), Some(1), start);
+        pager.note_pointer(120.0);
+        assert_eq!(pager.pull_ring(start), None);
+        let now = pulled(&mut pager, start, 0.35);
+        let ring = pager.pull_ring(now).unwrap();
+        assert!((ring.progress - 0.5).abs() < 0.05, "{ring:?}");
+        assert!(!ring.armed);
+        assert_eq!(ring.y, 120.0);
+        let later = now + Duration::from_millis(16);
+        pager.swipe(Phase::Moved, -80.0, 0.0, 200.0, 2, later);
+        assert!(pager.pull_ring(later).unwrap().armed);
+        let lifted = later + Duration::from_millis(200);
+        let outcome = pager.swipe(Phase::Ended, 0.0, 0.0, 200.0, 2, lifted);
+        assert!(outcome.create_space);
+        assert_eq!(pager.pull_ring(lifted), None);
+    }
+
+    #[test]
+    fn a_short_pull_retracts_the_ring_instead_of_dropping_it() {
+        let start = Instant::now();
+        let mut pager = Pager::default();
+        pager.sync(&ProfileId::new("b"), Some(1), start);
+        let now = pulled(&mut pager, start, 0.35);
+        let lifted = now + Duration::from_millis(200);
+        assert!(
+            !pager
+                .swipe(Phase::Ended, 0.0, 0.0, 200.0, 2, lifted)
+                .create_space
+        );
+        let shrinking = pager.pull_ring(lifted + Duration::from_millis(60)).unwrap();
+        assert!(shrinking.progress > 0.0 && shrinking.progress < 0.5);
+        assert!(pager.ring_moving(lifted + Duration::from_millis(60)));
+        assert_eq!(pager.pull_ring(lifted + RING_RETRACT), None);
+        assert!(!pager.ring_moving(lifted + RING_RETRACT));
     }
 
     #[test]
