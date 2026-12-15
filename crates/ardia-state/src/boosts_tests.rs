@@ -305,3 +305,83 @@ fn a_site_turned_off_stays_off_without_other_changes() {
     );
     assert!(!boosts.get("a.com").unwrap().enabled);
 }
+
+#[test]
+fn a_selector_that_leaves_something_open_is_refused() {
+    for selector in [
+        "a[href",
+        "a[href=\"x]",
+        "p:not(.a",
+        "p)",
+        "p:is([)])",
+        ".a\\",
+        "a{color:red}b",
+        "a;b",
+        "a/*",
+        "@media",
+        "</style>",
+        "a\nb",
+        "  ",
+    ] {
+        assert!(!safe_selector(selector), "{selector:?}");
+    }
+    assert!(!safe_selector(&"a".repeat(MAX_SELECTOR_BYTES + 1)));
+    for selector in [
+        "#ad",
+        "a[href=\")\"]",
+        "p:not(.a):is(b, [c])",
+        ".lg\\3a w-1\\2f 2",
+    ] {
+        assert!(safe_selector(selector), "{selector:?}");
+    }
+}
+
+#[test]
+fn zaps_are_added_once_up_to_the_limit_and_restored_one_at_a_time() {
+    let mut boost = Boost::default();
+    assert!(boost.zap("#ad"));
+    assert!(!boost.zap("#ad"));
+    assert!(!boost.zap("a{}"));
+    assert!(boost.zap(".b"));
+    assert_eq!(boost.css_text(), "#ad,.b{display:none !important}");
+    assert!(boost.restore("#ad"));
+    assert!(!boost.restore("#ad"));
+    assert_eq!(boost.zaps, [".b"]);
+    for index in 0..MAX_ZAPS {
+        boost.zap(&format!(".n{index}"));
+    }
+    assert_eq!(boost.zaps.len(), MAX_ZAPS);
+    assert!(!boost.zap(".more"));
+}
+
+#[test]
+fn a_boost_saved_before_zaps_and_code_still_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(DOCUMENT),
+        r#"{"version":1,"sites":{"github.com":{"enabled":true,"tint":{"hue":120.0,"strength":0.5},"dark":true,"brightness":100,"contrast":100,"saturation":100,"font":"Futura","size":115,"case":"lowercase"}}}"#,
+    )
+    .unwrap();
+    let boosts = Boosts::load(&DataDir::new(dir.path()));
+    let boost = boosts.get("github.com").expect("the old boost");
+    assert!(boost.dark && boost.size == 115 && boost.font.as_deref() == Some("Futura"));
+    assert!(boost.zaps.is_empty() && boost.css.is_empty() && boost.js.is_empty());
+    assert!(!boost.js_enabled);
+    assert_eq!(boost.script_text(), None);
+}
+
+#[test]
+fn javascript_turned_on_before_any_is_written_stays_on() {
+    let mut boosts = Boosts::default();
+    assert!(boosts.set(
+        "a.com",
+        Some(Boost {
+            js_enabled: true,
+            ..Boost::default()
+        })
+    ));
+    let boost = boosts.get("a.com").unwrap();
+    assert!(boost.js_enabled);
+    assert_eq!(boost.script_text(), None);
+    assert!(!boost.is_active());
+}

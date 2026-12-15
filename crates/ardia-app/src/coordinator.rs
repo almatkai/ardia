@@ -5883,6 +5883,18 @@ impl UiHost for AppCoordinator {
         self.drop_site_style(id);
     }
 
+    fn set_site_script(&self, id: &str, matches: Vec<String>, code: String) {
+        self.put_site_script(id, matches, code);
+    }
+
+    fn clear_site_script(&self, id: &str) {
+        self.drop_site_script(id);
+    }
+
+    fn zap_elements(&self, tab: &TabId, site: &str) -> Option<ardia_ui::host::ZapSession> {
+        self.zap_in(tab, site)
+    }
+
     fn arc_themes(&self) -> futures::channel::oneshot::Receiver<Vec<ardia_ui::ArcThemeChoice>> {
         let (answer, reply) = futures::channel::oneshot::channel();
         let home = crate::import::user_home();

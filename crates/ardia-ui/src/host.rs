@@ -767,6 +767,14 @@ pub trait UiHost: Send + Sync + 'static {
 
     fn clear_site_style(&self, _id: &str) {}
 
+    fn set_site_script(&self, _id: &str, _matches: Vec<String>, _code: String) {}
+
+    fn clear_site_script(&self, _id: &str) {}
+
+    fn zap_elements(&self, _tab: &TabId, _site: &str) -> Option<ZapSession> {
+        None
+    }
+
     fn arc_themes(&self) -> futures::channel::oneshot::Receiver<Vec<ArcThemeChoice>> {
         let (answer, reply) = futures::channel::oneshot::channel();
         let _ = answer.send(Vec::new());
@@ -1568,6 +1576,27 @@ pub fn prompt_confirmation(
 pub enum ThemePresetEvent {
     Edited,
     Reset,
+}
+
+pub struct ZapSession {
+    picks: futures::channel::mpsc::UnboundedReceiver<String>,
+    _stops_when_dropped: oneshot::Sender<()>,
+}
+
+impl ZapSession {
+    pub fn new(
+        picks: futures::channel::mpsc::UnboundedReceiver<String>,
+        stop: oneshot::Sender<()>,
+    ) -> ZapSession {
+        ZapSession {
+            picks,
+            _stops_when_dropped: stop,
+        }
+    }
+
+    pub async fn next(&mut self) -> Option<String> {
+        futures::StreamExt::next(&mut self.picks).await
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

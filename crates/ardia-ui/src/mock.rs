@@ -302,6 +302,13 @@ pub struct SuggestionAsk {
     pub answer: futures::channel::oneshot::Sender<Option<String>>,
 }
 
+pub struct ZapAsk {
+    pub tab: TabId,
+    pub site: String,
+    pub picks: futures::channel::mpsc::UnboundedSender<String>,
+    pub stopped: futures::channel::oneshot::Receiver<()>,
+}
+
 #[derive(Clone, Default)]
 pub struct Staged {
     pub video_tour: bool,
@@ -326,6 +333,8 @@ struct Recorded {
     theme_photos: Option<std::path::PathBuf>,
     boosts: Arc<ardia_state::boosts::Boosts>,
     site_styles: std::collections::BTreeMap<String, (Vec<String>, String)>,
+    site_scripts: std::collections::BTreeMap<String, (Vec<String>, String)>,
+    zaps: Vec<ZapAsk>,
     tracks_page_slots: bool,
     window_corner: Option<crate::host::WindowCorner>,
     editing_pages: HashMap<TabId, Option<bool>>,
@@ -482,6 +491,18 @@ impl MockUiHost {
             .site_styles
             .get(&ardia_state::boosts::style_id(site))
             .cloned()
+    }
+
+    pub fn site_script(&self, site: &str) -> Option<(Vec<String>, String)> {
+        self.recorded
+            .lock()
+            .site_scripts
+            .get(&ardia_state::boosts::script_id(site))
+            .cloned()
+    }
+
+    pub fn take_zaps(&self) -> Vec<ZapAsk> {
+        std::mem::take(&mut self.recorded.lock().zaps)
     }
 
     pub fn keep_theme_photos_in(&self, dir: &std::path::Path) {
@@ -1381,6 +1402,29 @@ impl UiHost for MockUiHost {
 
     fn clear_site_style(&self, id: &str) {
         self.recorded.lock().site_styles.remove(id);
+    }
+
+    fn set_site_script(&self, id: &str, matches: Vec<String>, code: String) {
+        self.recorded
+            .lock()
+            .site_scripts
+            .insert(id.to_owned(), (matches, code));
+    }
+
+    fn clear_site_script(&self, id: &str) {
+        self.recorded.lock().site_scripts.remove(id);
+    }
+
+    fn zap_elements(&self, tab: &TabId, site: &str) -> Option<crate::host::ZapSession> {
+        let (picks, picked) = futures::channel::mpsc::unbounded();
+        let (stop, stopped) = futures::channel::oneshot::channel();
+        self.recorded.lock().zaps.push(ZapAsk {
+            tab: tab.clone(),
+            site: site.to_owned(),
+            picks,
+            stopped,
+        });
+        Some(crate::host::ZapSession::new(picked, stop))
     }
 
     fn import_theme_photo(&self, source: &std::path::Path) -> anyhow::Result<String> {

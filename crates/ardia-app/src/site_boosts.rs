@@ -9,8 +9,11 @@ use serde_json::{Value, json};
 
 use crate::coordinator::AppCoordinator;
 use crate::plugins::v3::Manager;
+use crate::plugins::v3::contributions::{RunAt, World};
 use crate::plugins::v3::pillars::Pillars;
-use crate::plugins::v3::scripts::{LiveStyle, Rule, ScriptSet, WEBKIT_STYLE_ID, WEBKIT_STYLE_MARK};
+use crate::plugins::v3::scripts::{
+    LiveScript, LiveStyle, Rule, ScriptSet, WEBKIT_STYLE_ID, WEBKIT_STYLE_MARK,
+};
 use crate::plugins::v3::url_match;
 
 pub const OWNER: &str = "ardia-site-boosts";
@@ -55,6 +58,10 @@ post("result", "null");"#,
         id_mark = json!(WEBKIT_STYLE_ID),
         owner = json!(crate::plugins::v3::host::owner_of(OWNER)),
     )
+}
+
+fn scoped(code: &str) -> String {
+    format!("(() => {{\n{code}\n}})();")
 }
 
 pub fn shown_tabs(state: &BrowserState, matches: &[String]) -> Vec<TabId> {
@@ -147,6 +154,35 @@ impl AppCoordinator {
         self.restyle_open_tabs(id, &matches, "");
     }
 
+    pub(crate) fn put_site_script(&self, id: &str, matches: Vec<String>, code: String) {
+        let script = LiveScript {
+            id: id.to_owned(),
+            rule: Rule {
+                matches,
+                ..Rule::default()
+            },
+            run_at: RunAt::DocumentIdle,
+            world: World::Isolated,
+            code: vec![scoped(&code)],
+            runtime: true,
+        };
+        {
+            let mut set = self.site_boosts.set.lock();
+            match set.scripts.iter_mut().find(|known| known.id == id) {
+                Some(known) if *known == script => return,
+                Some(known) => *known = script,
+                None => set.scripts.push(script),
+            }
+        }
+        self.site_assets_changed();
+    }
+
+    pub(crate) fn drop_site_script(&self, id: &str) {
+        if self.site_boosts.set.lock().remove_script(id) {
+            self.site_assets_changed();
+        }
+    }
+
     fn site_assets_changed(&self) {
         let pages = self.site_boosts.pages.lock().clone();
         if let Some(pages) = pages {
@@ -198,4 +234,4 @@ impl AppCoordinator {
 
 #[cfg(test)]
 #[path = "site_boosts_tests.rs"]
-mod tests;
+pub(crate) mod tests;

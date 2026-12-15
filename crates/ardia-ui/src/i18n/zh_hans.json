@@ -2395,5 +2395,13 @@
  "Contrast": "对比度",
  "Size": "大小",
  "Case": "大小写",
- "Font": "字体"
+ "Font": "字体",
+ "Zap": "隐藏元素",
+ "Zap · {count}": "隐藏元素 · {count}",
+ "Zapped elements": "已隐藏的元素",
+ "Restore": "恢复",
+ "Restore {name}": "恢复 {name}",
+ "Custom CSS": "自定义 CSS",
+ "Custom JavaScript": "自定义 JavaScript",
+ "Run JavaScript": "运行 JavaScript"
 }

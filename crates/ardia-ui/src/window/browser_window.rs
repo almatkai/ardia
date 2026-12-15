@@ -4059,7 +4059,7 @@ impl BrowserWindowView {
             return;
         }
         if self.boost_panel_takes_escape() {
-            self.close_boost_panel(window, cx);
+            self.escape_boost_panel(window, cx);
             return;
         }
         let active = self

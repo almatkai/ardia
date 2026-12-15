@@ -2,12 +2,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use ardia_state::TabId;
 use ardia_state::boosts::{ADJUST_MAX, ADJUST_MIN, Boost, TextCase, Tint};
 use ardia_theme::profile_theme::{PAD_LIGHTNESS, pad_color};
 use gpui::{
     AnyElement, App, Bounds, Context, DragMoveEvent, EntityId, FocusHandle, FontWeight, Hsla,
-    IntoElement, MouseButton, ParentElement, Pixels, Point, Render, SharedString, Stateful, Styled,
-    Window, canvas, div, img, prelude::*,
+    IntoElement, MouseButton, ParentElement, Pixels, Point, Render, ScrollHandle, SharedString,
+    Stateful, Styled, Subscription, Task, Window, canvas, div, img, prelude::*,
 };
 
 use crate::look::Palette;
@@ -18,10 +19,17 @@ use crate::primitives::controls::{
 };
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::pop_up_menu::{PopUpChoice, show_native};
+use crate::primitives::sheets::sheet_tab_back;
 use crate::primitives::theme_bridge::hsla;
 use crate::primitives::tokens::{radius, type_size};
 use crate::scale::px;
 use crate::window::layout::Rect;
+
+mod code;
+mod zap;
+
+use code::CodeSection;
+pub use code::SAVE_AFTER;
 
 pub const CLOSE: &str = "boost-panel:close";
 
@@ -35,6 +43,7 @@ const FONT_COLUMNS: usize = 5;
 const FONT_CELL: f32 = 34.0;
 const FONT_INSET: f32 = 4.0;
 const DIMMED: f32 = 0.4;
+const ROW: f32 = 40.0;
 const SYSTEM_FACES: [&str; 2] = [
     "/System/Library/Fonts/NewYork.ttf",
     "/System/Library/Fonts/SFNSMono.ttf",
@@ -86,6 +95,27 @@ pub struct BoostPanel {
     adjusting: bool,
     at: Point<f32>,
     room: f32,
+    page: Page,
+    zapping: Option<Task<()>>,
+    code: CodeSection,
+    scroll: ScrollHandle,
+    _saves_code: Subscription,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Page {
+    tab: TabId,
+    url: String,
+}
+
+impl Page {
+    pub fn of(tab: &ardia_state::tabs::Tab) -> Page {
+        let url = tab.url.split('#').next().unwrap_or_default();
+        Page {
+            tab: tab.id.clone(),
+            url: url.to_owned(),
+        }
+    }
 }
 
 struct SampleFonts;
@@ -150,6 +180,7 @@ impl BoostPanel {
     pub fn new(
         host: Arc<dyn crate::UiHost>,
         site: String,
+        page: Page,
         emit: Emit,
         p: Palette,
         cx: &mut Context<Self>,
@@ -165,6 +196,11 @@ impl BoostPanel {
             adjusting: false,
             at: gpui::point(0.0, 0.0),
             room: f32::MAX,
+            page,
+            zapping: None,
+            code: CodeSection::default(),
+            scroll: ScrollHandle::new(),
+            _saves_code: cx.on_release(|this, cx| this.save_code(cx)),
         }
     }
 
@@ -185,7 +221,37 @@ impl BoostPanel {
         self
     }
 
-    pub fn place(&mut self, page: Rect, sidebar_trailing: bool, p: Palette) {
+    pub fn zapping(&self) -> bool {
+        self.zapping.is_some()
+    }
+
+    pub fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.page != page {
+            self.page = page;
+            self.stop_zapping(cx);
+        }
+    }
+
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        self.stop_zapping(cx);
+        self.save_code(cx);
+    }
+
+    pub(crate) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.zapping() {
+            self.stop_zapping(cx);
+        } else {
+            self.close(window, cx);
+        }
+    }
+
+    pub fn place(
+        &mut self,
+        page: Rect,
+        sidebar_trailing: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) {
         let x = if sidebar_trailing {
             page.x + INSET
         } else {
@@ -194,6 +260,7 @@ impl BoostPanel {
         self.at = gpui::point(x, page.y + INSET);
         self.room = (page.h - INSET * 2.0).max(120.0);
         self.p = p;
+        self.follow_stored_code(cx);
     }
 
     fn boost(&self) -> Boost {
@@ -220,6 +287,7 @@ impl BoostPanel {
     }
 
     fn toggle_off(&mut self, cx: &mut Context<Self>) {
+        self.leave(cx);
         let mut boost = self.boost();
         boost.enabled = !boost.enabled;
         self.store(Some(boost), cx);
@@ -227,6 +295,8 @@ impl BoostPanel {
 
     fn reset(&mut self, cx: &mut Context<Self>) {
         ardia_telemetry::counts::count("boost_panel_resets");
+        self.stop_zapping(cx);
+        self.code.forget_typing();
         self.store(None, cx);
     }
 
@@ -324,16 +394,79 @@ impl BoostPanel {
             cx.stop_propagation();
             press(this, window, cx);
         }))
-        .when(ring, |this| {
-            this.child(
-                div()
-                    .absolute()
-                    .inset(px(-1.0))
-                    .rounded(px(corner))
-                    .border(px(2.0))
-                    .border_color(accent),
-            )
-        })
+        .when(ring, |this| this.child(self.focus_ring(corner, accent)))
+    }
+
+    fn focus_ring(&self, corner: f32, accent: Hsla) -> gpui::Div {
+        div()
+            .absolute()
+            .inset(px(-1.0))
+            .rounded(px(corner))
+            .border(px(2.0))
+            .border_color(accent)
+            .child(self.revealer())
+    }
+
+    fn revealer(&self) -> impl IntoElement + use<> {
+        let scroll = self.scroll.clone();
+        canvas(
+            move |item, window, _| {
+                let view = scroll.bounds();
+                if !window.last_input_was_keyboard() || view.size.height <= gpui::px(0.0) {
+                    return;
+                }
+                let mut offset = scroll.offset();
+                if item.top() < view.top() {
+                    offset.y += view.top() - item.top();
+                } else if item.bottom() > view.bottom() {
+                    offset.y -= (item.bottom() - view.bottom()).min(item.top() - view.top());
+                } else {
+                    return;
+                }
+                offset.y = offset.y.max(-scroll.max_offset().y).min(gpui::px(0.0));
+                if offset != scroll.offset() {
+                    scroll.set_offset(offset);
+                    window.on_next_frame(|window, _| window.refresh());
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
+    fn clear_fill(&self) -> Surface {
+        Surface {
+            rest: gpui::transparent_black(),
+            hover: self.p.control_hover,
+            pressed: self.p.control_pressed,
+            border: gpui::transparent_black(),
+            corner: radius::control(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn row(
+        &self,
+        id: &'static str,
+        glyph: Icon,
+        label: SharedString,
+        surface: Surface,
+        ink: (Hsla, Hsla),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        press: Press,
+    ) -> Stateful<gpui::Div> {
+        self.pressable(id, label.clone(), surface, window, cx, press)
+            .flex_none()
+            .w_full()
+            .h(px(ROW))
+            .px(px(PAD))
+            .gap(px(8.0))
+            .justify_between()
+            .text_size(px(type_size::body()))
+            .child(div().min_w_0().truncate().text_color(ink.0).child(label))
+            .child(icon(glyph, 14.0, ink.1))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -367,13 +500,7 @@ impl BoostPanel {
 
     fn header(&self, boost: &Boost, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = self.p;
-        let clear = Surface {
-            rest: gpui::transparent_black(),
-            hover: p.control_hover,
-            pressed: p.control_pressed,
-            border: gpui::transparent_black(),
-            corner: radius::control(),
-        };
+        let clear = self.clear_fill();
         div()
             .flex_none()
             .flex()
@@ -739,13 +866,7 @@ impl BoostPanel {
             for (column, (font, name)) in fonts.iter().enumerate() {
                 let index = row * FONT_COLUMNS + column;
                 let selected = boost.font.as_deref() == Some(*font);
-                let surface = Surface {
-                    rest: gpui::transparent_black(),
-                    hover: p.control_hover,
-                    pressed: p.control_pressed,
-                    border: gpui::transparent_black(),
-                    corner: radius::control(),
-                };
+                let surface = self.clear_fill();
                 cells.push(
                     self.pressable(
                         format!("boost-font-{index}"),
@@ -852,6 +973,8 @@ impl Render for BoostPanel {
         let adjust = self.adjusting.then(|| self.adjust(&boost, cx));
         let fonts = self.fonts(&boost, window, cx);
         let text = self.text_row(&boost, window, cx);
+        let zap = self.zap_section(&boost, window, cx);
+        let code = self.code_section(&boost, window, cx);
         div()
             .id("boost-panel")
             .debug_selector(|| "boost-panel".into())
@@ -876,7 +999,14 @@ impl Render for BoostPanel {
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
                 if e.keystroke.key == "escape" {
                     cx.stop_propagation();
-                    this.close(window, cx);
+                    this.escape(window, cx);
+                } else if let Some(back) = sheet_tab_back(&e.keystroke) {
+                    cx.stop_propagation();
+                    if back {
+                        window.focus_prev_in(&this.focus, cx);
+                    } else {
+                        window.focus_next_in(&this.focus, cx);
+                    }
                 }
             }))
             .on_mouse_down(
@@ -894,6 +1024,7 @@ impl Render for BoostPanel {
                     .debug_selector(|| "boost-body".into())
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
                     .p(px(PAD))
                     .flex()
                     .flex_col()
@@ -902,7 +1033,9 @@ impl Render for BoostPanel {
                     .child(tools)
                     .children(adjust.map(|rows| div().flex_none().opacity(dim).child(rows)))
                     .child(div().flex_none().opacity(dim).child(fonts))
-                    .child(div().flex_none().opacity(dim).child(text)),
+                    .child(div().flex_none().opacity(dim).child(text))
+                    .child(zap.opacity(dim))
+                    .child(code),
             )
     }
 }

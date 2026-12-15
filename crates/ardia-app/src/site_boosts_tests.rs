@@ -10,7 +10,7 @@ use ardia_ui::boosts::store;
 use super::*;
 use crate::coordinator::CoordinatorConfig;
 
-fn app(data_dir: &std::path::Path) -> (Arc<AppCoordinator>, Arc<MockBrowserEngine>) {
+pub(crate) fn app(data_dir: &std::path::Path) -> (Arc<AppCoordinator>, Arc<MockBrowserEngine>) {
     let state = BrowserState::from_session(
         SessionData::fresh(LoadOptions::default()),
         1_795_000_000_000,
@@ -31,7 +31,7 @@ fn app(data_dir: &std::path::Path) -> (Arc<AppCoordinator>, Arc<MockBrowserEngin
     (app, mock)
 }
 
-fn open(app: &AppCoordinator, url: &str) -> TabId {
+pub(crate) fn open(app: &AppCoordinator, url: &str) -> TabId {
     let tab = app
         .dispatch_action(Action::NewTab {
             window: app.focused_window().expect("a window"),
@@ -160,4 +160,135 @@ fn the_live_update_posts_a_result_the_evaluator_accepts() {
     let js = live_js("boost-s-x", "a{content:\"</style>\"}");
     assert!(crate::page_script::posts_its_result(&js));
     assert!(crate::page_script::posts_only_strings(&js));
+}
+
+fn script_of(app: &AppCoordinator, site: &str) -> Option<LiveScript> {
+    let id = ardia_state::boosts::script_id(site);
+    let set = app.site_boosts.set.lock();
+    set.scripts.iter().find(|script| script.id == id).cloned()
+}
+
+fn scripted() -> Boost {
+    Boost {
+        js: "document.title = 'boosted'".into(),
+        js_enabled: true,
+        ..Boost::default()
+    }
+}
+
+#[test]
+fn javascript_is_registered_only_while_on_and_only_for_its_site() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, engine) = app(dir.path());
+    open(&app, "https://github.com/a");
+    engine.take_calls();
+    store(
+        app.as_ref(),
+        "github.com",
+        Some(Boost {
+            js_enabled: false,
+            ..scripted()
+        }),
+    );
+    assert_eq!(script_of(&app, "github.com"), None, "off by default");
+
+    store(app.as_ref(), "github.com", Some(scripted()));
+    let script = script_of(&app, "github.com").expect("a script");
+    assert_eq!(script.world, World::Isolated);
+    assert_eq!(
+        script.rule.matches,
+        ardia_state::boosts::matches_for("github.com")
+    );
+    assert!(!script.rule.all_frames);
+    assert!(script.code[0].contains("document.title = 'boosted'"));
+    assert_eq!(app.site_boosts.set.lock().scripts.len(), 1);
+    assert!(
+        !engine
+            .take_calls()
+            .iter()
+            .any(|call| matches!(call, MockCall::Evaluate(_, code) if code.contains("boosted"))),
+        "the open page waits for its next navigation"
+    );
+
+    store(
+        app.as_ref(),
+        "github.com",
+        Some(Boost {
+            enabled: false,
+            dark: true,
+            ..scripted()
+        }),
+    );
+    let set = app.site_boosts.set.lock().clone();
+    assert!(
+        set.scripts.is_empty() && set.styles.is_empty(),
+        "Off stops both"
+    );
+
+    store(app.as_ref(), "github.com", Some(scripted()));
+    store(app.as_ref(), "github.com", None);
+    assert_eq!(script_of(&app, "github.com"), None);
+}
+
+#[test]
+fn javascript_runs_in_the_isolated_world_of_its_own_site_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (app, _) = app(dir.path());
+        store(app.as_ref(), "github.com", Some(scripted()));
+        store(
+            app.as_ref(),
+            "quiet.example",
+            Some(Boost {
+                js_enabled: false,
+                ..scripted()
+            }),
+        );
+        app.save_site_boosts();
+    }
+    let (app, _) = app(dir.path());
+    let manager = crate::plugins::v3::create(&app, dir.path(), true);
+    app.start_site_boosts(&manager);
+    let pages = app.site_boosts.pages.lock().clone().expect("page assets");
+    let files = pages.scripts.lock().synthesize(OWNER, NAME, None);
+    let manifest = &files
+        .iter()
+        .find(|(name, _)| name == "manifest.json")
+        .unwrap()
+        .1;
+    let manifest: Value = serde_json::from_str(manifest).unwrap();
+    let listed = manifest["content_scripts"].as_array().unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["world"], json!("ISOLATED"));
+    assert_eq!(
+        listed[0]["matches"],
+        json!(ardia_state::boosts::matches_for("github.com"))
+    );
+    manager.shutdown();
+}
+
+#[test]
+fn zapped_selectors_reach_every_open_tab_of_the_site() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, engine) = app(dir.path());
+    open(&app, "https://github.com/a");
+    open(&app, "https://gist.github.com/b");
+    engine.take_calls();
+    let mut boost = Boost::default();
+    assert!(boost.zap("#ad"));
+    store(app.as_ref(), "github.com", Some(boost.clone()));
+    let shown = restyled(&engine);
+    assert_eq!(shown.len(), 2);
+    assert!(
+        shown
+            .iter()
+            .all(|(_, code)| code.contains("#ad{display:none !important}"))
+    );
+    boost.restore("#ad");
+    store(app.as_ref(), "github.com", Some(boost));
+    assert!(
+        restyled(&engine)
+            .iter()
+            .all(|(_, code)| code.contains("const css = \"\""))
+    );
 }

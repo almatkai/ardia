@@ -5,6 +5,8 @@ use serde_json::{Map, Value, json};
 use crate::persistence::documents::{DocRead, read_versioned, write_versioned};
 use crate::persistence::{DataDir, PersistError};
 
+pub mod zaps;
+
 pub const DOCUMENT: &str = "boosts.json";
 pub const VERSION: u64 = 1;
 pub const MAX_SITES: usize = 4096;
@@ -111,6 +113,31 @@ pub fn safe_selector(selector: &str) -> bool {
             .chars()
             .any(|c| c.is_control() || matches!(c, '{' | '}' | ';' | '@' | '<'))
         && !selector.contains("/*")
+        && closes_what_it_opens(selector)
+}
+
+fn closes_what_it_opens(selector: &str) -> bool {
+    let mut open = Vec::new();
+    let mut quote = None;
+    let mut chars = selector.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if chars.next().is_none() {
+                return false;
+            }
+            continue;
+        }
+        match (quote, c) {
+            (Some(mark), c) if c == mark => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '(') => open.push(')'),
+            (None, '[') => open.push(']'),
+            (None, ')' | ']') if open.pop() != Some(c) => return false,
+            _ => {}
+        }
+    }
+    quote.is_none() && open.is_empty()
 }
 
 fn font_list(font: &str) -> String {
@@ -167,10 +194,22 @@ impl Boost {
                 code.clear();
             }
         }
-        if self.js.trim().is_empty() {
-            self.js_enabled = false;
-        }
         self
+    }
+
+    pub fn zap(&mut self, selector: &str) -> bool {
+        let room = self.zaps.len() < MAX_ZAPS && !self.zaps.iter().any(|known| known == selector);
+        let added = room && safe_selector(selector);
+        if added {
+            self.zaps.push(selector.to_owned());
+        }
+        added
+    }
+
+    pub fn restore(&mut self, selector: &str) -> bool {
+        let before = self.zaps.len();
+        self.zaps.retain(|known| known != selector);
+        before != self.zaps.len()
     }
 
     pub fn next_size(&self) -> u16 {

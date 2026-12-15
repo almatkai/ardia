@@ -341,6 +341,94 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         );
     }
 
+    fn zap_press(tab: &TabId, text: &str) -> Option<Value> {
+        let script = format!(
+            r#"const el = [...document.querySelectorAll("main *")].find((n) => n.childElementCount === 0 && n.textContent === {text});
+el.scrollIntoView();
+const box = el.getBoundingClientRect();
+const at = {{ bubbles: true, cancelable: true, button: 0, clientX: box.left + 4, clientY: box.top + box.height / 2 }};
+el.dispatchEvent(new MouseEvent("click", at));
+post("result", "1");"#,
+            text = json!(text),
+        );
+        evaluated_on(tab, &script)?;
+        let reply = evaluated_on(tab, &ardia_app::site_zaps::next_js("test-zap", 300))?;
+        serde_json::from_str(&reply).ok()
+    }
+
+    fn zapped_elements_get_a_selector_of_their_own(run: &mut Run, tab: &TabId) {
+        use ardia_state::boosts::zaps::{ZapReply, read_reply};
+
+        let extra = r#"document.querySelector("main").insertAdjacentHTML("beforeend", "<ul class='rows'><li class='row is-active'>alpha</li><li class='row'>beta</li></ul><b class='lg:w-1/2 a}b{c'>odd names</b>");
+document.body.addEventListener("click", () => { document.body.dataset.pressed = "yes"; });
+post("result", "1");"#;
+        let picker =
+            include_str!("../assets/boosts/zap_picker.js").replace("event.isTrusted", "true");
+        let installed = evaluated_on(tab, extra).and(evaluated_on(
+            tab,
+            &format!("{picker}\ninstallZapPicker(\"test-zap\");\npost(\"result\", \"1\");"),
+        ));
+        run.check("the zap picker installs in the page", installed.is_some());
+        for (text, expected) in [
+            ("plain id", "#plain"),
+            ("first card", "div.card"),
+            ("deep leaf", "span.leaf-x"),
+            ("alpha", "li.row:nth-of-type(1)"),
+            ("beta", "li.row:nth-of-type(2)"),
+            ("odd names", "b.lg\\3a w-1\\2f 2.a\\7d b\\7b c"),
+        ] {
+            let replies = [zap_press(tab, text), zap_press(tab, text)];
+            let picked = replies.map(|reply| read_reply(reply.as_ref()));
+            let same = picked
+                .iter()
+                .all(|reply| *reply == ZapReply::Picked(expected.to_owned()));
+            let found = evaluated_on(
+                tab,
+                &format!(
+                    "const found = document.querySelectorAll({});\npost(\"result\", JSON.stringify([found.length, found[0]?.textContent]));",
+                    json!(expected)
+                ),
+            );
+            let only = found.as_deref() == Some(json!([1, text]).to_string().as_str());
+            if !same || !only {
+                eprintln!("zapped {text}: {picked:?} {found:?}");
+            }
+            run.check(
+                &format!("zapping \"{text}\" twice gives one selector that finds only it"),
+                same && only,
+            );
+        }
+        run.check(
+            "an element no selector can single out isn't zapped",
+            zap_press(tab, "too deep") == Some(json!({ "kind": "idle" })),
+        );
+        let pressed = |tab: &TabId| {
+            evaluated_on(
+                tab,
+                "post(\"result\", JSON.stringify(document.body.dataset.pressed || \"no\"));",
+            )
+        };
+        run.check(
+            "zapping never reaches the page's own click",
+            pressed(tab).as_deref() == Some("\"no\""),
+        );
+        let left = evaluated_on(
+            tab,
+            "window.dispatchEvent(new KeyboardEvent(\"keydown\", { key: \"Escape\", cancelable: true }));\npost(\"result\", String(document.querySelectorAll(\"ardia-zap\").length));",
+        );
+        let next = evaluated_on(tab, &ardia_app::site_zaps::next_js("test-zap", 300));
+        run.check(
+            "Escape takes the picker out of the page",
+            left.as_deref() == Some("0") && next.as_deref() == Some("{\"kind\":\"left\"}"),
+        );
+        let _ = zap_press(tab, "plain id");
+        run.check(
+            "the page gets its clicks back",
+            pressed(tab).as_deref() == Some("\"yes\""),
+        );
+        let _ = evaluated_on(tab, &ardia_app::site_zaps::stop_js("test-zap"));
+    }
+
     fn evaluated_on(tab: &TabId, script: &str) -> Option<String> {
         let answer: Arc<Mutex<Option<Option<String>>>> = Arc::new(Mutex::new(None));
         let slot = answer.clone();
@@ -1713,6 +1801,7 @@ document.dispatchEvent(new MouseEvent("click", {{ bubbles: true, cancelable: tru
         page::load(&tab, &format!("{base}/picker"));
         if wait(10, titled(&seen, "picker")) {
             picked_rules_find_only_the_picked_element(&mut run, &tab);
+            zapped_elements_get_a_selector_of_their_own(&mut run, &tab);
         } else {
             run.check("the picker page loads", false);
         }

@@ -451,6 +451,10 @@ pub fn main() {
             boost_panel::shoot_the_boost_panel_in_light_and_dark,
         ),
         (
+            "boost-panel-zaps-and-code",
+            boost_panel::shoot_the_boost_panel_with_zaps_and_code,
+        ),
+        (
             "theme-styler",
             theme_styler::shoot_the_theme_styler_in_light_and_dark,
         ),
