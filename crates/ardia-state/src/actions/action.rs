@@ -481,6 +481,16 @@ pub enum Action {
     DeletePerson {
         person: String,
     },
+    SetSpacePerson {
+        window: WindowId,
+        space: ProfileId,
+        person: String,
+    },
+    CreatePersonInSpace {
+        window: WindowId,
+        space: ProfileId,
+        name: String,
+    },
     CreateProfile {
         name: String,
         color: Option<ProfileColor>,

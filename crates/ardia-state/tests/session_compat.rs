@@ -42,6 +42,12 @@ fn launch_stamped(doc: &Value, state: &ardia_state::state::BrowserState) -> Valu
             .entry("peopleFavoritesShared")
             .or_insert_with(|| json!(true));
         settings
+            .entry("spaceTabsFollowProfile")
+            .or_insert_with(|| json!(false));
+        settings
+            .entry("spaceLookFollowsProfile")
+            .or_insert_with(|| json!(false));
+        settings
             .entry("tabStripMode")
             .or_insert_with(|| json!("classic"));
     }

@@ -47,6 +47,7 @@ mod rearrange;
 mod reopen;
 mod shared_ungroup;
 mod split_ops;
+mod space_people;
 mod sync_mark;
 mod tab_mirror;
 mod tab_ops;
@@ -807,6 +808,16 @@ impl<'a> Tx<'a> {
                 color,
             } => self.update_person(&person, name, icon, color),
             Action::DeletePerson { person } => self.delete_person(&person),
+            Action::SetSpacePerson {
+                window,
+                space,
+                person,
+            } => self.set_space_person(&window, &space, &person),
+            Action::CreatePersonInSpace {
+                window,
+                space,
+                name,
+            } => self.create_person_in_space(&window, &space, &name),
             Action::CreateProfile { name, color, icon } => {
                 self.create_profile(&name, color, icon, None).map(|_| ())
             }
@@ -836,7 +847,7 @@ impl<'a> Tx<'a> {
             }
             Action::UpdateProfile { profile, patch } => self.update_profile(&profile, patch),
             Action::ShareProfileData { profile, with } => self.share_profile_data(&profile, &with),
-            Action::DeleteProfile { profile } => self.delete_profile(&profile),
+            Action::DeleteProfile { profile } => self.delete_space(&profile),
             Action::CreateContainer {
                 profile,
                 name,

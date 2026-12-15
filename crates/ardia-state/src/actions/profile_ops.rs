@@ -123,13 +123,14 @@ impl Tx<'_> {
         }
         self.out.changes.note(Topics::PROFILES, false);
         push_unique(&mut self.out.changes.profiles, id);
-        Ok(())
+        self.spread_space_look(id)
     }
 
     pub(super) fn delete_profile(&mut self, id: &ProfileId) -> Result<(), ActionError> {
         if !self.s.profiles.contains_key(id) {
             return Err(ActionError::NoProfile(id.to_string()));
         }
+        self.promote_space_sibling(id)?;
         let order: Vec<ProfileId> = self
             .s
             .profile_order
@@ -139,7 +140,12 @@ impl Tx<'_> {
                 push_unique(&mut acc, p);
                 acc
             });
-        let Some(first) = order.first().cloned() else {
+        let Some(first) = order
+            .iter()
+            .find(|space| crate::people::is_front(self.s, space))
+            .or_else(|| order.first())
+            .cloned()
+        else {
             return Err(ActionError::Invalid("the last profile can't be deleted"));
         };
         let engine = self.s.engine_profile(id);
@@ -182,7 +188,8 @@ impl Tx<'_> {
                 .tab_ids
                 .iter()
                 .filter_map(|t| self.s.tabs.get(t))
-                .find(|t| t.profile_id != *id)
+                .filter(|t| t.profile_id != *id)
+                .find(|t| crate::people::is_front(self.s, &t.profile_id))
                 .map(|t| {
                     w.active_tab_ids
                         .get(&t.profile_id)

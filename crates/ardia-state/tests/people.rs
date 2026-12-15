@@ -6,7 +6,7 @@ use ardia_state::profiles::ColorChoice;
 use common::{World, check_invariants, reloaded};
 
 #[test]
-fn space_order_filters_people_and_preserves_the_saved_order() {
+fn space_order_lists_every_person_and_preserves_the_saved_order() {
     let mut w = World::new();
     let a = w.default_profile();
     let person = person_of(&w.state, &a).unwrap().key;
@@ -24,9 +24,10 @@ fn space_order_filters_people_and_preserves_the_saved_order() {
     w.act(Action::ReorderProfiles {
         order: vec![b.clone(), c.clone(), a.clone()],
     });
-    assert_eq!(space_order(&w.state, &a), vec![b.clone(), a.clone()]);
-    assert_eq!(space_order(&w.state, &b), vec![b, a]);
-    assert_eq!(space_order(&w.state, &c), vec![c]);
+    let all = vec![b.clone(), c.clone(), a.clone()];
+    assert_eq!(space_order(&w.state, &a), all);
+    assert_eq!(space_order(&w.state, &b), all);
+    assert_eq!(space_order(&w.state, &c), all);
     let unknown = ardia_state::ProfileId::new("missing");
     assert_eq!(space_order(&w.state, &unknown), vec![unknown]);
     check_invariants(&w.state);

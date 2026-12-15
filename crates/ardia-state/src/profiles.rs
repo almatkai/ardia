@@ -256,6 +256,19 @@ pub struct Profile {
     pub password_manager: Option<String>,
     #[serde(default, deserialize_with = "lenient_containers")]
     pub containers: Vec<Container>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "json::lenient_option"
+    )]
+    pub space: Option<ProfileId>,
+    #[serde(
+        default,
+        skip_serializing_if = "json::is_false",
+        serialize_with = "json::serialize_true",
+        deserialize_with = "json::true_flag"
+    )]
+    pub space_hidden: bool,
     #[serde(flatten)]
     pub extra: Fields,
 }
@@ -286,8 +299,14 @@ impl Profile {
             sync_tabs: false,
             password_manager: None,
             containers,
+            space: None,
+            space_hidden: false,
             extra: Fields::new(),
         }
+    }
+
+    pub fn space_key(&self) -> &ProfileId {
+        self.space.as_ref().unwrap_or(&self.id)
     }
 
     pub fn container(&self, id: &ContainerId) -> Option<&Container> {
