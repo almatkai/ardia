@@ -409,7 +409,7 @@ pub fn stationary_player(
 }
 
 pub fn shares_card(c: &Chrome) -> bool {
-    let order = &c.state.profile_order;
+    let order = ardia_state::people::spaces(c.state);
     c.state.settings.playing_now_across_profiles
         && c.window.kind != ardia_state::windows::WindowKind::Incognito
         && order.len() > 1

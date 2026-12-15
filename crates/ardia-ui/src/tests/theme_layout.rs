@@ -43,7 +43,7 @@ fn a_themes_layout_hides_the_sidebar_parts_it_names(cx: &mut TestAppContext) {
     );
     browser.redraw(cx);
     assert!(browser.bounds(cx, "new-tab-row").is_some());
-    assert!(browser.bounds(cx, "profile-indicator").is_some());
+    assert!(browser.bounds(cx, "sidebar-space-person").is_some());
     let _look = wear(serde_json::json!({"layout": {"hide": ["newTab", "profile"]}}));
     browser.redraw(cx);
     assert!(
@@ -51,7 +51,7 @@ fn a_themes_layout_hides_the_sidebar_parts_it_names(cx: &mut TestAppContext) {
         "the New Tab row stayed"
     );
     assert!(
-        browser.bounds(cx, "profile-indicator").is_none(),
+        browser.bounds(cx, "sidebar-space-person").is_none(),
         "the profile name stayed"
     );
 }

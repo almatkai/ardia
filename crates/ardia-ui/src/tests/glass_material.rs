@@ -286,7 +286,9 @@ fn pinned_tiles_are_one_native_glass_group_at_the_old_apps_strength(cx: &mut Tes
 }
 
 #[gpui::test]
-fn independent_profiles_keep_distinct_glass_groups_and_do_not_swipe(cx: &mut TestAppContext) {
+fn independent_profiles_keep_distinct_glass_groups_while_swiping_between_them(
+    cx: &mut TestAppContext,
+) {
     let browser = pinned_tiles(cx, 1);
     let home = browser
         .state()
@@ -376,8 +378,8 @@ fn independent_profiles_keep_distinct_glass_groups_and_do_not_swipe(cx: &mut Tes
             .collect();
         assert_eq!(home_tiles.len(), 1, "the current profile keeps its tile");
         assert!(
-            work_tiles.is_empty(),
-            "a swipe cannot enter another profile"
+            !work_tiles.is_empty(),
+            "a swipe brings in the other person's space with its own tiles"
         );
         for tile in home_tiles.into_iter().chain(work_tiles) {
             assert_eq!(tile.content_mask, expected_mask);

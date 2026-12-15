@@ -73,3 +73,39 @@ pub(super) fn shoot_the_space_owner() {
     shot.settle();
     shot.film_frame("space-preset", 0, 320, 760);
 }
+
+pub(super) fn shoot_the_space_person() {
+    for (name, width, person, icon) in [
+        ("plain", 300.0, "AFM", None),
+        ("emoji", 300.0, "Roky", Some("🏠")),
+        ("long", 240.0, "Alexandra Konstantinopolskaya", None),
+    ] {
+        for dark in [false, true] {
+            let mode = if dark { "dark" } else { "light" };
+            let mut shot = Shot::open(|host, _| {
+                host.dispatch(Action::UpdateSettings {
+                    patch: SettingsPatch::new()
+                        .set("sidebarWidth", width)
+                        .set("addressBar", "sidebar")
+                        .set("tabLayout", "sidebar")
+                        .set("appearance", mode),
+                    from_sync: false,
+                });
+                host.dispatch(Action::UpdatePerson {
+                    person: String::new(),
+                    name: Some(person.into()),
+                    icon: Some(icon.map(str::to_owned)),
+                    color: None,
+                });
+                host.dispatch(Action::CreatePerson { name: "Max".into() });
+            });
+            shot.film_frame(&format!("space-person-{name}-{mode}"), 0, width as u32, 160);
+            if name == "plain" {
+                let label = bounds_of(&mut shot, "sidebar-space-person");
+                click(&mut shot, label.center(), 1);
+                shot.settle();
+                shot.film_frame(&format!("space-person-menu-{mode}"), 0, 480, 320);
+            }
+        }
+    }
+}

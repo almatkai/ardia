@@ -971,7 +971,7 @@ fn linux_left_buttons_join_the_corner_while_the_sidebar_is_hidden(cx: &mut TestA
 }
 
 #[gpui::test]
-fn linux_profile_name_keeps_its_place_after_the_left_buttons_while_the_sidebar_slides(
+fn linux_space_person_keeps_its_place_under_the_left_buttons_while_the_sidebar_slides(
     cx: &mut TestAppContext,
 ) {
     use gpui::WindowButton as B;
@@ -987,22 +987,25 @@ fn linux_profile_name_keeps_its_place_after_the_left_buttons_while_the_sidebar_s
             .bounds(cx, "sidebar-header")
             .expect("the sidebar header is drawn");
         let name = browser
-            .bounds(cx, "profile-indicator")
-            .or_else(|| browser.bounds(cx, "profile-indicator-icon"))
-            .expect("the profile name is drawn");
+            .bounds(cx, "sidebar-space-person")
+            .expect("the space row names its person");
         name.left() - header.left()
     };
     let docked = offset(&browser, cx);
     let maximize = browser
         .bounds(cx, "caption-maximize")
         .expect("the left buttons are drawn");
-    let name = browser
-        .bounds(cx, "profile-indicator")
-        .or_else(|| browser.bounds(cx, "profile-indicator-icon"))
-        .expect("the profile name is drawn");
+    let header = browser
+        .bounds(cx, "sidebar-header")
+        .expect("the sidebar header is drawn");
     assert!(
-        maximize.right() <= name.left(),
-        "{maximize:?} ends before {name:?}"
+        browser.bounds(cx, "profile-indicator").is_none()
+            && browser.bounds(cx, "profile-indicator-icon").is_none(),
+        "the vertical header shows no person chip beside {maximize:?}"
+    );
+    assert!(
+        header.contains(&maximize.center()),
+        "{maximize:?} sits in the header {header:?}"
     );
     browser
         .handle

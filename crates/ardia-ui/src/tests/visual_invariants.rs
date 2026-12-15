@@ -798,25 +798,32 @@ fn chrome_surfaces_and_narrow_sidebar_never_overflow_or_clip(cx: &mut TestAppCon
                         violations.push(err);
                     }
                 } else {
-                    let (indicator_sel, indicator) = browser
-                        .bounds(cx, "profile-indicator")
-                        .map(|b| ("profile-indicator", b))
-                        .or_else(|| {
-                            browser
-                                .bounds(cx, "profile-indicator-icon")
-                                .map(|b| ("profile-indicator-icon", b))
-                        })
-                        .unwrap_or_else(|| {
-                            panic!("profile indicator missing at {sidebar_w}pt/{placement}")
-                        });
-                    if let Err(err) = check_horizontal_containment(
-                        &format!("sidebar-{sidebar_w}-{placement}/{indicator_sel}"),
-                        indicator,
-                        sidebar,
-                    ) {
-                        violations.push(err);
+                    assert!(
+                        browser.bounds(cx, "profile-indicator").is_none()
+                            && browser.bounds(cx, "profile-indicator-icon").is_none(),
+                        "the vertical header shows a person chip at {sidebar_w}pt/{placement}"
+                    );
+                    if let Some(person) = browser
+                        .bounds(cx, "sidebar-space-person")
+                        .filter(|person| person.left() < sidebar.right())
+                    {
+                        if let Err(err) = check_horizontal_containment(
+                            &format!("sidebar-{sidebar_w}-{placement}/sidebar-space-person"),
+                            person,
+                            sidebar,
+                        ) {
+                            violations.push(err);
+                        }
+                        if let Some(name) = browser.bounds(cx, "sidebar-space-name")
+                            && let Err(err) = check_non_overlapping_row(&[
+                                ("sidebar-space-name", name),
+                                ("sidebar-space-person", person),
+                            ])
+                        {
+                            violations
+                                .push(format!("sidebar-{sidebar_w}-{placement}/space-row: {err}"));
+                        }
                     }
-                    header_items.push((indicator_sel, indicator));
                     header_items.push(("downloads-button", dl));
 
                     let toolbar = browser

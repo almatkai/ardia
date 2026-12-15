@@ -61,6 +61,63 @@ pub fn person_badge(c: &crate::window::chrome::Chrome, size: f32) -> Option<gpui
     ))
 }
 
+fn person_item(
+    window: &BrowserWindow,
+    space: &ProfileId,
+    person: Person,
+    selected: bool,
+) -> MenuItem {
+    let mut item = MenuItem::new(
+        SharedString::from(format!("person:{}", person.key)),
+        person.name.clone(),
+    )
+    .verbatim()
+    .checked(selected)
+    .icon(Icon::Person)
+    .msg(Msg::Store(Action::SetSpacePerson {
+        window: window.id.clone(),
+        space: space.clone(),
+        person: person.key.clone(),
+    }));
+    if let Some(symbol) = crate::icon_picker::symbols::icon_symbol(person.icon.as_deref()) {
+        item.symbol = Some(SharedString::from(symbol.to_owned()));
+        item.icon = Icon::from_symbol(symbol);
+    } else if let Some(emoji) = person.icon {
+        item.emoji = Some(SharedString::from(emoji));
+        item.icon = None;
+    }
+    item
+}
+
+pub fn space_person_menu(
+    state: &BrowserState,
+    window: &BrowserWindow,
+    space: &ProfileId,
+) -> Vec<MenuEntry> {
+    if window.kind == WindowKind::Incognito {
+        return Vec::new();
+    }
+    let Some(current) = person_of(state, space) else {
+        return Vec::new();
+    };
+    let profiles = people(state)
+        .into_iter()
+        .map(|person| {
+            let selected = person.key == current.key;
+            person_item(window, space, person, selected).entry()
+        })
+        .collect();
+    sections(vec![
+        profiles,
+        vec![
+            MenuItem::new("new", "New Profile…")
+                .icon(Icon::Plus)
+                .msg(Msg::People(PeopleMsg::CreatePersonIn(space.clone())))
+                .entry(),
+        ],
+    ])
+}
+
 pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
     if window.kind == WindowKind::Incognito {
         return Vec::new();
@@ -77,29 +134,13 @@ pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
             } else {
                 last_space(state, &person)
             }?;
-            let mut item = MenuItem::new(
-                SharedString::from(format!("person:{}", person.key)),
-                person.name.clone(),
-            )
-            .verbatim()
-            .checked(selected)
-            .icon(Icon::Person)
-            .msg(Msg::Store(Action::SwitchProfile {
-                window: window.id.clone(),
-                profile: space.clone(),
-            }));
-            if let Some(symbol) = crate::icon_picker::symbols::icon_symbol(person.icon.as_deref()) {
-                item.symbol = Some(SharedString::from(symbol.to_owned()));
-                item.icon = Icon::from_symbol(symbol);
-            } else if let Some(emoji) = person.icon {
-                item.emoji = Some(SharedString::from(emoji));
-                item.icon = None;
-            }
+            let name = person.name.clone();
+            let mut item = person_item(window, &window.profile_id, person, selected);
             if let Some(keys) = crate::keybindings::profile_window_hint(state, space.as_str()) {
                 item = item.alternate(
                     MenuItem::new(
                         SharedString::from(format!("profile-window:{space}")),
-                        format!("{} \u{2197}", person.name),
+                        format!("{name} \u{2197}"),
                     )
                     .verbatim()
                     .shortcut(keys)
@@ -172,8 +213,9 @@ pub fn run(state: &BrowserState, window: &BrowserWindow, id: &str) -> Option<Msg
     }
     let key = id.strip_prefix(SWITCH)?;
     let person = people(state).into_iter().find(|person| person.key == key)?;
-    Some(Msg::Store(Action::SwitchProfile {
+    Some(Msg::Store(Action::SetSpacePerson {
         window: window.id.clone(),
-        profile: last_space(state, &person)?,
+        space: window.profile_id.clone(),
+        person: person.key,
     }))
 }

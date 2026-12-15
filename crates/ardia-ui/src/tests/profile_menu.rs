@@ -77,8 +77,10 @@ fn pick(browser: &Browser, cx: &mut TestAppContext, title: &str) {
 }
 
 #[gpui::test]
-fn the_header_names_the_person_not_the_space(cx: &mut TestAppContext) {
+fn the_space_row_names_its_person_and_the_header_has_no_person_chip(cx: &mut TestAppContext) {
     let browser = setup(cx);
+    assert!(browser.bounds(cx, "profile-indicator").is_none());
+    assert!(browser.bounds(cx, "profile-indicator-icon").is_none());
     browser
         .handle
         .update(cx, |_, window, _| window.activate_a11y_for_tests())
@@ -92,8 +94,10 @@ fn the_header_names_the_person_not_the_space(cx: &mut TestAppContext) {
     let (header, node) = tree
         .nodes
         .iter()
-        .find(|(_, node)| node.role() == Role::Button && node.label() == Some("Profile Roky"))
-        .expect("the header names the person");
+        .find(|(_, node)| {
+            node.role() == Role::Button && node.label() == Some("Profile for Personal")
+        })
+        .expect("the space row names the person");
     assert!(node.supports_action(gpui::accesskit::Action::Click));
     assert!(
         node.supports_action(gpui::accesskit::Action::Focus),
@@ -142,40 +146,26 @@ fn the_menu_lists_people_with_icons_and_the_current_check(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn choosing_a_person_returns_to_their_last_used_space(cx: &mut TestAppContext) {
+fn choosing_a_person_switches_only_this_space_to_them(cx: &mut TestAppContext) {
     let browser = setup(cx);
     let max = people(&browser.state())
         .into_iter()
         .find(|p| p.name == "Max")
         .unwrap();
-    browser.act(
-        cx,
-        Action::CreateSpace {
-            person: max.key.clone(),
-            name: "Other".into(),
-        },
-    );
-    let other = person_of(&browser.state(), &max.spaces[0]).unwrap().spaces[1].clone();
-    browser.act(
-        cx,
-        Action::SwitchProfile {
-            window: browser.window.clone(),
-            profile: other.clone(),
-        },
-    );
-    browser.act(
-        cx,
-        Action::SwitchProfile {
-            window: browser.window.clone(),
-            profile: ProfileId::default_profile(),
-        },
-    );
+    let home = ProfileId::default_profile();
     let chosen = item(&browser, "Max");
-    assert!(chosen.msgs.iter().any(
-        |msg| matches!(msg, Msg::Store(Action::SwitchProfile { profile, .. }) if *profile == other)
-    ));
+    assert!(chosen.msgs.iter().any(|msg| matches!(
+        msg,
+        Msg::Store(Action::SetSpacePerson { space, person, .. }) if *space == home && *person == max.key
+    )));
+    let before = browser.state().profiles[&max.spaces[0]].clone();
     pick(&browser, cx, "Max");
-    assert_eq!(active_profile(&browser), other);
+    let state = browser.state();
+    let twin = active_profile(&browser);
+    assert_ne!(twin, max.spaces[0]);
+    assert_eq!(person_of(&state, &twin).unwrap().key, max.key);
+    assert_eq!(ardia_state::people::space_key(&state, &twin), home);
+    assert_eq!(state.profiles[&max.spaces[0]], before);
     assert_eq!(
         browser.view(cx, |v| v.pager.offset(crate::sidebar::motion_clock::now())),
         0.0
@@ -183,14 +173,11 @@ fn choosing_a_person_returns_to_their_last_used_space(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn an_unvisited_person_uses_their_first_space(cx: &mut TestAppContext) {
+fn choosing_the_first_person_again_returns_to_the_same_space(cx: &mut TestAppContext) {
     let browser = setup(cx);
-    let max = people(&browser.state())
-        .into_iter()
-        .find(|p| p.name == "Max")
-        .unwrap();
     pick(&browser, cx, "Max");
-    assert_eq!(active_profile(&browser), max.spaces[0]);
+    pick(&browser, cx, "Roky");
+    assert_eq!(active_profile(&browser), ProfileId::default_profile());
 }
 
 #[gpui::test]
@@ -235,7 +222,7 @@ fn new_space_targets_the_selected_person_instead_of_the_default(cx: &mut TestApp
     browser.keys(cx, "enter");
     let person = person_of(&browser.state(), &active_profile(&browser)).unwrap();
     assert_eq!(person.key, key);
-    assert_eq!(person.spaces.len(), 2);
+    assert_eq!(person.spaces.len(), 3);
     assert_eq!(person.name, "Max");
 }
 
@@ -269,7 +256,8 @@ fn emoji_profiles_keep_their_name_icon_and_check_separate(cx: &mut TestAppContex
     let native = crate::popovers::context_menu::native_menu(&menu(&browser));
     assert_eq!(native.items[0].title, "🏠 Roky");
     assert!(native.items[0].checked);
-    browser.click(cx, "profile-indicator");
+    assert!(browser.bounds(cx, "sidebar-space-person-emoji").is_some());
+    browser.click(cx, "sidebar-space-person");
     assert!(browser.bounds(cx, "context-menu").is_some());
 }
 
@@ -303,13 +291,13 @@ fn command_bar_offers_profile_switch_new_space_and_new_profile(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn the_header_menu_uses_existing_keyboard_navigation_and_escape(cx: &mut TestAppContext) {
+fn the_space_person_menu_uses_existing_keyboard_navigation_and_escape(cx: &mut TestAppContext) {
     let browser = setup(cx);
-    browser.click(cx, "profile-indicator");
+    browser.click(cx, "sidebar-space-person");
     assert!(browser.bounds(cx, "context-menu").is_some());
     browser.keys(cx, "escape");
     assert!(browser.bounds(cx, "context-menu").is_none());
-    browser.click(cx, "profile-indicator");
+    browser.click(cx, "sidebar-space-person");
     browser.keys(cx, "down");
     browser.keys(cx, "down");
     browser.keys(cx, "enter");
@@ -319,4 +307,102 @@ fn the_header_menu_uses_existing_keyboard_navigation_and_escape(cx: &mut TestApp
             .name,
         "Max"
     );
+}
+
+fn row_menu(browser: &Browser, space: &ProfileId) -> Vec<MenuEntry> {
+    let state = browser.state();
+    crate::sidebar::profile_menu::space_person_menu(
+        &state,
+        state.window(browser.window.as_str()).unwrap(),
+        space,
+    )
+}
+
+fn pick_in_row(browser: &Browser, cx: &mut TestAppContext, space: &ProfileId, title: &str) {
+    let entries = row_menu(browser, space);
+    let Some(MenuEntry::Item(item)) = find(&entries, &[title]) else {
+        panic!("missing {title}: {:?}", titles(&entries));
+    };
+    for msg in item.msgs.clone() {
+        send(browser, cx, msg);
+    }
+    browser.redraw(cx);
+    browser.settle_rows(cx);
+}
+
+#[gpui::test]
+fn the_space_row_menu_lists_every_person_with_a_check_and_new_profile(cx: &mut TestAppContext) {
+    let browser = setup(cx);
+    let home = ProfileId::default_profile();
+    let entries = row_menu(&browser, &home);
+    assert_eq!(titles(&entries), ["Roky", "Max", "-", "New Profile…"]);
+    let Some(MenuEntry::Item(roky)) = find(&entries, &["Roky"]) else {
+        panic!("missing Roky");
+    };
+    assert!(roky.checked);
+    let Some(MenuEntry::Item(max)) = find(&entries, &["Max"]) else {
+        panic!("missing Max");
+    };
+    assert!(!max.checked);
+    browser.click(cx, "sidebar-space-person");
+    assert!(browser.view(cx, |v| matches!(
+        &v.ui.menu,
+        Some((crate::msg::MenuTarget::SpacePerson(id), _)) if *id == home
+    )));
+}
+
+#[gpui::test]
+fn the_row_menu_switches_only_this_space_and_keeps_the_old_tabs(cx: &mut TestAppContext) {
+    let browser = setup(cx);
+    let home = ProfileId::default_profile();
+    let roky_tab = browser.new_tab(cx, "https://roky.test/");
+    let work = browser
+        .state()
+        .profile_order
+        .iter()
+        .find(|id| browser.state().profiles[*id].name == "Work")
+        .unwrap()
+        .clone();
+    let work_before = browser.state().profiles[&work].clone();
+    let max = people(&browser.state())
+        .into_iter()
+        .find(|p| p.name == "Max")
+        .unwrap();
+    pick_in_row(&browser, cx, &home, "Max");
+    let state = browser.state();
+    let twin = active_profile(&browser);
+    assert_ne!(twin, home);
+    assert_eq!(person_of(&state, &twin).unwrap().key, max.key);
+    assert_eq!(ardia_state::people::space_key(&state, &twin), home);
+    assert_eq!(state.tabs[&roky_tab].profile_id, home);
+    assert_eq!(state.profiles[&work], work_before);
+    assert_eq!(ardia_state::people::front_of(&state, &work), work);
+    assert!(
+        browser
+            .bounds(cx, super::support::row_selector(&roky_tab))
+            .is_none()
+    );
+    pick_in_row(&browser, cx, &twin, "Roky");
+    assert_eq!(active_profile(&browser), home);
+    assert!(browser.state().tabs.contains_key(&roky_tab));
+    assert!(
+        browser
+            .bounds(cx, super::support::row_selector(&roky_tab))
+            .is_some()
+    );
+}
+
+#[gpui::test]
+fn new_profile_from_the_space_row_makes_a_person_for_this_space(cx: &mut TestAppContext) {
+    let browser = setup(cx);
+    let home = ProfileId::default_profile();
+    pick_in_row(&browser, cx, &home, "New Profile…");
+    browser.typed(cx, "  Alex  ");
+    browser.keys(cx, "enter");
+    let state = browser.state();
+    let shown = active_profile(&browser);
+    assert_ne!(shown, home);
+    assert_eq!(person_of(&state, &shown).unwrap().name, "Alex");
+    assert_eq!(ardia_state::people::space_key(&state, &shown), home);
+    assert_eq!(people(&state).len(), 3);
 }

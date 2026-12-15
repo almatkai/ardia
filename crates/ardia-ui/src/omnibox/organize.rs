@@ -259,7 +259,7 @@ pub fn organize_actions(state: &BrowserState, window: Option<&str>) -> Vec<Comma
         })
         .collect();
     if in_profiles(&c) {
-        for id in state.profile_order.iter() {
+        for id in ardia_state::people::spaces(state).iter() {
             if *id == c.tab.profile_id {
                 continue;
             }
@@ -411,8 +411,7 @@ pub fn run(state: &BrowserState, window: &str, id: &str) -> Option<Run> {
             split: split?.id.clone(),
         }),
         "profile:moveTab" => Run::Menu(
-            state
-                .profile_order
+            ardia_state::people::spaces(state)
                 .iter()
                 .map(|id| {
                     let here = *id == c.tab.profile_id;

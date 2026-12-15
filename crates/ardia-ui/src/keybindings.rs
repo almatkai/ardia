@@ -215,8 +215,7 @@ pub fn profile_shortcut_index(state: &BrowserState, id: &str) -> Option<usize> {
     if command != Command::SwitchProfile.id() {
         return None;
     }
-    state
-        .profile_order
+    ardia_state::people::spaces(state)
         .iter()
         .position(|known| known.as_str() == profile)
 }

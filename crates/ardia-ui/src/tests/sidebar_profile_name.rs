@@ -41,14 +41,7 @@ fn resize_sidebar(browser: &Browser, cx: &mut TestAppContext, width: f32) {
     browser.redraw(cx);
 }
 
-fn measure(
-    browser: &Browser,
-    cx: &mut TestAppContext,
-    width: f32,
-) -> (Bounds<Pixels>, Bounds<Pixels>) {
-    let name = browser
-        .bounds(cx, "profile-indicator")
-        .unwrap_or_else(|| panic!("profile name missing at {width} pt"));
+fn assert_no_header_chip(browser: &Browser, cx: &mut TestAppContext, width: f32) {
     let sidebar = browser
         .bounds(cx, "sidebar")
         .unwrap_or_else(|| panic!("sidebar missing at {width} pt"));
@@ -57,15 +50,19 @@ fn measure(
         "the sidebar drew {} pt wide for a {width} pt setting",
         f32::from(sidebar.size.width)
     );
-    (name, sidebar)
+    assert!(
+        browser.bounds(cx, "profile-indicator").is_none()
+            && browser.bounds(cx, "profile-indicator-icon").is_none(),
+        "the vertical header shows a person chip at {width} pt"
+    );
 }
 
-fn centre_x(bounds: Bounds<Pixels>) -> f32 {
-    f32::from(bounds.origin.x) + f32::from(bounds.size.width) / 2.0
+fn right_edge(bounds: Bounds<Pixels>) -> f32 {
+    f32::from(bounds.origin.x) + f32::from(bounds.size.width)
 }
 
 #[gpui::test]
-fn in_full_screen_the_profile_name_stays_centred_while_the_sidebar_resizes(
+fn in_full_screen_the_vertical_header_has_no_person_chip_while_the_sidebar_resizes(
     cx: &mut TestAppContext,
 ) {
     let browser = open_two_profiles(cx);
@@ -85,41 +82,38 @@ fn in_full_screen_the_profile_name_stays_centred_while_the_sidebar_resizes(
     );
     for width in WIDTHS {
         resize_sidebar(&browser, cx, width);
-        let (name, sidebar) = measure(&browser, cx, width);
-        let off_centre = centre_x(name) - centre_x(sidebar);
-        assert!(
-            off_centre.abs() <= 1.0,
-            "at {width} pt the name's centre is {} pt and the sidebar's {} pt",
-            centre_x(name),
-            centre_x(sidebar)
-        );
+        assert_no_header_chip(&browser, cx, width);
+        assert!(browser.bounds(cx, "sidebar-space-person").is_some());
     }
 }
 
 #[gpui::test]
-fn outside_full_screen_the_profile_name_keeps_its_place_right_of_the_traffic_lights(
-    cx: &mut TestAppContext,
-) {
+fn outside_full_screen_the_person_sits_at_the_right_of_the_space_row(cx: &mut TestAppContext) {
     let browser = open_two_profiles(cx);
-    let mut lefts = Vec::new();
+    let mut gaps = Vec::new();
     for width in WIDTHS {
         resize_sidebar(&browser, cx, width);
-        let (name, sidebar) = measure(&browser, cx, width);
-        lefts.push(f32::from(name.origin.x) - f32::from(sidebar.origin.x));
+        assert_no_header_chip(&browser, cx, width);
+        let row = browser
+            .bounds(cx, "sidebar-space-title")
+            .unwrap_or_else(|| panic!("space row missing at {width} pt"));
+        let person = browser
+            .bounds(cx, "sidebar-space-person")
+            .unwrap_or_else(|| panic!("person missing at {width} pt"));
+        let name = browser
+            .bounds(cx, "sidebar-space-name")
+            .unwrap_or_else(|| panic!("space name missing at {width} pt"));
+        assert!(right_edge(name) <= f32::from(person.origin.x) + 0.5);
+        gaps.push(right_edge(row) - right_edge(person));
     }
     assert!(
-        lefts.iter().all(|left| (left - lefts[0]).abs() < 0.5),
-        "the name moved as the sidebar resized: {lefts:?}"
-    );
-    assert!(
-        lefts[0] >= crate::sidebar::strip_layout::TRAFFIC_LIGHTS_WIDTH,
-        "the name starts at {} pt, over the traffic lights",
-        lefts[0]
+        gaps.iter().all(|gap| (gap - gaps[0]).abs() < 0.5),
+        "the person moved away from the row's right edge: {gaps:?}"
     );
 }
 
 #[gpui::test]
-fn a_space_row_names_its_profile_once_there_are_two_spaces(cx: &mut TestAppContext) {
+fn a_space_row_names_its_person_once_there_are_two_spaces(cx: &mut TestAppContext) {
     let browser = Browser::open_with(cx, |host| {
         host.dispatch(Action::UpdateSettings {
             patch: SettingsPatch::new()
@@ -132,13 +126,7 @@ fn a_space_row_names_its_profile_once_there_are_two_spaces(cx: &mut TestAppConte
     assert_eq!(browser.state().profile_order.len(), 1);
     resize_sidebar(&browser, cx, WIDTHS[1]);
     assert!(browser.bounds(cx, "sidebar-space-title").is_none());
-    assert!(
-        browser
-            .bounds(cx, "profile-indicator")
-            .or_else(|| browser.bounds(cx, "profile-indicator-icon"))
-            .is_some(),
-        "the header names the profile of a single space"
-    );
+    assert_no_header_chip(&browser, cx, WIDTHS[1]);
     let person = ardia_state::people::people(&browser.state())[0].key.clone();
     browser.act(
         cx,
@@ -151,7 +139,7 @@ fn a_space_row_names_its_profile_once_there_are_two_spaces(cx: &mut TestAppConte
         resize_sidebar(&browser, cx, width);
         for selector in [
             "sidebar-space-title",
-            "sidebar-owner-name",
+            "sidebar-space-person-name",
             "sidebar-space-name",
         ] {
             let bounds = browser

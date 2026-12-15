@@ -439,6 +439,7 @@ pub fn indicator_wanted(c: &Chrome) -> bool {
 
 pub fn person_shown(c: &Chrome) -> bool {
     c.window.kind != WindowKind::Incognito
+        && c.layout.strip.is_some()
         && !c.state.profile_order.is_empty()
         && !minimal_parts_hidden(c)
         && !ardia_theme::theme_look::hides("profile")

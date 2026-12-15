@@ -446,6 +446,7 @@ pub fn main() {
         ),
         ("space-title", space_title::shoot_the_space_title_icons),
         ("space-owner", space_title::shoot_the_space_owner),
+        ("space-person", space_title::shoot_the_space_person),
         (
             "boost-panel",
             boost_panel::shoot_the_boost_panel_in_light_and_dark,

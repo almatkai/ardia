@@ -525,10 +525,10 @@ fn sidebar_edge_arming_paging_and_top_apps_drop_across_profiles(cx: &mut TestApp
         let _v = b.drag_row_to(cx, &d, at_edge);
         assert_eq!(b.drag_state().profiles.edge.edge(), Some(Edge::Right));
         b.next_frames(cx, drag::EDGE_HOLD_MS + 200);
-        assert_ne!(
+        assert_eq!(
             b.profile(),
             work,
-            "edge paging stays out of another profile"
+            "edge paging reaches the next space even when another person owns it"
         );
         release(&mut b.visual(cx), at_edge);
 

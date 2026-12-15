@@ -148,35 +148,31 @@ fn swipe(browser: &Browser, cx: &mut TestAppContext, dx: f32, end: bool) {
 }
 
 #[gpui::test]
-fn dots_and_swipe_edges_belong_only_to_the_current_person(cx: &mut TestAppContext) {
+fn dots_and_swipes_run_through_the_spaces_of_every_person(cx: &mut TestAppContext) {
     let _clock = SteppedClock::start();
     let s = spaces(cx);
-    for id in [&s.a, &s.b] {
+    for id in [&s.a, &s.b, &s.c] {
         assert!(
             s.browser
                 .bounds(cx, Box::leak(format!("profile-dot:{id}").into_boxed_str()))
                 .is_some()
         );
     }
-    assert!(
-        s.browser
-            .bounds(
-                cx,
-                Box::leak(format!("profile-dot:{}", s.c).into_boxed_str())
-            )
-            .is_none()
-    );
     swipe(&s.browser, cx, 100.0, true);
     assert_eq!(profile_of(&s.browser), s.a);
     switch(&s.browser, cx, &s.b);
     swipe(&s.browser, cx, -100.0, true);
+    assert_eq!(profile_of(&s.browser), s.c);
+    assert_ne!(
+        ardia_state::people::person_of(&s.browser.state(), &s.c).map(|p| p.key),
+        ardia_state::people::person_of(&s.browser.state(), &s.b).map(|p| p.key)
+    );
+    swipe(&s.browser, cx, 100.0, true);
     assert_eq!(profile_of(&s.browser), s.b);
-    switch(&s.browser, cx, &s.c);
-    assert!(s.browser.bounds(cx, "profile-switcher").is_none());
 }
 
 #[gpui::test]
-fn number_keys_and_next_previous_wrap_inside_the_current_person(cx: &mut TestAppContext) {
+fn number_keys_and_next_previous_wrap_through_every_space(cx: &mut TestAppContext) {
     let _clock = SteppedClock::start();
     let s = spaces(cx);
     let digit = |n| {
@@ -190,9 +186,13 @@ fn number_keys_and_next_previous_wrap_inside_the_current_person(cx: &mut TestApp
     assert_eq!(profile_of(&s.browser), s.b);
     switch(&s.browser, cx, &s.a);
     s.browser.keys(cx, &digit(3));
-    assert_eq!(profile_of(&s.browser), s.a);
+    assert_eq!(profile_of(&s.browser), s.c);
     switch(&s.browser, cx, &s.b);
-    for (command, expected) in [("nextProfile", &s.a), ("previousProfile", &s.b)] {
+    for (command, expected) in [
+        ("nextProfile", &s.c),
+        ("nextProfile", &s.a),
+        ("previousProfile", &s.c),
+    ] {
         cx.dispatch_action(
             s.browser.handle.into(),
             crate::keybindings::RunCommand {
@@ -203,9 +203,8 @@ fn number_keys_and_next_previous_wrap_inside_the_current_person(cx: &mut TestApp
         cx.run_until_parked();
         assert_eq!(&profile_of(&s.browser), expected);
     }
-    switch(&s.browser, cx, &s.c);
     s.browser.keys(cx, &digit(2));
-    assert_eq!(profile_of(&s.browser), s.c);
+    assert_eq!(profile_of(&s.browser), s.b);
 }
 
 #[gpui::test]
@@ -222,7 +221,7 @@ fn explicit_profile_commands_and_custom_shortcuts_keep_their_target(cx: &mut Tes
     );
     cx.run_until_parked();
     assert_eq!(profile_of(&s.browser), s.c);
-    assert!(!crate::sidebar::pager::paging(s.browser.window.as_str()));
+    assert!(crate::sidebar::pager::paging(s.browser.window.as_str()));
     switch(&s.browser, cx, &s.a);
     s.browser.act(
         cx,
@@ -384,13 +383,13 @@ fn pulling_past_the_last_space_taps_then_breaks_into_create_space(cx: &mut TestA
     use crate::primitives::haptics::Wall;
     let _clock = SteppedClock::start();
     let s = spaces(cx);
-    switch(&s.browser, cx, &s.b);
+    switch(&s.browser, cx, &s.c);
     assert!(pull(&s.browser, cx, 0.08).is_empty());
     assert!(s.browser.bounds(cx, "create-confirm").is_none());
-    assert_eq!(profile_of(&s.browser), s.b);
+    assert_eq!(profile_of(&s.browser), s.c);
     assert_eq!(pull(&s.browser, cx, 0.3), vec![Wall::Tap]);
     assert!(s.browser.bounds(cx, "create-confirm").is_none());
-    assert_eq!(profile_of(&s.browser), s.b);
+    assert_eq!(profile_of(&s.browser), s.c);
     assert_eq!(pull(&s.browser, cx, 0.6), vec![Wall::Tap, Wall::Break]);
     assert!(s.browser.bounds(cx, "create-confirm").is_some());
     assert!(s.browser.bounds(cx, "create-person-selector").is_some());

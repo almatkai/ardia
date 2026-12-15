@@ -1818,7 +1818,7 @@ pub fn profile_button_shown(
     window: &ardia_state::windows::BrowserWindow,
 ) -> bool {
     state.settings.show_profile_dots
-        && state.profile_order.len() > 1
+        && ardia_state::people::spaces(state).len() > 1
         && window.kind != ardia_state::windows::WindowKind::Incognito
 }
 

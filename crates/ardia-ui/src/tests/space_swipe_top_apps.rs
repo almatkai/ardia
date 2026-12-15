@@ -194,6 +194,7 @@ fn film(
     let mut wrong: Vec<String> = pill(&s, cx, "at rest").into_iter().collect();
     for (leg, target) in [("to work", s.work.clone()), ("back home", s.home.clone())] {
         let mut compared_while_switching = check_rows(&s, cx, "before switch").compared;
+        let mut slid = false;
         switch(&s.browser, cx, &target);
         for f in 0..=36 {
             if f > 0 {
@@ -202,13 +203,15 @@ fn film(
             }
             let frame = format!("{leg} frame {f}");
             let checked = check_rows(&s, cx, &frame);
-            assert!(
-                !paging(&s),
-                "independent profiles switch without sliding their Favorites"
-            );
+            slid |= paging(&s);
             compared_while_switching.extend(checked.compared);
             wrong.extend(checked.misplaced.into_iter().map(|m| format!("{case} {m}")));
             wrong.extend(pill(&s, cx, &frame));
+        }
+        if !slid {
+            wrong.push(format!(
+                "{case} {leg}: spaces of different people never slid"
+            ));
         }
         wrong.extend(
             unchecked_spaces(&s, leg, &compared_while_switching)

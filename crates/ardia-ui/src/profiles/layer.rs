@@ -34,6 +34,7 @@ pub enum ProfilePlace {
 pub enum PeopleMsg {
     CreateProfile,
     CreatePerson,
+    CreatePersonIn(ProfileId),
     CreateSpace(String),
     CreateProfileMovingTabs(Vec<ardia_state::TabId>),
     Rename(ProfileId),
@@ -51,6 +52,7 @@ pub enum PeopleMsg {
 enum CreateKind {
     Legacy,
     Person,
+    PersonIn(ProfileId),
     Space(String),
 }
 
@@ -156,6 +158,9 @@ impl PeopleLayer {
         match msg {
             PeopleMsg::CreateProfile => self.open_create(Vec::new(), window, cx),
             PeopleMsg::CreatePerson => self.open_named(CreateKind::Person, window, cx),
+            PeopleMsg::CreatePersonIn(space) => {
+                self.open_named(CreateKind::PersonIn(space), window, cx)
+            }
             PeopleMsg::CreateSpace(person) => {
                 self.open_named(CreateKind::Space(person), window, cx)
             }
@@ -339,7 +344,7 @@ impl PeopleLayer {
             crate::sidebar::create_slide::open(
                 self.window_id.as_str(),
                 browser.profile_id.clone(),
-                matches!(sheet.kind, CreateKind::Person),
+                matches!(sheet.kind, CreateKind::Person | CreateKind::PersonIn(_)),
                 sheet.form.color,
                 ardia_state::people::space_order(&state, &browser.profile_id),
                 cx,
@@ -515,11 +520,18 @@ impl PeopleLayer {
                 color: Some(sheet.form.color),
                 icon: None,
             },
-            CreateKind::Person | CreateKind::Space(_) if typed.trim().is_empty() => {
+            CreateKind::Person | CreateKind::PersonIn(_) | CreateKind::Space(_)
+                if typed.trim().is_empty() =>
+            {
                 self.create = Some(sheet);
                 return;
             }
             CreateKind::Person => Action::CreatePerson {
+                name: typed.trim().to_owned(),
+            },
+            CreateKind::PersonIn(space) => Action::CreatePersonInSpace {
+                window: self.window_id.clone(),
+                space: space.clone(),
                 name: typed.trim().to_owned(),
             },
             CreateKind::Space(_) => {
@@ -547,7 +559,7 @@ impl PeopleLayer {
             .find(|id| !state.profile_order.contains(id))
             .cloned()
         {
-            if !matches!(sheet.kind, CreateKind::Legacy) {
+            if !matches!(sheet.kind, CreateKind::Legacy | CreateKind::PersonIn(_)) {
                 self.host.dispatch(Action::UpdateProfile {
                     profile: created.clone(),
                     patch: ProfilePatch {
@@ -559,7 +571,7 @@ impl PeopleLayer {
                     },
                 });
             }
-            if matches!(sheet.kind, CreateKind::Person)
+            if matches!(sheet.kind, CreateKind::Person | CreateKind::PersonIn(_))
                 && let Some(person) = ardia_state::people::person_of(&after, &created)
             {
                 self.host.dispatch(Action::UpdatePerson {

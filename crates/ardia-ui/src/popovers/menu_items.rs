@@ -170,8 +170,7 @@ fn profile_items(
     current: impl Fn(&ardia_state::ProfileId) -> bool,
     msgs: impl Fn(&ardia_state::ProfileId) -> Vec<Msg>,
 ) -> Vec<MenuEntry> {
-    state
-        .profile_order
+    ardia_state::people::spaces(state)
         .iter()
         .filter_map(|id| state.profile(id.as_str()).map(|p| (id, p)))
         .map(|(id, profile)| {
@@ -1722,8 +1721,7 @@ pub fn profile_switch_items(
     if window.kind == WindowKind::Incognito {
         return Vec::new();
     }
-    state
-        .profile_order
+    ardia_state::people::space_order(state, &window.profile_id)
         .iter()
         .filter_map(|id| state.profile(id.as_str()).map(|p| (id, p)))
         .map(|(id, profile)| {

@@ -430,6 +430,9 @@ pub fn menu_entries(c: &Chrome, target: &MenuTarget) -> Option<Vec<MenuEntry>> {
             )
         }
         MenuTarget::Profile => menu_items::profile_menu(state, window),
+        MenuTarget::SpacePerson(space) => {
+            crate::sidebar::profile_menu::space_person_menu(state, window, space)
+        }
         MenuTarget::LittleProfile => menu_items::profile_switch_items(state, window, false),
         MenuTarget::App => crate::sidebar::app_menu::app_menu(state, window),
         MenuTarget::TileFolder(folder) => tile_folder_menu(c, folder),
@@ -796,7 +799,11 @@ pub fn entries_menu_with(
 pub fn takes_keyboard_focus(target: &MenuTarget) -> bool {
     matches!(
         target,
-        MenuTarget::App | MenuTarget::Profile | MenuTarget::Create | MenuTarget::PaneToolbar(_)
+        MenuTarget::App
+            | MenuTarget::Profile
+            | MenuTarget::SpacePerson(_)
+            | MenuTarget::Create
+            | MenuTarget::PaneToolbar(_)
     )
 }
 

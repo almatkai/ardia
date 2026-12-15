@@ -27,6 +27,7 @@ pub enum MenuTarget {
     DownloadsButton,
     ProfileItem(ProfileId),
     Space(ProfileId),
+    SpacePerson(ProfileId),
     LiveFolder(String),
     LiveItem {
         folder: String,

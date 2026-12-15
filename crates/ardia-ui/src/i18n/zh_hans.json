@@ -2403,5 +2403,10 @@
  "Restore {name}": "恢复 {name}",
  "Custom CSS": "自定义 CSS",
  "Custom JavaScript": "自定义 JavaScript",
- "Run JavaScript": "运行 JavaScript"
+ "Run JavaScript": "运行 JavaScript",
+ "Tabs follow the space across profiles": "标签页在各个人资料间跟随空间",
+ "Switching a space's profile opens the same tabs under the new profile's accounts.": "切换空间的个人资料时，会用新个人资料的账户打开相同的标签页。",
+ "Space look and settings follow across profiles": "空间外观和设置在各个人资料间保持一致",
+ "Name, icon, theme and space settings stay the same for every profile in a space.": "空间中的每个个人资料都使用相同的名称、图标、主题和空间设置。",
+ "Profile for {name}": "{name} 的个人资料"
 }

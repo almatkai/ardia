@@ -879,9 +879,7 @@ pub struct ProfileTray {
 
 pub fn profile_bar(view: &SettingsWindowView) -> AnyElement {
     let p = view.look.p;
-    let profiles: Vec<Arc<Profile>> = view
-        .state
-        .profile_order
+    let profiles: Vec<Arc<Profile>> = ardia_state::people::spaces(&view.state)
         .iter()
         .filter_map(|id| view.state.profile(id.as_str()).cloned())
         .collect();

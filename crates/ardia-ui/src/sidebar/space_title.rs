@@ -4,14 +4,14 @@ use crate::primitives::icons::{Icon, icon};
 use crate::scale::px;
 use crate::sidebar::{header, row_look};
 use crate::window::chrome::Chrome;
-use ardia_state::people::person_of;
+use ardia_state::people::{people, person_of, spaces};
 use ardia_state::windows::WindowKind;
 use ardia_state::{Action, ProfileId, ProfilePatch};
 use ardia_theme::layout::sidebar;
 use ardia_theme::tokens::radius;
 use gpui::{
     AnyElement, FontWeight, IntoElement, MouseButton, ParentElement, SharedString, Styled, div,
-    prelude::*, relative,
+    prelude::*,
 };
 
 pub const TITLE_GAP: f32 = sidebar::DIA_ROW_TITLE_GAP;
@@ -22,7 +22,7 @@ pub fn wanted(space_count: usize, incognito: bool, quiet: bool, profile_hidden: 
 
 pub fn shown(c: &Chrome, profile: &ProfileId) -> bool {
     wanted(
-        person_of(c.state, profile).map_or(0, |_| c.state.profile_order.len()),
+        person_of(c.state, profile).map_or(0, |_| spaces(c.state).len().max(people(c.state).len())),
         c.window.kind == WindowKind::Incognito,
         header::minimal_parts_hidden(c),
         ardia_theme::theme_look::hides("profile"),
@@ -33,7 +33,89 @@ pub const TITLE_GROUP: &str = "sidebar-space-title";
 pub const MORE_SIZE: f32 = 24.0;
 pub const MORE_GLYPH: f32 = 14.0;
 pub const LEAD_GLYPH: f32 = 12.0;
-pub const OWNER_NAME_MIN_SIDEBAR: f32 = 240.0;
+pub const PERSON_GAP: f32 = 4.0;
+pub const PERSON_PAD: f32 = 4.0;
+pub const PERSON_SHRINK: f32 = 1000.0;
+
+fn person_label(
+    c: &Chrome,
+    profile: &ProfileId,
+    space: &str,
+    owner: &ardia_state::people::Person,
+) -> AnyElement {
+    let p = *c.p;
+    let size = row_look::title_size(c) - 1.0;
+    let open = matches!(&c.ui.menu, Some((MenuTarget::SpacePerson(id), _)) if id == profile);
+    let emoji = owner
+        .icon
+        .as_deref()
+        .filter(|icon| crate::icon_picker::symbols::icon_symbol(Some(icon)).is_none())
+        .filter(|icon| !icon.trim().is_empty())
+        .map(|icon| SharedString::from(icon.to_owned()));
+    let glyph_width = if emoji.is_some() {
+        sidebar::ROW_FAVICON
+    } else {
+        size
+    };
+    let glyph = match emoji {
+        Some(emoji) => div()
+            .debug_selector(|| "sidebar-space-person-emoji".into())
+            .flex_none()
+            .text_size(px(sidebar::ROW_FAVICON - 2.0))
+            .line_height(px(sidebar::ROW_FAVICON))
+            .child(emoji)
+            .into_any_element(),
+        None => icon(Icon::Person, size, p.text_secondary).into_any_element(),
+    };
+    let label = SharedString::from(crate::i18n::tf("Profile for {name}", &[("name", space)]));
+    let emit = c.emit.clone();
+    let id = profile.clone();
+    div()
+        .id("sidebar-space-person")
+        .debug_selector(|| "sidebar-space-person".into())
+        .a11y_raw(Role::Button, label.clone())
+        .tooltip(crate::primitives::controls::tooltip_raw(label, c.p))
+        .tab_index(0)
+        .flex_none()
+        .flex_shrink(PERSON_SHRINK)
+        .min_w(px(glyph_width + PERSON_PAD * 2.0))
+        .h(px(20.0))
+        .px(px(PERSON_PAD))
+        .rounded(px(radius::control()))
+        .flex()
+        .items_center()
+        .gap(px(PERSON_GAP))
+        .cursor_pointer()
+        .when(open, |this| this.bg(p.toolbar_pressed))
+        .hover(move |style| style.bg(p.row_hover))
+        .child(glyph)
+        .child(
+            div()
+                .debug_selector(|| "sidebar-space-person-name".into())
+                .min_w_0()
+                .truncate()
+                .text_size(px(size))
+                .text_color(p.text_secondary)
+                .child(owner.name.clone()),
+        )
+        .on_key_down(|event: &gpui::KeyDownEvent, _, cx| {
+            if crate::primitives::controls::presses_focused_button(&event.keystroke) {
+                cx.stop_propagation();
+            }
+        })
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |event, window, cx| {
+            emit.send(
+                Msg::Menu(Some((
+                    MenuTarget::SpacePerson(id.clone()),
+                    event.position(),
+                ))),
+                window,
+                cx,
+            );
+        })
+        .into_any_element()
+}
 
 pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
     if !shown(c, profile) {
@@ -151,8 +233,7 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
         .child(icon(Icon::Ellipsis, MORE_GLYPH, p.text_secondary));
     let space_label = crate::i18n::t("Space");
     let profile_label = crate::i18n::t("Profile");
-    let switch = c.emit.clone();
-    let roomy = c.layout.sidebar_width >= OWNER_NAME_MIN_SIDEBAR;
+    let person = person_label(c, profile, &name, &owner);
     let description = SharedString::from(format!(
         "{space_label} {name} · {profile_label} {}",
         owner.name
@@ -182,7 +263,7 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
             .child(
                 div()
                     .debug_selector(|| "sidebar-space-name".into())
-                    .flex_1()
+                    .flex_auto()
                     .min_w(px(40.0))
                     .truncate()
                     .text_size(px(row_look::title_size(c)))
@@ -190,42 +271,7 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
                     .text_color(p.text)
                     .child(name),
             )
-            .child(
-                div()
-                    .id("sidebar-space-owner")
-                    .debug_selector(|| "sidebar-owner-name".into())
-                    .a11y_raw(Role::Button, format!("{profile_label} {}", owner.name))
-                    .flex_none()
-                    .max_w(relative(0.35))
-                    .min_w_0()
-                    .h(px(20.0))
-                    .px(px(4.0))
-                    .rounded(px(radius::control()))
-                    .flex()
-                    .items_center()
-                    .gap(px(3.0))
-                    .cursor_pointer()
-                    .hover(move |style| style.bg(p.row_hover))
-                    .child(icon(Icon::Person, LEAD_GLYPH - 1.0, p.text_tertiary))
-                    .when(roomy, |this| {
-                        this.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(row_look::title_size(c) - 1.0))
-                                .text_color(p.text_secondary)
-                                .child(owner.name.clone()),
-                        )
-                    })
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |event, window, cx| {
-                        switch.send(
-                            Msg::Menu(Some((MenuTarget::Profile, event.position()))),
-                            window,
-                            cx,
-                        );
-                    }),
-            )
+            .child(person)
             .child(more)
             .into_any_element(),
     )
