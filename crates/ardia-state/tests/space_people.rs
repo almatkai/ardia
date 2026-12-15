@@ -1,5 +1,7 @@
 mod common;
 
+use std::sync::Arc;
+
 use ardia_state::actions::{Action, NewTab, ProfilePatch};
 use ardia_state::ids::{ProfileId, WindowId};
 use ardia_state::model::TabPin;
@@ -126,7 +128,13 @@ fn switching_a_space_person_keeps_both_tab_sets_and_leaves_other_spaces_alone() 
     assert_eq!(w.state.windows[&win].profile_id, home);
     assert_eq!(w.state.windows[&win].active_tab_ids.get(&home), Some(&kept));
     assert!(urls_of(&w, &twin).contains(&"https://twin.test/".to_owned()));
-    assert_eq!(*w.state.profiles[&other], *other_before);
+    let mut other_after = (*w.state.profiles[&other]).clone();
+    assert!(
+        other_after.share_top_apps,
+        "a person's spaces share favorites"
+    );
+    other_after.share_top_apps = other_before.share_top_apps;
+    assert_eq!(other_after, *other_before);
     let after: Vec<_> = w
         .state
         .tabs
@@ -329,5 +337,72 @@ fn existing_spaces_load_unchanged_and_groups_survive_a_reload() {
     let back = reloaded(&w.state, w.now);
     assert_eq!(spaces(&back), vec![twin.clone(), other]);
     assert_eq!(members(&back, &home), vec![twin, home]);
+    check_invariants(&back);
+}
+
+#[test]
+fn a_space_moved_to_a_person_shows_that_persons_favorites() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other,
+        ..
+    } = setup();
+    w.act(Action::NewTab {
+        window: win.clone(),
+        tab: NewTab {
+            url: Some("https://favorite.test/".into()),
+            pin: Some(TabPin::TILE),
+            ..NewTab::default()
+        },
+    });
+    let favorites = |w: &World, profile: &ProfileId| -> Vec<String> {
+        w.state
+            .tabs
+            .values()
+            .filter(|t| t.profile_id == *profile && t.pin.as_ref().is_some_and(TabPin::is_tile))
+            .map(|t| t.url.clone())
+            .collect()
+    };
+    let home_favorites = favorites(&w, &home);
+    assert_eq!(home_favorites, vec!["https://favorite.test/".to_owned()]);
+    let moved = switch_person(&mut w, &win, &other, "");
+    assert_ne!(moved, other);
+    w.act(Action::SwitchProfile {
+        window: win.clone(),
+        profile: moved.clone(),
+    });
+    assert_eq!(favorites(&w, &moved), home_favorites);
+    assert_eq!(favorites(&w, &home), home_favorites);
+    assert!(favorites(&w, &other).is_empty());
+    check_invariants(&w.state);
+}
+
+#[test]
+fn a_space_copy_saved_without_favorites_joins_them_on_load() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other,
+        ..
+    } = setup();
+    w.act(Action::CreateSpace {
+        person: String::new(),
+        name: "Work".into(),
+    });
+    let moved = switch_person(&mut w, &win, &other, "");
+    let mut saved = (*w.state.profiles[&moved]).clone();
+    saved.share_top_apps = false;
+    Arc::make_mut(&mut w.state.profiles).insert(moved.clone(), Arc::new(saved));
+    assert!(!w.state.profiles[&moved].share_top_apps);
+    let mut original = (*w.state.profiles[&home]).clone();
+    original.share_top_apps = false;
+    Arc::make_mut(&mut w.state.profiles).insert(home.clone(), Arc::new(original));
+    let back = reloaded(&w.state, w.now);
+    assert!(back.profiles[&home].share_top_apps);
+    assert!(back.profiles[&moved].share_top_apps);
+    assert!(!back.profiles[&other].share_top_apps);
     check_invariants(&back);
 }

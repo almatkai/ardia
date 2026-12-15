@@ -165,7 +165,11 @@ fn choosing_a_person_switches_only_this_space_to_them(cx: &mut TestAppContext) {
     assert_ne!(twin, max.spaces[0]);
     assert_eq!(person_of(&state, &twin).unwrap().key, max.key);
     assert_eq!(ardia_state::people::space_key(&state, &twin), home);
-    assert_eq!(state.profiles[&max.spaces[0]], before);
+    let mut kept = (*state.profiles[&max.spaces[0]]).clone();
+    assert!(kept.share_top_apps, "a person's spaces share favorites");
+    assert!(state.profiles[&twin].share_top_apps);
+    kept.share_top_apps = before.share_top_apps;
+    assert_eq!(kept, *before);
     assert_eq!(
         browser.view(cx, |v| v.pager.offset(crate::sidebar::motion_clock::now())),
         0.0
