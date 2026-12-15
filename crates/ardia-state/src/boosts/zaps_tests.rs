@@ -31,7 +31,7 @@ fn a_path_always_makes_the_same_selector_from_the_outside_in() {
         selector,
         "#feed > li:nth-of-type(2) > a.card.wide:nth-of-type(3)"
     );
-    assert_eq!(selector_for(&path.clone()).unwrap(), selector);
+    assert_eq!(selector_for(&path).unwrap(), selector);
     assert!(safe_selector(&selector));
 }
 

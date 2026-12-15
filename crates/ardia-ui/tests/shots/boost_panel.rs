@@ -55,7 +55,7 @@ fn open_panel(mode: &str, edit: impl FnOnce(&mut ardia_state::boosts::Boost)) ->
             from_sync: false,
         });
     });
-    let state = shot.host.state();
+    let state = shot.host.store().snapshot();
     let site = state
         .active_tab(shot.window.as_str())
         .and_then(|tab| ardia_state::boosts::site_of(&tab.url))

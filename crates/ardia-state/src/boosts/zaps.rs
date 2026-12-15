@@ -20,6 +20,7 @@ pub struct ZapNode {
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[allow(clippy::empty_enum_variants_with_brackets)]
 enum Message {
     Pick { path: Vec<ZapNode> },
     Idle {},

@@ -405,7 +405,7 @@ fn every_way_out_of_zap_mode_stops_the_page(cx: &mut TestAppContext) {
     browser.act(
         cx,
         ardia_state::Action::UpdatePage {
-            tab: first.clone(),
+            tab: first,
             update: ardia_state::PageUpdate {
                 url: Some("https://example.com/next".into()),
                 ..Default::default()

@@ -253,11 +253,7 @@ impl BoostPanel {
             9.0,
             p.text_secondary,
         ))
-        .child(
-            div()
-                .text_color(p.text_secondary)
-                .child("JavaScript"),
-        )
+        .child(div().text_color(p.text_secondary).child("JavaScript"))
         .into_any_element()
     }
 
