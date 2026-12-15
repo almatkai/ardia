@@ -172,6 +172,17 @@ fn rendered(art: &ThemeArt, width: usize, height: usize) -> Vec<u8> {
 }
 
 pub fn sample(image: &BackdropRaster, x: f32, y: f32) -> gpui::Rgba {
+    let [r, g, b, a] = sample_premultiplied(image, x, y);
+    let straight = |channel: f32| if a > 0.0 { channel / a } else { 0.0 };
+    gpui::Rgba {
+        r: straight(r),
+        g: straight(g),
+        b: straight(b),
+        a,
+    }
+}
+
+pub(crate) fn sample_premultiplied(image: &BackdropRaster, x: f32, y: f32) -> [f32; 4] {
     let x = (x.clamp(0.0, 1.0) * image.width as f32 - 0.5)
         .clamp(0.0, image.width.saturating_sub(1) as f32);
     let y = (y.clamp(0.0, 1.0) * image.height as f32 - 0.5)
@@ -180,27 +191,17 @@ pub fn sample(image: &BackdropRaster, x: f32, y: f32) -> gpui::Rgba {
     let row = y.floor() as usize;
     let next_col = (col + 1).min(image.width - 1);
     let next_row = (row + 1).min(image.height - 1);
-    let pixel = |col, row, c| image.rgba[(row * image.width + col) * 4 + c] as f32 / 255.0;
+    let (tx, ty) = (x.fract(), y.fract());
+    let pixels = image.rgba.as_chunks::<4>().0;
+    let pixel = |col: usize, row: usize| pixels[row * image.width + col].map(f32::from);
+    let [tl, tr, bl, br] = [
+        pixel(col, row),
+        pixel(next_col, row),
+        pixel(col, next_row),
+        pixel(next_col, next_row),
+    ];
     let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
-    let component = |c| {
-        mix(
-            mix(pixel(col, row, c), pixel(next_col, row, c), x.fract()),
-            mix(
-                pixel(col, next_row, c),
-                pixel(next_col, next_row, c),
-                x.fract(),
-            ),
-            y.fract(),
-        )
-    };
-    let a = component(3);
-    let channel = |c| if a > 0.0 { component(c) / a } else { 0.0 };
-    gpui::Rgba {
-        r: channel(0),
-        g: channel(1),
-        b: channel(2),
-        a,
-    }
+    std::array::from_fn(|c| mix(mix(tl[c], tr[c], tx), mix(bl[c], br[c], tx), ty) / 255.0)
 }
 
 pub fn image(raster: Arc<BackdropRaster>) -> Arc<gpui::Image> {
@@ -281,60 +282,100 @@ mod tests {
     }
 
     #[test]
-    fn classic_and_art_cross_fades_keep_their_endpoints_and_alpha() {
+    fn classic_and_art_cross_fades_keep_the_full_resolution_art_and_reuse_the_gradient() {
         let clear = Rgba::default();
-        let red = Rgba {
-            r: 1.0,
-            a: 0.5,
-            ..clear
-        };
         let spec = BackdropLayerSpec {
             display_p3: false,
             base_tint: clear,
             ..Default::default()
         };
         let classic = BackdropGradients {
-            raster: None,
-            base: Some(BackdropGradient::even(&[red], [0.0, 0.0], [1.0, 1.0])),
-            overlay: None,
-            opacity: 1.0,
+            base: Some(BackdropGradient::even(
+                &[gpui::rgba(0xff000080)],
+                [0.0, 0.0],
+                [1.0, 1.0],
+            )),
+            ..Default::default()
         };
+        let art_spec = BackdropLayerSpec {
+            gradient_angle: 135.0,
+            ..spec
+        };
+        let source = Arc::new(BackdropRaster {
+            width: 1600,
+            height: 1000,
+            rgba: [0, 0, 128, 128].repeat(1600 * 1000),
+        });
         let art = BackdropGradients {
-            raster: Some(Arc::new(BackdropRaster {
-                width: 1,
-                height: 1,
-                rgba: vec![0, 0, 128, 128],
-            })),
+            raster: Some(Arc::clone(&source)),
             base: Some(BackdropGradient::even(&[clear], [0.0, 0.0], [1.0, 1.0])),
-            overlay: None,
-            opacity: 1.0,
+            ..Default::default()
         };
-        for (from, to) in [(&classic, &art), (&art, &classic)] {
-            let blend = |t| {
-                crate::window::backdrop::blend_looks(
-                    (&spec, from),
-                    (&spec, to),
-                    t,
-                    [1200.0, 800.0],
-                    true,
-                )
-                .1
-            };
-            assert_eq!(blend(0.0), *from);
-            assert_eq!(blend(1.0), *to);
-            let center = blend(0.5);
-            let center = sample(center.raster.as_ref().unwrap(), 0.3, 0.4);
-            assert!((center.a - 0.5).abs() < 0.005);
-            assert!((center.r - 0.5).abs() < 0.01);
-            assert!((center.b - 0.5).abs() < 0.01);
-            let near = blend(0.9999);
-            let near = sample(near.raster.as_ref().unwrap(), 0.3, 0.4);
-            let expected = if to.raster.is_some() {
-                [0.0, 1.0]
+        let classic = (&spec, &classic);
+        let art = (&art_spec, &art);
+        for (from, to) in [(classic, art), (art, classic)] {
+            let blend =
+                |t| crate::window::backdrop::blend_looks(from, to, t, [1600.0, 1000.0], true);
+            assert_eq!(blend(0.0), (*from.0, from.1.clone()));
+            assert_eq!(blend(1.0), (*to.0, to.1.clone()));
+            let center = blend(0.5).1;
+            assert!(center.raster.is_none());
+            let center = center.cross_fade.expect("two composited raster layers");
+            let later = blend(0.75).1.cross_fade.unwrap();
+            let (art, gradient, later_gradient) = if from.1.raster.is_some() {
+                (&center.under, &center.over, &later.over)
             } else {
-                [1.0, 0.0]
+                (&center.over, &center.under, &later.under)
             };
-            assert!((near.r - expected[0]).abs() < 0.01 && (near.b - expected[1]).abs() < 0.01);
+            assert!(Arc::ptr_eq(art, &source));
+            assert!(Arc::ptr_eq(gradient, later_gradient));
+            assert_eq!([gradient.width, gradient.height], [128, 80]);
+            assert_eq!(&gradient.rgba[..4], &[128, 0, 0, 128]);
+        }
+    }
+
+    #[test]
+    fn cross_fade_opacities_preserve_the_premultiplied_mix_for_uniform_alpha() {
+        let spec = BackdropLayerSpec::default();
+        let look = |rgba: [u8; 4]| BackdropGradients {
+            raster: Some(Arc::new(BackdropRaster {
+                width: 2,
+                height: 1,
+                rgba: rgba.repeat(2),
+            })),
+            ..Default::default()
+        };
+        for under_alpha in [0, 51, 128, 255] {
+            for over_alpha in [0, 51, 128, 255] {
+                let under = look([under_alpha, 0, under_alpha / 2, under_alpha]);
+                let over = look([0, over_alpha, over_alpha / 3, over_alpha]);
+                for t in [0.01, 0.25, 0.5, 0.75, 1.0 - f32::EPSILON / 2.0] {
+                    let fade = crate::window::backdrop::blend_looks(
+                        (&spec, &under),
+                        (&spec, &over),
+                        t,
+                        [2.0, 1.0],
+                        true,
+                    )
+                    .1
+                    .cross_fade
+                    .unwrap();
+                    let bottom = sample_premultiplied(&fade.under, 0.5, 0.5);
+                    let top = sample_premultiplied(&fade.over, 0.5, 0.5);
+                    for (bottom, channel) in bottom.into_iter().zip(top) {
+                        let composed = channel * fade.over_opacity
+                            + bottom * fade.under_opacity * (1.0 - top[3] * fade.over_opacity);
+                        let expected = channel * t + bottom * (1.0 - t);
+                        assert!(
+                            (composed - expected).abs() <= 1.0 / 255.0,
+                            "under alpha {under_alpha}, over alpha {over_alpha}, t {t}: {composed} != {expected}"
+                        );
+                    }
+                    if over_alpha == 255 {
+                        assert_eq!(fade.under_opacity, 1.0);
+                    }
+                }
+            }
         }
     }
 }

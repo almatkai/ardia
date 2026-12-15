@@ -2,6 +2,7 @@
 
 use crate::{Hsla, Rgba};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 pub const DEFAULT_GRAIN_SEED: u32 = 0x9e37_79b9;
 
@@ -304,13 +305,32 @@ impl BackdropGradient {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct BackdropCrossFade {
+    pub under: Arc<BackdropRaster>,
+    pub under_opacity: f32,
+    pub over: Arc<BackdropRaster>,
+    pub over_opacity: f32,
+}
+
+impl PartialEq for BackdropCrossFade {
+    fn eq(&self, other: &Self) -> bool {
+        self.under_opacity == other.under_opacity
+            && self.over_opacity == other.over_opacity
+            && (Arc::ptr_eq(&self.under, &other.under) || self.under == other.under)
+            && (Arc::ptr_eq(&self.over, &other.over) || self.over == other.over)
+    }
+}
+
 /// The gradients a backdrop draws above its base tint and below its grain,
 /// replacing the spec's three-stop gradient when `base` is set.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BackdropGradients {
     #[serde(skip)]
-    pub raster: Option<std::sync::Arc<BackdropRaster>>,
+    pub raster: Option<Arc<BackdropRaster>>,
+    #[serde(skip)]
+    pub cross_fade: Option<BackdropCrossFade>,
     pub base: Option<BackdropGradient>,
     pub overlay: Option<BackdropGradient>,
     /// The opacity of the base and overlay gradients together, composited as
@@ -322,6 +342,7 @@ impl Default for BackdropGradients {
     fn default() -> Self {
         Self {
             raster: None,
+            cross_fade: None,
             base: None,
             overlay: None,
             opacity: 1.,
@@ -335,6 +356,7 @@ impl BackdropGradients {
     pub fn arc(angle: f32, colors: &[Rgba], size: [f32; 2]) -> Self {
         Self {
             raster: None,
+            cross_fade: None,
             base: BackdropGradient::arc_base(angle, colors, size),
             overlay: BackdropGradient::arc_overlay(angle, colors, size),
             opacity: 1.,
@@ -348,12 +370,22 @@ impl BackdropGradients {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.raster.is_none() && self.base.is_none() && self.overlay.is_none()
+        self.raster.is_none()
+            && self.cross_fade.is_none()
+            && self.base.is_none()
+            && self.overlay.is_none()
     }
 
     pub fn sanitized(self) -> Self {
         Self {
             raster: self.raster.filter(|raster| raster.valid()),
+            cross_fade: self.cross_fade.and_then(|fade| {
+                (fade.under.valid() && fade.over.valid()).then(|| BackdropCrossFade {
+                    under_opacity: unit(fade.under_opacity, 0.),
+                    over_opacity: unit(fade.over_opacity, 0.),
+                    ..fade
+                })
+            }),
             base: self.base.map(BackdropGradient::sanitized),
             overlay: self.overlay.map(BackdropGradient::sanitized),
             opacity: if self.opacity.is_finite() {
@@ -776,11 +808,55 @@ mod tests {
         );
         let arc = BackdropGradients::arc(135., &[rgba(1., 0., 0., 1.)], [10., 10.]);
         assert_eq!(arc.opacity, 1.);
-        assert_eq!(arc.opacity(0.65).opacity, 0.65);
-        assert_eq!(arc.opacity(0.65).sanitized().opacity, 0.65);
+        assert_eq!(arc.clone().opacity(0.65).opacity, 0.65);
+        assert_eq!(arc.clone().opacity(0.65).sanitized().opacity, 0.65);
         for (given, kept) in [(2., 1.), (-1., 0.), (f32::NAN, 1.), (f32::INFINITY, 1.)] {
-            assert_eq!(arc.opacity(given).sanitized().opacity, kept);
+            assert_eq!(arc.clone().opacity(given).sanitized().opacity, kept);
         }
+    }
+
+    #[test]
+    fn raster_cross_fade_is_transient_and_sanitized() {
+        let raster = Arc::new(BackdropRaster {
+            width: 1,
+            height: 1,
+            rgba: vec![0, 0, 0, 255],
+        });
+        let fade = BackdropCrossFade {
+            under: Arc::clone(&raster),
+            under_opacity: f32::NAN,
+            over: Arc::clone(&raster),
+            over_opacity: 1.5,
+        };
+        let gradients = BackdropGradients {
+            cross_fade: Some(fade.clone()),
+            ..Default::default()
+        };
+        assert!(!gradients.is_empty());
+        let json = serde_json::to_string(&gradients).unwrap();
+        assert!(!json.contains("cross_fade"));
+        assert!(
+            serde_json::from_str::<BackdropGradients>(&json)
+                .unwrap()
+                .is_empty()
+        );
+        let sanitized = gradients.sanitized().cross_fade.unwrap();
+        assert_eq!(sanitized.under_opacity, 0.);
+        assert_eq!(sanitized.over_opacity, 1.);
+        assert!(Arc::ptr_eq(&sanitized.under, &raster) && Arc::ptr_eq(&sanitized.over, &raster));
+
+        let invalid = BackdropGradients {
+            cross_fade: Some(BackdropCrossFade {
+                under: Arc::new(BackdropRaster {
+                    width: 1,
+                    height: 1,
+                    rgba: Vec::new(),
+                }),
+                ..fade
+            }),
+            ..Default::default()
+        };
+        assert!(invalid.sanitized().is_empty());
     }
 
     #[test]

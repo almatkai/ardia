@@ -176,6 +176,7 @@ pub fn peek_backdrop(
         let (start, end) = gradient_points(spec.gradient_angle, window);
         BackdropGradients {
             raster: None,
+            cross_fade: None,
             base: Some(BackdropGradient::new(
                 [spec.top, spec.mid, spec.bottom]
                     .into_iter()
@@ -201,6 +202,7 @@ pub fn peek_backdrop(
             tint: Some(spec.base_tint),
             gradients: BackdropGradients {
                 raster: None,
+                cross_fade: None,
                 base: gradients
                     .base
                     .map(|gradient| reframe(&gradient, window, panel)),

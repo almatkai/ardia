@@ -2,10 +2,12 @@ use std::sync::Arc;
 
 use ardia_theme::{GrainTexture, GrainTile};
 use gpui::{
-    BackdropAppearance, BackdropGradient, BackdropGradients, BackdropLayerSpec, Bounds, Corners,
-    IntoElement, Pixels, RenderImage, Rgba, Styled, canvas, point, px, size,
+    BackdropAppearance, BackdropCrossFade, BackdropGradient, BackdropGradients, BackdropLayerSpec,
+    BackdropRaster, Bounds, Corners, IntoElement, Pixels, RenderImage, Rgba, Styled, canvas, point,
+    px, size,
 };
 use image::RgbaImage;
+use rayon::prelude::*;
 
 use crate::window::backdrop::sample_gradient;
 
@@ -52,6 +54,32 @@ impl Premultiplied {
             b: color.b.clamp(0.0, 1.0) * a,
             a,
         }
+    }
+
+    fn sample(raster: &BackdropRaster, x: f32, y: f32) -> Self {
+        let [r, g, b, a] = crate::theme_mesh::sample_premultiplied(raster, x, y);
+        Self { r, g, b, a }
+    }
+
+    fn cross_faded(fade: &BackdropCrossFade, sample: impl Fn(&BackdropRaster) -> Self) -> Self {
+        sample(&fade.over)
+            .scaled(fade.over_opacity)
+            .over(sample(&fade.under).scaled(fade.under_opacity))
+    }
+
+    fn on_grid(raster: &BackdropRaster, at: [u32; 2], grid: [u32; 2]) -> Self {
+        if [raster.width, raster.height] == grid.map(|side| side as usize) {
+            let [column, row] = at.map(|index| index as usize);
+            let [r, g, b, a] = raster.rgba.as_chunks::<4>().0[row * raster.width + column]
+                .map(|byte| f32::from(byte) / 255.0);
+            Self { r, g, b, a }
+        } else {
+            Self::sample(raster, centered(at[0], grid[0]), centered(at[1], grid[1]))
+        }
+    }
+
+    fn bytes(self) -> [u8; 4] {
+        [self.r, self.g, self.b, self.a].map(|value| (value * 255.0).round() as u8)
     }
 
     fn over(self, under: Self) -> Self {
@@ -117,13 +145,13 @@ impl FallbackBackdrop {
             Some(overlay) => Premultiplied::of(gradient_color(overlay, at, size)).over(base),
             None => base,
         };
-        let group = if let Some(raster) = &self.gradients.raster {
-            Premultiplied::of(crate::theme_mesh::sample(
-                raster,
-                at[0] / size[0],
-                at[1] / size[1],
-            ))
-            .over(group)
+        let x = at[0] / size[0];
+        let y = at[1] / size[1];
+        let group = if let Some(fade) = &self.gradients.cross_fade {
+            Premultiplied::cross_faded(fade, |raster| Premultiplied::sample(raster, x, y))
+                .over(group)
+        } else if let Some(raster) = &self.gradients.raster {
+            Premultiplied::sample(raster, x, y).over(group)
         } else {
             group
         };
@@ -143,10 +171,13 @@ impl FallbackBackdrop {
     }
 
     pub fn raster(&self, size: [f32; 2]) -> RgbaImage {
-        let [columns, rows] = self
+        let raster = self
             .gradients
-            .raster
+            .cross_fade
             .as_ref()
+            .map(larger_raster)
+            .or(self.gradients.raster.as_deref());
+        let [columns, rows] = raster
             .filter(|r| r.width.max(r.height) > RASTER_LONG_SIDE as usize)
             .map_or_else(
                 || Self::raster_size(size),
@@ -154,19 +185,41 @@ impl FallbackBackdrop {
             );
         let base = self.base_gradient(size);
         let inside = |index: u32, count: u32| index.saturating_sub(RASTER_BORDER).min(count - 1);
-        RgbaImage::from_fn(
-            columns + 2 * RASTER_BORDER,
-            rows + 2 * RASTER_BORDER,
-            |column, row| {
-                let at = [
-                    (inside(column, columns) as f32 + 0.5) / columns as f32 * size[0],
-                    (inside(row, rows) as f32 + 0.5) / rows as f32 * size[1],
-                ];
-                let color = self.shade(&base, at, size);
-                let byte = |value: f32| (value * 255.0).round() as u8;
-                image::Rgba([byte(color.r), byte(color.g), byte(color.b), 255])
-            },
-        )
+        let width = columns + 2 * RASTER_BORDER;
+        let height = rows + 2 * RASTER_BORDER;
+        let at = |column, row| [inside(column, columns), inside(row, rows)];
+        if let Some(fade) = &self.gradients.cross_fade
+            && self.gradients.overlay.is_none()
+            && base.colors().iter().all(|color| color.a == 0.0)
+        {
+            let tint = Premultiplied::of(self.spec.base_tint);
+            let material = Premultiplied::of(self.material());
+            let group_opacity = self.gradients.opacity;
+            let content_opacity = self.overlay_opacity();
+            let mut raster = RgbaImage::new(width, height);
+            write_rows(raster.as_mut(), width, |column, row| {
+                let at = at(column, row);
+                let group = Premultiplied::cross_faded(fade, |raster| {
+                    Premultiplied::on_grid(raster, at, [columns, rows])
+                });
+                group
+                    .scaled(group_opacity)
+                    .over(tint)
+                    .scaled(content_opacity)
+                    .over(material)
+                    .bytes()
+            });
+            return raster;
+        }
+        RgbaImage::from_fn(width, height, |column, row| {
+            let [column, row] = at(column, row);
+            let at = [
+                centered(column, columns) * size[0],
+                centered(row, rows) * size[1],
+            ];
+            let color = self.shade(&base, at, size);
+            image::Rgba(Premultiplied::of(color).bytes())
+        })
     }
 
     pub fn image(&self, size: [f32; 2]) -> Arc<RenderImage> {
@@ -194,6 +247,52 @@ impl FallbackBackdrop {
             dark: self.dark(),
             side: grain_side(texture, scale_factor),
         })
+    }
+}
+
+fn centered(at: u32, count: u32) -> f32 {
+    (at as f32 + 0.5) / count as f32
+}
+
+fn write_rows(bytes: &mut [u8], width: u32, pixel: impl Fn(u32, u32) -> [u8; 4] + Sync) {
+    bytes
+        .par_chunks_exact_mut(width as usize * 4)
+        .with_min_len(32)
+        .enumerate()
+        .for_each(|(row, bytes)| {
+            for (column, out) in bytes.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                *out = pixel(column as u32, row as u32);
+            }
+        });
+}
+
+fn larger_raster(fade: &BackdropCrossFade) -> &BackdropRaster {
+    let size = |raster: &BackdropRaster| {
+        (
+            raster.width.max(raster.height),
+            raster.width * raster.height,
+        )
+    };
+    if size(&fade.under) >= size(&fade.over) {
+        &fade.under
+    } else {
+        &fade.over
+    }
+}
+
+pub(super) fn flatten_cross_fade(fade: &BackdropCrossFade) -> BackdropRaster {
+    let BackdropRaster { width, height, .. } = *larger_raster(fade);
+    let mut rgba = vec![0; width * height * 4];
+    write_rows(&mut rgba, width as u32, |column, row| {
+        Premultiplied::cross_faded(fade, |raster| {
+            Premultiplied::on_grid(raster, [column, row], [width as u32, height as u32])
+        })
+        .bytes()
+    });
+    BackdropRaster {
+        width,
+        height,
+        rgba,
     }
 }
 
@@ -578,6 +677,7 @@ mod tests {
         let white = color(1.0, 1.0, 1.0, 1.0);
         let gradients = BackdropGradients {
             raster: None,
+            cross_fade: None,
             base: Some(BackdropGradient::even(
                 &[black, white, black],
                 [0.5, 1.0],
@@ -606,6 +706,7 @@ mod tests {
         let white = color(1.0, 1.0, 1.0, 1.0);
         let from = BackdropGradients {
             raster: None,
+            cross_fade: None,
             base: Some(BackdropGradient::even(
                 &[black, black],
                 [0.5, 1.0],
@@ -616,6 +717,7 @@ mod tests {
         };
         let to = BackdropGradients {
             raster: None,
+            cross_fade: None,
             base: Some(BackdropGradient::even(
                 &[black, white, black],
                 [0.5, 1.0],
@@ -644,6 +746,7 @@ mod tests {
         let blue = color(0.0, 0.0, 1.0, 1.0);
         let gradients = BackdropGradients {
             raster: None,
+            cross_fade: None,
             base: Some(BackdropGradient::even(&[red, red], [0.0, 1.0], [1.0, 0.0])),
             overlay: Some(BackdropGradient::even(
                 &[blue, blue],
@@ -743,6 +846,45 @@ mod tests {
     }
 
     #[test]
+    fn a_raster_cross_fade_composites_both_sources_at_full_resolution() {
+        let under = Arc::new(BackdropRaster {
+            width: 320,
+            height: 2,
+            rgba: [255, 0, 0, 255, 0, 255, 0, 255].repeat(320),
+        });
+        let over = Arc::new(BackdropRaster {
+            width: 1,
+            height: 1,
+            rgba: vec![0, 0, 128, 128],
+        });
+        let backdrop = FallbackBackdrop {
+            spec: clear_spec(BackdropAppearance::Dark),
+            gradients: BackdropGradients {
+                cross_fade: Some(BackdropCrossFade {
+                    under,
+                    under_opacity: 0.5,
+                    over,
+                    over_opacity: 0.25,
+                }),
+                ..Default::default()
+            },
+            active: true,
+        };
+        let blue = 0.25 * 128.0 / 255.0;
+        let red = 0.5 * (1.0 - blue);
+        let material = backdrop.material().r * (1.0 - red - blue);
+        let first = backdrop.color_at([SIZE[0] / 640.0, SIZE[1] / 4.0], SIZE);
+        assert!(close(
+            first,
+            color(red + material, material, blue + material, 1.0)
+        ));
+        let raster = backdrop.raster(SIZE);
+        assert_eq!(raster.dimensions(), (322, 4));
+        assert!(raster.get_pixel(1, 1).0[0] > raster.get_pixel(1, 1).0[1]);
+        assert!(raster.get_pixel(2, 1).0[0] < raster.get_pixel(2, 1).0[1]);
+    }
+
+    #[test]
     fn the_raster_repeats_its_edge_texels_in_a_one_texel_border() {
         let red = color(1.0, 0.0, 0.0, 1.0);
         let blue = color(0.0, 0.0, 1.0, 1.0);
@@ -750,6 +892,7 @@ mod tests {
             spec: clear_spec(BackdropAppearance::Dark),
             gradients: BackdropGradients {
                 raster: None,
+                cross_fade: None,
                 base: Some(BackdropGradient::even(&[red, blue], [0.0, 0.0], [1.0, 1.0])),
                 overlay: None,
                 opacity: 1.0,

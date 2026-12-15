@@ -842,6 +842,7 @@ mod macos {
                 tint: Some(gpui::rgba(0x20202060)),
                 gradients: BackdropGradients {
                     raster: None,
+                    cross_fade: None,
                     base: Some(BackdropGradient::even(
                         &[gpui::rgba(0xff000080), gpui::rgba(0x0000ff80)],
                         [0.5, 1.],

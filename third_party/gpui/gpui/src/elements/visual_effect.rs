@@ -589,6 +589,7 @@ mod tests {
             tint: Some(rgba(0x10101040)),
             gradients: BackdropGradients {
                 raster: None,
+                cross_fade: None,
                 base: Some(BackdropGradient::even(
                     &[rgba(0xff0000ff), rgba(0x0000ffff)],
                     [0.5, 1.],

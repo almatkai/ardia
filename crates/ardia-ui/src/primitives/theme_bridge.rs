@@ -126,6 +126,7 @@ pub(crate) fn backdrop_gradients_with_photo(
                 Some(sidebar) => crate::theme_mesh::shaded(art, size, sidebar, path),
                 None => crate::theme_mesh::layers(art, size, path),
             }),
+            cross_fade: None,
             base: Some(gpui::BackdropGradient::even(
                 &[gpui::Rgba::default()],
                 [0.0, 0.0],
