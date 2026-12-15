@@ -2,6 +2,7 @@ use super::pin_mirror::{Section, key_field, section_of};
 use super::*;
 use crate::ids::DEFAULT_PROFILE_ID;
 use crate::people::{self, PersonMeta};
+use crate::tabs::{is_blank_address, is_new_tab_url};
 
 fn data_id_for(person: &str) -> String {
     if person.is_empty() {
@@ -169,7 +170,7 @@ impl Tx<'_> {
             self.copy_space_look(current, target, true);
         }
         if let Some(window) = window
-            && self.s.settings.space_tabs_follow_profile
+            && (self.s.settings.space_tabs_follow_profile || !self.has_own_pages(target))
         {
             self.follow_space_tabs(window, current, target);
         }
@@ -219,6 +220,12 @@ impl Tx<'_> {
             self.s.last_profile_id = Some(target.clone());
         }
         Ok(())
+    }
+
+    fn has_own_pages(&self, member: &ProfileId) -> bool {
+        self.s.tabs.values().any(|t| {
+            t.profile_id == *member && !is_new_tab_url(&t.url) && !is_blank_address(&t.url)
+        })
     }
 
     fn follow_space_tabs(&mut self, window: &WindowId, from: &ProfileId, to: &ProfileId) {

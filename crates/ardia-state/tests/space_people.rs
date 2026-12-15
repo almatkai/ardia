@@ -6,6 +6,7 @@ use ardia_state::model::TabPin;
 use ardia_state::people::{front_of, members, person_of, space_order, spaces};
 use ardia_state::profiles::Profile;
 use ardia_state::settings::SettingsPatch;
+use ardia_state::tabs::is_new_tab_url;
 use common::{World, check_invariants, reloaded};
 
 struct Setup {
@@ -113,7 +114,6 @@ fn switching_a_space_person_keeps_both_tab_sets_and_leaves_other_spaces_alone() 
     assert!(w.state.tabs.contains_key(&kept), "the old page stays open");
     assert_eq!(w.state.tabs[&kept].profile_id, home);
     assert!(!urls_of(&w, &home).is_empty());
-    assert!(!urls_of(&w, &twin).contains(&"https://home.test/".to_owned()));
     w.open_tab(&win, "https://twin.test/");
     let profiles_before = w.state.profiles.len();
     let back = switch_person(&mut w, &win, &twin, "");
@@ -126,6 +126,10 @@ fn switching_a_space_person_keeps_both_tab_sets_and_leaves_other_spaces_alone() 
     assert_eq!(w.state.windows[&win].profile_id, home);
     assert_eq!(w.state.windows[&win].active_tab_ids.get(&home), Some(&kept));
     assert!(urls_of(&w, &twin).contains(&"https://twin.test/".to_owned()));
+    assert!(
+        !urls_of(&w, &home).contains(&"https://twin.test/".to_owned()),
+        "a person with pages of their own keeps them"
+    );
     assert_eq!(*w.state.profiles[&other], *other_before);
     let after: Vec<_> = w
         .state
@@ -139,6 +143,84 @@ fn switching_a_space_person_keeps_both_tab_sets_and_leaves_other_spaces_alone() 
     check_invariants(&w.state);
 }
 
+fn pages_of(w: &World, profile: &ProfileId) -> Vec<String> {
+    urls_of(w, profile)
+        .into_iter()
+        .filter(|url| !is_new_tab_url(url))
+        .collect()
+}
+
+#[test]
+fn a_person_new_to_a_space_starts_from_the_links_already_open_there() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other_person,
+        ..
+    } = setup();
+    w.act(Action::NewTab {
+        window: win.clone(),
+        tab: NewTab {
+            url: Some("https://pinned.test/".into()),
+            pin: Some(TabPin::Row),
+            ..NewTab::default()
+        },
+    });
+    w.open_tab(&win, "https://first.test/");
+    let active = w.open_tab(&win, "https://second.test/");
+    let home_pages = pages_of(&w, &home);
+    let home_tabs: Vec<_> = w
+        .state
+        .tabs
+        .values()
+        .filter(|t| t.profile_id == home)
+        .map(|t| t.id.clone())
+        .collect();
+    let twin = switch_person(&mut w, &win, &home, &other_person);
+    assert_eq!(pages_of(&w, &twin), home_pages);
+    let shown = w.state.windows[&win].active_tab_ids.get(&twin).cloned();
+    assert_eq!(
+        shown.map(|id| w.state.tabs[&id].url.clone()),
+        Some(w.state.tabs[&active].url.clone()),
+        "the page that was in front stays in front"
+    );
+    assert!(
+        w.state
+            .tabs
+            .values()
+            .any(|t| t.profile_id == twin && t.pin == Some(TabPin::Row))
+    );
+    let still_home: Vec<_> = w
+        .state
+        .tabs
+        .values()
+        .filter(|t| t.profile_id == home)
+        .map(|t| t.id.clone())
+        .collect();
+    assert_eq!(still_home, home_tabs, "the source tabs stay open");
+    check_invariants(&w.state);
+}
+
+#[test]
+fn a_new_profile_made_from_a_space_row_starts_from_its_links() {
+    let Setup {
+        mut w, win, home, ..
+    } = setup();
+    w.open_tab(&win, "https://kept.test/");
+    let home_pages = pages_of(&w, &home);
+    let made = w
+        .act(Action::CreatePersonInSpace {
+            window: win.clone(),
+            space: home,
+            name: "Ann".into(),
+        })
+        .profile
+        .unwrap();
+    assert_eq!(pages_of(&w, &made), home_pages);
+    check_invariants(&w.state);
+}
+
 #[test]
 fn following_tabs_copies_the_tab_list_and_keeps_matching_live_pages() {
     let Setup {
@@ -148,6 +230,7 @@ fn following_tabs_copies_the_tab_list_and_keeps_matching_live_pages() {
         other_person,
         ..
     } = setup();
+    w.open_tab(&win, "https://home-start.test/");
     let twin = switch_person(&mut w, &win, &home, &other_person);
     let shared = w.open_tab(&win, "https://shared.test/");
     w.open_tab(&win, "https://twin-only.test/");
@@ -163,7 +246,7 @@ fn following_tabs_copies_the_tab_list_and_keeps_matching_live_pages() {
     });
     w.open_tab(&win, "https://shared.test/");
     w.open_tab(&win, "https://home-only.test/");
-    let home_urls = urls_of(&w, &home);
+    let home_urls = pages_of(&w, &home);
     let home_tabs = w
         .state
         .tabs
