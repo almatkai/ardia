@@ -1,16 +1,51 @@
-use std::sync::Arc;
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    BackdropGradient, BackdropGradients, BackdropLayerSpec, IntoElement, Pixels, Point,
-    RenderImage, Rgba, Window,
+    BackdropCrossFade, BackdropGradient, BackdropGradients, BackdropLayerSpec, BackdropRaster,
+    IntoElement, Pixels, Point, RenderImage, Rgba, Window,
 };
 
 use crate::primitives::theme_bridge::blend_backdrops;
-use crate::window::backdrop_fallback::{FallbackBackdrop, GrainKey, GrainPaint, PanelFallback};
+use crate::window::backdrop_fallback::{
+    FallbackBackdrop, GrainKey, GrainPaint, PanelFallback, flatten_cross_fade, gradient_color,
+};
 use crate::window::motion::Curve;
 
 pub const CROSS_FADE: Duration = Duration::from_millis(ardia_theme::motion::PROFILE_SETTLE_MS);
+
+#[derive(PartialEq)]
+struct GradientRasterKey {
+    spec: BackdropLayerSpec,
+    gradients: BackdropGradients,
+    size: [f32; 2],
+}
+
+thread_local! {
+    static GRADIENT_RASTERS: RefCell<VecDeque<(GradientRasterKey, Arc<BackdropRaster>)>> = const { RefCell::new(VecDeque::new()) };
+    static FADE_SNAPSHOTS: RefCell<VecDeque<(BackdropCrossFade, Arc<BackdropRaster>)>> = const { RefCell::new(VecDeque::new()) };
+    static RASTER_MEAN_ALPHA: RefCell<VecDeque<(Weak<BackdropRaster>, f32)>> = const { RefCell::new(VecDeque::new()) };
+}
+
+fn cached<K, V: Clone>(
+    entries: &mut VecDeque<(K, V)>,
+    key: K,
+    capacity: usize,
+    matches: impl Fn(&K, &K) -> bool,
+    make: impl FnOnce(&K) -> V,
+) -> V {
+    if let Some((_, value)) = entries.iter().find(|(entry, _)| matches(entry, &key)) {
+        return value.clone();
+    }
+    let value = make(&key);
+    if entries.len() >= capacity {
+        entries.pop_front();
+    }
+    entries.push_back((key, value.clone()));
+    value
+}
 
 #[derive(Default)]
 pub struct BackdropDriver {
@@ -300,6 +335,7 @@ fn look_in_display_p3(
         },
         BackdropGradients {
             raster: None,
+            cross_fade: None,
             base: gradients.base.as_ref().map(|g| recolored(g, display_p3)),
             overlay: gradients.overlay.as_ref().map(|g| recolored(g, display_p3)),
             opacity: gradients.opacity,
@@ -320,10 +356,35 @@ pub fn blend_looks(
     if t >= 1.0 {
         return (*to.0, to.1.clone());
     }
-    if from.1.raster.is_some() || to.1.raster.is_some() {
+    let has_raster = |gradients: &BackdropGradients| {
+        gradients.raster.is_some() || gradients.cross_fade.is_some()
+    };
+    if has_raster(from.1) || has_raster(to.1) {
+        let under = look_raster(from, size);
+        let over = look_raster(to, size);
+        let remaining = 1.0 - t;
+        let uncovered = remaining + t * (1.0 - mean_alpha(&over));
+        let under_opacity = if uncovered > 0.0 {
+            (remaining / uncovered).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         return (
             blend_backdrops(from.0, to.0, t),
-            blend_rasters(from, to, t, size),
+            BackdropGradients {
+                cross_fade: Some(BackdropCrossFade {
+                    under,
+                    under_opacity,
+                    over,
+                    over_opacity: t,
+                }),
+                base: Some(BackdropGradient::even(
+                    &[Rgba::default()],
+                    [0.0, 0.0],
+                    [1.0, 1.0],
+                )),
+                ..Default::default()
+            },
         );
     }
     let (from, to) = if color_managed && from.0.display_p3 != to.0.display_p3 {
@@ -337,78 +398,93 @@ pub fn blend_looks(
     )
 }
 
-fn blend_rasters(
-    from: (&BackdropLayerSpec, &BackdropGradients),
-    to: (&BackdropLayerSpec, &BackdropGradients),
-    t: f32,
+fn look_raster(
+    (spec, gradients): (&BackdropLayerSpec, &BackdropGradients),
     size: [f32; 2],
-) -> BackdropGradients {
-    let [width, height] =
-        crate::window::backdrop_fallback::FallbackBackdrop::raster_size(size).map(|v| v as usize);
-    let sample = |look: (&BackdropLayerSpec, &BackdropGradients), x: f32, y: f32| {
-        if let Some(raster) = &look.1.raster {
-            return crate::theme_mesh::sample(raster, x, y);
-        }
-        let gradients = drawn_gradients(look.0, look.1, size);
-        let at = [x * size[0], y * size[1]];
-        let base = gradients
-            .base
-            .map(|g| crate::window::backdrop_fallback::gradient_color(&g, at, size))
-            .unwrap_or_default();
-        let over = gradients
-            .overlay
-            .map(|g| crate::window::backdrop_fallback::gradient_color(&g, at, size))
-            .unwrap_or_default();
-        let a = over.a + base.a * (1.0 - over.a);
-        let channel = |b: f32, o: f32| {
-            if a > 0.0 {
-                (o * over.a + b * base.a * (1.0 - over.a)) / a
-            } else {
-                0.0
-            }
-        };
-        let c = ardia_theme::RgbaColor::new(
-            channel(base.r, over.r),
-            channel(base.g, over.g),
-            channel(base.b, over.b),
-            a * gradients.opacity,
-        );
-        crate::primitives::theme_bridge::rgba(if look.0.display_p3 {
-            c.display_p3_to_srgb()
-        } else {
-            c
-        })
+) -> Arc<BackdropRaster> {
+    if let Some(fade) = &gradients.cross_fade {
+        return FADE_SNAPSHOTS.with_borrow_mut(|entries| {
+            cached(entries, fade.clone(), 2, PartialEq::eq, |key| {
+                Arc::new(flatten_cross_fade(key))
+            })
+        });
+    }
+    if let Some(raster) = &gradients.raster {
+        return Arc::clone(raster);
+    }
+    let key = GradientRasterKey {
+        spec: *spec,
+        gradients: gradients.clone(),
+        size,
     };
+    GRADIENT_RASTERS.with_borrow_mut(|entries| {
+        cached(entries, key, 8, PartialEq::eq, |key| {
+            Arc::new(gradient_raster(key))
+        })
+    })
+}
+
+fn mean_alpha(raster: &Arc<BackdropRaster>) -> f32 {
+    RASTER_MEAN_ALPHA.with_borrow_mut(|entries| {
+        cached(entries, Arc::downgrade(raster), 16, Weak::ptr_eq, |_| {
+            let pixels = raster.rgba.as_chunks::<4>().0;
+            let total: u64 = pixels.iter().map(|pixel| u64::from(pixel[3])).sum();
+            (total as f64 / (255.0 * pixels.len().max(1) as f64)) as f32
+        })
+    })
+}
+
+fn gradient_raster(key: &GradientRasterKey) -> BackdropRaster {
+    let size = key.size;
+    let [width, height] = FallbackBackdrop::raster_size(size).map(|v| v as usize);
+    let gradients = drawn_gradients(&key.spec, &key.gradients, size);
     let mut rgba = Vec::with_capacity(width * height * 4);
     for row in 0..height {
         for col in 0..width {
-            let x = (col as f32 + 0.5) / width as f32;
-            let y = (row as f32 + 0.5) / height as f32;
-            let a = sample(from, x, y);
-            let b = sample(to, x, y);
-            for (a, b) in [
-                (a.r * a.a, b.r * b.a),
-                (a.g * a.a, b.g * b.a),
-                (a.b * a.a, b.b * b.a),
-                (a.a, b.a),
-            ] {
-                rgba.push((lerp(a, b, t) * 255.0).round().clamp(0.0, 255.0) as u8);
-            }
+            let at = [
+                (col as f32 + 0.5) / width as f32 * size[0],
+                (row as f32 + 0.5) / height as f32 * size[1],
+            ];
+            let sample = |gradient: Option<&BackdropGradient>| {
+                gradient.map_or_else(Rgba::default, |g| gradient_color(g, at, size))
+            };
+            let base = sample(gradients.base.as_ref());
+            let over = sample(gradients.overlay.as_ref());
+            let uncovered = base.a * (1.0 - over.a);
+            let alpha = over.a + uncovered;
+            let channel = |b: f32, o: f32| {
+                if alpha > 0.0 {
+                    (o * over.a + b * uncovered) / alpha
+                } else {
+                    0.0
+                }
+            };
+            let color = ardia_theme::RgbaColor::new(
+                channel(base.r, over.r),
+                channel(base.g, over.g),
+                channel(base.b, over.b),
+                alpha * gradients.opacity,
+            );
+            let color = if key.spec.display_p3 {
+                color.display_p3_to_srgb()
+            } else {
+                color
+            };
+            rgba.extend(
+                [
+                    color.r * color.a,
+                    color.g * color.a,
+                    color.b * color.a,
+                    color.a,
+                ]
+                .map(|value| (value * 255.0).round() as u8),
+            );
         }
     }
-    BackdropGradients {
-        raster: Some(Arc::new(gpui::BackdropRaster {
-            width,
-            height,
-            rgba,
-        })),
-        base: Some(BackdropGradient::even(
-            &[Rgba::default()],
-            [0.0, 0.0],
-            [1.0, 1.0],
-        )),
-        overlay: None,
-        opacity: 1.0,
+    BackdropRaster {
+        width,
+        height,
+        rgba,
     }
 }
 
@@ -426,6 +502,7 @@ fn blend_look_gradients(
     let opacity = lerp(from.opacity, to.opacity, t);
     BackdropGradients {
         raster: None,
+        cross_fade: None,
         base: blend_premultiplied(
             from.base.as_ref().map(|g| (g, from.opacity)),
             to.base.as_ref().map(|g| (g, to.opacity)),
@@ -450,6 +527,7 @@ pub fn blend_gradients(
     let t = t.clamp(0.0, 1.0);
     BackdropGradients {
         raster: None,
+        cross_fade: None,
         base: blend_gradient(from.base.as_ref(), to.base.as_ref(), t),
         overlay: blend_gradient(from.overlay.as_ref(), to.overlay.as_ref(), t),
         opacity: lerp(from.opacity, to.opacity, t),

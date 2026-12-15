@@ -6,8 +6,8 @@ use super::{
     },
 };
 use gpui::{
-    BackdropAppearance, BackdropGradient, BackdropGradients, BackdropLayerSpec, DEFAULT_GRAIN_SEED,
-    GrainLayer, GrainTexture, Rgba, VisualEffectLayers,
+    BackdropAppearance, BackdropCrossFade, BackdropGradient, BackdropGradients, BackdropLayerSpec,
+    BackdropRaster, DEFAULT_GRAIN_SEED, GrainLayer, GrainTexture, Rgba, VisualEffectLayers,
 };
 use objc2::{
     AnyThread, class, msg_send,
@@ -29,7 +29,7 @@ use std::{
     cell::{Cell, RefCell},
     ops::Deref,
     ptr,
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
 };
 
 const GRAIN_TILE: usize = 128;
@@ -117,14 +117,17 @@ pub(super) struct LayerStack {
     pub(super) gradient_group: Retained<AnyObject>,
     pub(super) grain: Retained<AnyObject>,
     raster: Retained<AnyObject>,
-    raster_key: Option<std::sync::Arc<gpui::BackdropRaster>>,
+    raster_over: Retained<AnyObject>,
+    raster_key: Option<Arc<BackdropRaster>>,
+    raster_over_key: Option<Arc<BackdropRaster>>,
     grain_key: Option<(GrainTexture, u32, u64, bool)>,
     backing_fill: Cell<Option<Rgba>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct LayerContent {
-    pub(super) raster: Option<std::sync::Arc<gpui::BackdropRaster>>,
+    pub(super) raster: Option<Arc<BackdropRaster>>,
+    pub(super) cross_fade: Option<BackdropCrossFade>,
     pub(super) tint: Option<Rgba>,
     pub(super) base: Option<BackdropGradient>,
     pub(super) overlay: Option<BackdropGradient>,
@@ -144,6 +147,7 @@ impl LayerContent {
         });
         Self {
             raster: gradients.raster,
+            cross_fade: gradients.cross_fade,
             tint: layers.tint,
             base: gradients.base,
             overlay: gradients.overlay,
@@ -349,6 +353,7 @@ impl Overlay {
         self.layers.set_content(
             &LayerContent {
                 raster: self.gradients.raster.clone(),
+                cross_fade: self.gradients.cross_fade.clone(),
                 tint: Some(spec.base_tint),
                 base: Some(base),
                 overlay: self.gradients.overlay,
@@ -389,7 +394,11 @@ impl LayerStack {
         let gradient_group = unsafe { new_layer() };
         let grain = unsafe { new_layer() };
         let raster = unsafe { new_layer() };
-        for sublayer in [&gradient, &overlay_gradient, &raster] {
+        let raster_over = unsafe { new_layer() };
+        unsafe {
+            let _: () = msg_send![&*raster_over, setHidden: Bool::YES];
+        }
+        for sublayer in [&gradient, &overlay_gradient, &raster, &raster_over] {
             unsafe {
                 let _: () = msg_send![&**sublayer, setAutoresizingMask: SIZABLE_LAYER];
                 let _: () = msg_send![&*gradient_group, addSublayer: &**sublayer];
@@ -419,7 +428,9 @@ impl LayerStack {
             gradient_group,
             grain,
             raster,
+            raster_over,
             raster_key: None,
+            raster_over_key: None,
             grain_key: None,
             backing_fill: Cell::new(None),
         }
@@ -465,6 +476,7 @@ impl LayerStack {
             &self.overlay_gradient,
             &self.grain,
             &self.raster,
+            &self.raster_over,
         ] {
             unsafe {
                 let _: () = msg_send![&**sublayer, setFrame: bounds];
@@ -472,35 +484,25 @@ impl LayerStack {
         }
     }
 
-    fn set_raster(&mut self, raster: Option<&std::sync::Arc<gpui::BackdropRaster>>) {
-        if self.raster_key.as_ref() == raster {
-            return;
-        }
-        unsafe {
-            if let Some(raster) = raster {
-                let space = CGColorSpace::with_name(Some(kCGColorSpaceSRGB));
-                if let Some(space) = space {
-                    let mut pixels = raster.rgba.clone();
-                    if let Some(context) = CGBitmapContextCreate(
-                        pixels.as_mut_ptr().cast(),
-                        raster.width,
-                        raster.height,
-                        8,
-                        raster.width * 4,
-                        Some(&space),
-                        CGImageAlphaInfo::PremultipliedLast.0,
-                    ) {
-                        if let Some(image) = CGBitmapContextCreateImage(Some(&context)) {
-                            let contents: *const AnyObject = (&*image as *const CGImage).cast();
-                            let _: () = msg_send![&*self.raster, setContents: contents];
-                        }
-                    }
-                }
-            } else {
-                let _: () = msg_send![&*self.raster, setContents: std::ptr::null::<AnyObject>()];
+    fn set_rasters(&mut self, content: &LayerContent) {
+        let (under, under_opacity, over, over_opacity) = match &content.cross_fade {
+            Some(fade) => (
+                Some(&fade.under),
+                fade.under_opacity,
+                Some(&fade.over),
+                fade.over_opacity,
+            ),
+            None => (content.raster.as_ref(), 1., None, 0.),
+        };
+        with_disabled_actions(|| unsafe {
+            if self.raster_over_key.is_some() != over.is_some() {
+                let _: () = msg_send![&*self.raster_over, setHidden: Bool::new(over.is_none())];
             }
-        }
-        self.raster_key = raster.cloned();
+            set_raster(&self.raster, &mut self.raster_key, under);
+            set_raster(&self.raster_over, &mut self.raster_over_key, over);
+            let _: () = msg_send![&*self.raster, setOpacity: under_opacity];
+            let _: () = msg_send![&*self.raster_over, setOpacity: over_opacity];
+        });
     }
 
     pub(super) fn set_content(&mut self, content: &LayerContent, scale_factor: f64) {
@@ -517,7 +519,7 @@ impl LayerStack {
                 content.display_p3,
             );
         }
-        self.set_raster(content.raster.as_ref());
+        self.set_rasters(content);
         let grain = content.grain;
         let grain_key = (
             grain.texture,
@@ -535,6 +537,46 @@ impl LayerStack {
             let _: () = msg_send![&*self.grain, setOpacity: grain.intensity];
             let _: () = msg_send![&*self.grain, setHidden: Bool::new(grain.intensity <= 0.)];
         }
+    }
+}
+
+fn set_raster(
+    layer: &AnyObject,
+    key: &mut Option<Arc<BackdropRaster>>,
+    raster: Option<&Arc<BackdropRaster>>,
+) {
+    let unchanged = match (key.as_ref(), raster) {
+        (Some(current), Some(next)) => Arc::ptr_eq(current, next),
+        (None, None) => true,
+        _ => false,
+    };
+    if unchanged {
+        return;
+    }
+    let image = raster.and_then(|raster| raster_image(raster));
+    let contents = image.as_deref().map_or(ptr::null(), |image| {
+        (image as *const CGImage).cast::<AnyObject>()
+    });
+    unsafe {
+        let _: () = msg_send![layer, setContents: contents];
+    }
+    *key = raster.cloned();
+}
+
+fn raster_image(raster: &BackdropRaster) -> Option<impl Deref<Target = CGImage>> {
+    unsafe {
+        let space = CGColorSpace::with_name(Some(kCGColorSpaceSRGB))?;
+        let mut pixels = raster.rgba.clone();
+        let context = CGBitmapContextCreate(
+            pixels.as_mut_ptr().cast(),
+            raster.width,
+            raster.height,
+            8,
+            raster.width * 4,
+            Some(&space),
+            CGImageAlphaInfo::PremultipliedLast.0,
+        )?;
+        CGBitmapContextCreateImage(Some(&context))
     }
 }
 
@@ -1083,6 +1125,72 @@ mod tests {
         assert_eq!(opacity, 1.);
     }
 
+    #[test]
+    fn cross_fade_layers_reuse_contents_when_only_opacity_changes() {
+        let frame = NSRect::new(NSPoint::new(0., 0.), NSSize::new(200., 100.));
+        let mut layers = LayerStack::new(frame);
+        layers.set_size(frame.size);
+        let raster = |rgba: [u8; 4]| {
+            Arc::new(BackdropRaster {
+                width: 1,
+                height: 1,
+                rgba: rgba.to_vec(),
+            })
+        };
+        let under = raster([255, 0, 0, 255]);
+        let over = raster([0, 0, 128, 128]);
+        let mut content =
+            LayerContent::for_effect(&VisualEffectLayers::default(), BackdropAppearance::Dark);
+        let state = |layer: &AnyObject| unsafe {
+            let hidden: Bool = msg_send![layer, isHidden];
+            let opacity: f32 = msg_send![layer, opacity];
+            let contents: *const AnyObject = msg_send![layer, contents];
+            (hidden.as_bool(), opacity, contents)
+        };
+        content.raster = Some(Arc::clone(&under));
+        layers.set_content(&content, 2.);
+        let original = state(&layers.raster).2;
+        assert!(!original.is_null());
+        assert!(state(&layers.raster_over).0);
+
+        content.raster = None;
+        content.cross_fade = Some(BackdropCrossFade {
+            under,
+            under_opacity: 0.8,
+            over,
+            over_opacity: 0.4,
+        });
+        layers.set_content(&content, 2.);
+        assert_eq!(state(&layers.raster), (false, 0.8, original));
+        let over = state(&layers.raster_over);
+        assert!(!over.0 && !over.2.is_null());
+        assert_eq!(over.1, 0.4);
+        unsafe {
+            let children: Retained<NSArray<AnyObject>> =
+                msg_send![&*layers.gradient_group, sublayers];
+            assert_eq!(
+                Retained::as_ptr(&children.objectAtIndex(2)),
+                Retained::as_ptr(&layers.raster)
+            );
+            assert_eq!(
+                Retained::as_ptr(&children.objectAtIndex(3)),
+                Retained::as_ptr(&layers.raster_over)
+            );
+        }
+
+        let fade = content.cross_fade.as_mut().unwrap();
+        fade.under_opacity = 0.6;
+        fade.over_opacity = 0.7;
+        layers.set_content(&content, 2.);
+        assert_eq!(state(&layers.raster), (false, 0.6, original));
+        assert_eq!(state(&layers.raster_over), (false, 0.7, over.2));
+
+        content.raster = content.cross_fade.take().map(|fade| fade.under);
+        layers.set_content(&content, 2.);
+        assert_eq!(state(&layers.raster), (false, 1., original));
+        assert_eq!(state(&layers.raster_over), (true, 0., ptr::null()));
+    }
+
     unsafe fn describe_layer(layer: &AnyObject) -> String {
         unsafe {
             let frame: NSRect = msg_send![layer, frame];
@@ -1186,7 +1294,7 @@ mod tests {
         for (spec, gradients, size, is_key) in [
             (plain, BackdropGradients::default(), frame.size, true),
             (textured, BackdropGradients::default(), frame.size, false),
-            (textured, gradients, NSSize::new(640., 90.), true),
+            (textured, gradients.clone(), NSSize::new(640., 90.), true),
             (plain, gradients, frame.size, false),
             (plain, BackdropGradients::default(), frame.size, true),
         ] {
