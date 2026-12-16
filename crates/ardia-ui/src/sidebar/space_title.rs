@@ -75,7 +75,24 @@ fn person_label(
                 .child(emoji)
                 .into_any_element(),
         )),
-        (None, None) => None,
+        (None, None) => c.state.profiles.get(profile).map(|space| {
+            let mut badge = space.as_ref().clone();
+            badge.name = owner.name.clone();
+            badge.icon = None;
+            badge.color = owner.color.clone();
+            (
+                sidebar::ROW_FAVICON,
+                div()
+                    .debug_selector(|| "sidebar-space-person-letter".into())
+                    .flex_none()
+                    .child(crate::profiles::profile_badge(
+                        c.host.as_ref(),
+                        &badge,
+                        sidebar::ROW_FAVICON,
+                    ))
+                    .into_any_element(),
+            )
+        }),
     };
     let glyph_width = glyph.as_ref().map_or(size, |(width, _)| *width);
     let label = SharedString::from(crate::i18n::tf("Profile for {name}", &[("name", space)]));
