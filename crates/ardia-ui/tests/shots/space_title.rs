@@ -109,3 +109,52 @@ pub(super) fn shoot_the_space_person() {
         }
     }
 }
+
+pub(super) fn shoot_the_space_row_above_a_pinned_tab() {
+    for dark in [false, true] {
+        let mode = if dark { "dark" } else { "light" };
+        let mut shot = Shot::open(|host, window| {
+            host.dispatch(Action::UpdateSettings {
+                patch: SettingsPatch::new()
+                    .set("sidebarWidth", 260.0)
+                    .set("addressBar", "sidebar")
+                    .set("tabLayout", "sidebar")
+                    .set("appearance", mode),
+                from_sync: false,
+            });
+            host.dispatch(Action::CreatePerson { name: "Max".into() });
+            let mut opened = Vec::new();
+            for url in [
+                "https://example.com/films",
+                "https://apps.example/one",
+                "https://apps.example/two",
+            ] {
+                let tab = host
+                    .store()
+                    .dispatch(Action::NewTab {
+                        window: window.clone(),
+                        tab: NewTab {
+                            url: Some(url.into()),
+                            ..NewTab::default()
+                        },
+                    })
+                    .expect("a new tab")
+                    .tab
+                    .expect("its id");
+                opened.push(tab);
+            }
+            host.dispatch(Action::PinTabs {
+                tabs: opened[1..].to_vec(),
+                pin: Some(ardia_state::model::TabPin::TILE),
+            });
+            host.dispatch(Action::PinTabs {
+                tabs: vec![opened[0].clone()],
+                pin: Some(ardia_state::model::TabPin::Row),
+            });
+            host.dispatch(Action::ActivateTab {
+                tab: opened[0].clone(),
+            });
+        });
+        shot.film_frame(&format!("space-row-pinned-{mode}"), 0, 260, 300);
+    }
+}

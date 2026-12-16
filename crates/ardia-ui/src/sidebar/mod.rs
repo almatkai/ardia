@@ -1270,6 +1270,7 @@ fn page(c: &Chrome, profile: &ProfileId, page_height: f32, top_apps_anchored: bo
                         .children(space_title::space_title(c, profile).map(|title| {
                             div()
                                 .when(has_tiles && !fixed, |this| this.mt(px(TILES_TO_LIST)))
+                                .mb(px(space_title::TITLE_TO_ROWS))
                                 .child(title)
                         }))
                         .child(crate::window::parts::inline_while(scrolling, || {
