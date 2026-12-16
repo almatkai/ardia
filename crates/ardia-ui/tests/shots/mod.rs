@@ -448,6 +448,10 @@ pub fn main() {
         ("space-owner", space_title::shoot_the_space_owner),
         ("space-person", space_title::shoot_the_space_person),
         (
+            "space-row-pinned",
+            space_title::shoot_the_space_row_above_a_pinned_tab,
+        ),
+        (
             "boost-panel",
             boost_panel::shoot_the_boost_panel_in_light_and_dark,
         ),

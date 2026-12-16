@@ -15,6 +15,7 @@ use gpui::{
 };
 
 pub const TITLE_GAP: f32 = sidebar::DIA_ROW_TITLE_GAP;
+pub const TITLE_TO_ROWS: f32 = crate::sidebar::TILES_TO_LIST;
 
 pub fn wanted(space_count: usize, incognito: bool, quiet: bool, profile_hidden: bool) -> bool {
     space_count >= 2 && !incognito && !quiet && !profile_hidden
