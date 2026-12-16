@@ -44,6 +44,7 @@ pub enum PeopleMsg {
         profile: ProfileId,
         place: ProfilePlace,
     },
+    OpenPersonIconPicker(String),
     AnchorAt(Option<Anchor>),
     RenameLiveFolder(String),
     OpenLiveIconPicker(String),
@@ -184,6 +185,7 @@ impl PeopleLayer {
             PeopleMsg::OpenIconPicker { profile, place } => {
                 self.open_picker(profile, place, window, cx)
             }
+            PeopleMsg::OpenPersonIconPicker(key) => self.open_person_picker(key, window, cx),
             PeopleMsg::AnchorAt(anchor) => self.anchor = anchor,
             PeopleMsg::RenameLiveFolder(folder) => self.open_live_rename(folder, window, cx),
             PeopleMsg::OpenLiveIconPicker(folder) => self.open_live_picker(folder, window, cx),
@@ -697,6 +699,39 @@ impl PeopleLayer {
             return;
         };
         let current = found.icon.clone();
+        self.show_picker(profile, None, current, place, window, cx);
+    }
+
+    fn open_person_picker(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.host.store().snapshot();
+        let Some(person) = ardia_state::people::people(&state)
+            .into_iter()
+            .find(|person| person.key == key)
+        else {
+            return;
+        };
+        let Some(first) = person.spaces.first().cloned() else {
+            return;
+        };
+        self.show_picker(
+            first,
+            Some(key),
+            person.icon,
+            ProfilePlace::Settings,
+            window,
+            cx,
+        );
+    }
+
+    fn show_picker(
+        &mut self,
+        profile: ProfileId,
+        person: Option<String>,
+        current: Option<String>,
+        place: ProfilePlace,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let p = self.look(window).p;
         let viewport = window.viewport_size();
         let room = Room {
@@ -723,7 +758,10 @@ impl PeopleLayer {
         });
         let chosen_for = profile.clone();
         let events = cx.subscribe(&view, move |layer, _, event, cx| match event {
-            IconPickerEvent::Choose(icon) => layer.choose_icon(&chosen_for, icon.clone(), cx),
+            IconPickerEvent::Choose(icon) => match &person {
+                Some(person) => layer.choose_person_icon(person, icon.clone(), cx),
+                None => layer.choose_icon(&chosen_for, icon.clone(), cx),
+            },
             IconPickerEvent::Close => {
                 layer.picker = None;
                 cx.notify();
@@ -827,6 +865,17 @@ impl PeopleLayer {
             view,
             _events: events,
         });
+    }
+
+    fn choose_person_icon(&mut self, person: &str, icon: Option<String>, cx: &mut Context<Self>) {
+        self.host.dispatch(Action::UpdatePerson {
+            person: person.to_owned(),
+            name: None,
+            icon: Some(icon),
+            color: None,
+        });
+        self.picker = None;
+        cx.notify();
     }
 
     pub fn choose_icon(

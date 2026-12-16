@@ -45,6 +45,12 @@ fn person_row(view: &SettingsWindowView, person: &Person, only: bool) -> AnyElem
             "Rename",
             Msg::People(PeopleMsg::RenamePerson(person.key.clone())),
         ))
+        .child(button(
+            view,
+            format!("person-icon:{}", person.key),
+            "Icon…",
+            Msg::People(PeopleMsg::OpenPersonIconPicker(person.key.clone())),
+        ))
         .child(
             div().debug_selector(move || debug).child(
                 PushButton::new(SharedString::from(id), "Delete Profile…", &p)
