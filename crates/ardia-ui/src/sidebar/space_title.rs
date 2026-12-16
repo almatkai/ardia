@@ -47,27 +47,37 @@ fn person_label(
     let p = *c.p;
     let size = row_look::title_size(c) - 1.0;
     let open = matches!(&c.ui.menu, Some((MenuTarget::SpacePerson(id), _)) if id == profile);
+    let symbol = crate::icon_picker::symbols::icon_symbol(owner.icon.as_deref());
     let emoji = owner
         .icon
         .as_deref()
-        .filter(|icon| crate::icon_picker::symbols::icon_symbol(Some(icon)).is_none())
+        .filter(|_| symbol.is_none())
         .filter(|icon| !icon.trim().is_empty())
         .map(|icon| SharedString::from(icon.to_owned()));
-    let glyph_width = if emoji.is_some() {
-        sidebar::ROW_FAVICON
-    } else {
-        size
-    };
-    let glyph = match emoji {
-        Some(emoji) => div()
-            .debug_selector(|| "sidebar-space-person-emoji".into())
-            .flex_none()
-            .text_size(px(sidebar::ROW_FAVICON - 2.0))
-            .line_height(px(sidebar::ROW_FAVICON))
-            .child(emoji)
+    let glyph = match (symbol, emoji) {
+        (Some(symbol), _) => Some((
+            size,
+            crate::primitives::icons::symbol_icon(
+                symbol.to_owned(),
+                Icon::Person,
+                size,
+                p.text_secondary,
+            )
             .into_any_element(),
-        None => icon(Icon::Person, size, p.text_secondary).into_any_element(),
+        )),
+        (None, Some(emoji)) => Some((
+            sidebar::ROW_FAVICON,
+            div()
+                .debug_selector(|| "sidebar-space-person-emoji".into())
+                .flex_none()
+                .text_size(px(sidebar::ROW_FAVICON - 2.0))
+                .line_height(px(sidebar::ROW_FAVICON))
+                .child(emoji)
+                .into_any_element(),
+        )),
+        (None, None) => None,
     };
+    let glyph_width = glyph.as_ref().map_or(size, |(width, _)| *width);
     let label = SharedString::from(crate::i18n::tf("Profile for {name}", &[("name", space)]));
     let emit = c.emit.clone();
     let id = profile.clone();
@@ -89,7 +99,7 @@ fn person_label(
         .cursor_pointer()
         .when(open, |this| this.bg(p.toolbar_pressed))
         .hover(move |style| style.bg(p.row_hover))
-        .child(glyph)
+        .children(glyph.map(|(_, glyph)| glyph))
         .child(
             div()
                 .debug_selector(|| "sidebar-space-person-name".into())
