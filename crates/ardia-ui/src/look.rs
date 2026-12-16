@@ -341,6 +341,7 @@ struct LookKey {
     increase_contrast: bool,
     base_palette: u64,
     art_geometry: [f64; 2],
+    sidebar_docked: bool,
 }
 
 impl LookKey {
@@ -364,6 +365,7 @@ impl LookKey {
                     f64::from(state.sidebar_width(Some(size[0] as f32))) / size[0].max(1.0),
                 ]
             },
+            sidebar_docked: state.sidebar_shown(window),
         }
     }
 
@@ -380,6 +382,7 @@ impl LookKey {
             && self.increase_contrast == other.increase_contrast
             && self.base_palette == other.base_palette
             && self.art_geometry == other.art_geometry
+            && self.sidebar_docked == other.sidebar_docked
     }
 }
 
@@ -466,6 +469,7 @@ impl Look {
             increase_contrast: self.key.increase_contrast,
             base_palette: ardia_theme::theme_file::revision(),
             art_geometry: self.key.art_geometry,
+            sidebar_docked: self.key.sidebar_docked,
         };
         PROFILE_LOOKS.with(|cell| {
             let mut looks = cell.borrow_mut();
@@ -575,6 +579,10 @@ impl Look {
         backdrop_spec(&self.treatment, active)
     }
 
+    pub fn shades_sidebar_column(&self) -> bool {
+        self.key.sidebar_docked
+    }
+
     pub fn backdrop_gradients(
         &self,
         window: &gpui::Window,
@@ -589,9 +597,21 @@ impl Look {
             .photo
             .as_ref()
             .and_then(|photo| host.theme_photo_path(&photo.file));
+        let size = size.map(|v| v * window.scale_factor());
+        if self.key.sidebar_docked {
+            return crate::primitives::theme_bridge::backdrop_gradients_with_photo(
+                &self.treatment,
+                size,
+                path.as_deref(),
+            );
+        }
+        let mut unshaded = self.treatment.clone();
+        if let Some(custom) = &mut unshaded.custom {
+            custom.sidebar = None;
+        }
         crate::primitives::theme_bridge::backdrop_gradients_with_photo(
-            &self.treatment,
-            size.map(|v| v * window.scale_factor()),
+            &unshaded,
+            size,
             path.as_deref(),
         )
     }

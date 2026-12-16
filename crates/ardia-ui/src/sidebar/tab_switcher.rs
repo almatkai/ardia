@@ -2036,6 +2036,7 @@ fn switcher_panel(
             window_active,
             [panel_width, panel_height],
             crate::window::layout::Rect::new(0.0, 0.0, panel_width, panel_height),
+            None,
         );
         *cache = Some(CachedThemePanel {
             treatment: c.look.treatment.clone(),

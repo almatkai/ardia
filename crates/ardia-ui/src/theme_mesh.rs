@@ -19,6 +19,7 @@ type ShadedEntry = (
 type ImageEntry = (Arc<BackdropRaster>, Arc<gpui::Image>);
 type RasterEntry = (ThemeArt, [usize; 2], Arc<BackdropRaster>);
 type LayerEntry = (ThemeArt, [usize; 2], Option<PathBuf>, Arc<BackdropRaster>);
+type CropEntry = (Arc<BackdropRaster>, [u32; 4], Arc<BackdropRaster>);
 
 thread_local! {
     static SHADED: RefCell<Vec<ShadedEntry>> = const { RefCell::new(Vec::new()) };
@@ -26,6 +27,7 @@ thread_local! {
     static CACHE: RefCell<Vec<RasterEntry>> = const { RefCell::new(Vec::new()) };
     static MESHES: RefCell<Vec<RasterEntry>> = const { RefCell::new(Vec::new()) };
     static LAYERS: RefCell<Vec<LayerEntry>> = const { RefCell::new(Vec::new()) };
+    static CROPS: RefCell<Vec<CropEntry>> = const { RefCell::new(Vec::new()) };
 }
 
 fn remember<T>(cache: &mut Vec<T>, item: T, capacity: usize) {
@@ -171,6 +173,59 @@ fn rendered(art: &ThemeArt, width: usize, height: usize) -> Vec<u8> {
     rgba
 }
 
+pub fn cropped(source: &Arc<BackdropRaster>, span: [f32; 4]) -> Option<Arc<BackdropRaster>> {
+    let [left, top, right, bottom] = span.map(|edge| edge.clamp(0.0, 1.0));
+    if !source.valid() || right <= left || bottom <= top {
+        return None;
+    }
+    if [left, top, right, bottom] == [0.0, 0.0, 1.0, 1.0] {
+        return Some(Arc::clone(source));
+    }
+    let key = [left, top, right, bottom].map(f32::to_bits);
+    CROPS.with_borrow_mut(|cache| {
+        if let Some((_, _, image)) = cache
+            .iter()
+            .find(|(base, span, _)| Arc::ptr_eq(base, source) && *span == key)
+        {
+            return Some(Arc::clone(image));
+        }
+        let width = ((right - left) * source.width as f32).ceil().max(1.0) as usize;
+        let height = ((bottom - top) * source.height as f32).ceil().max(1.0) as usize;
+        let at = |i: usize, count: usize, from: f32, to: f32, side: usize| {
+            let unit = from + (to - from) * (i as f32 + 0.5) / count as f32;
+            let at = (unit * side as f32 - 0.5).clamp(0.0, (side - 1) as f32);
+            (at as usize, (at as usize + 1).min(side - 1), at.fract())
+        };
+        let columns: Vec<_> = (0..width)
+            .map(|i| at(i, width, left, right, source.width))
+            .collect();
+        let pixels = source.rgba.as_chunks::<4>().0;
+        let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+        let mut rgba = vec![0; width * height * 4];
+        rgba.par_chunks_exact_mut(width * 4)
+            .enumerate()
+            .for_each(|(y, row)| {
+                let (upper, lower, ty) = at(y, height, top, bottom, source.height);
+                let upper = &pixels[upper * source.width..];
+                let lower = &pixels[lower * source.width..];
+                for (pixel, &(l, r, tx)) in row.as_chunks_mut::<4>().0.iter_mut().zip(&columns) {
+                    for (c, v) in pixel.iter_mut().enumerate() {
+                        let a = mix(f32::from(upper[l][c]), f32::from(upper[r][c]), tx);
+                        let b = mix(f32::from(lower[l][c]), f32::from(lower[r][c]), tx);
+                        *v = mix(a, b, ty).round() as u8;
+                    }
+                }
+            });
+        let image = Arc::new(BackdropRaster {
+            width,
+            height,
+            rgba,
+        });
+        remember(cache, (Arc::clone(source), key, Arc::clone(&image)), 6);
+        Some(image)
+    })
+}
+
 pub fn sample(image: &BackdropRaster, x: f32, y: f32) -> gpui::Rgba {
     let [r, g, b, a] = sample_premultiplied(image, x, y);
     let straight = |channel: f32| if a > 0.0 { channel / a } else { 0.0 };
@@ -240,7 +295,26 @@ pub fn shaded(
     sidebar: &ardia_theme::theme_art::ArtSidebar,
     path: Option<&Path>,
 ) -> Arc<BackdropRaster> {
-    let base = layers(art, size, path);
+    shade(layers(art, size, path), sidebar)
+}
+
+pub fn shaded_across(
+    base: &Arc<BackdropRaster>,
+    sidebar: &ardia_theme::theme_art::ArtSidebar,
+) -> Arc<BackdropRaster> {
+    shade(
+        Arc::clone(base),
+        &ardia_theme::theme_art::ArtSidebar {
+            fraction: 1.0,
+            ..sidebar.clone()
+        },
+    )
+}
+
+fn shade(
+    base: Arc<BackdropRaster>,
+    sidebar: &ardia_theme::theme_art::ArtSidebar,
+) -> Arc<BackdropRaster> {
     if sidebar.shade.a == 0.0 {
         return base;
     }
@@ -269,7 +343,7 @@ pub fn shaded(
             }
         }
         let image = Arc::new(image);
-        remember(&mut cache, (base, sidebar.clone(), Arc::clone(&image)), 4);
+        remember(&mut cache, (base, sidebar.clone(), Arc::clone(&image)), 6);
         image
     })
 }

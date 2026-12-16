@@ -733,6 +733,13 @@ impl BrowserWindowView {
         )
     }
 
+    fn window_art(&self) -> Option<crate::sidebar::peek_backdrop::WindowArt> {
+        Some(crate::sidebar::peek_backdrop::WindowArt {
+            raster: self.backdrop.gradients().raster?,
+            shaded: self.look.shades_sidebar_column(),
+        })
+    }
+
     fn holds_key_appearance(&self, cx: &App) -> bool {
         crate::window::keeps_key_look()
             || (crate::window::holding_theme_key_look(cx) && self.look.treatment.custom.is_some())
@@ -6551,6 +6558,7 @@ impl BrowserWindowView {
                     self.holds_key_appearance(cx),
                     peek_controls,
                     self.backdrop.panel_fallback(window),
+                    self.window_art(),
                 ))
             })
             .children(window_controls)
@@ -6562,6 +6570,7 @@ impl BrowserWindowView {
                     tab_strip::StripPeekSurface {
                         keep_active: self.holds_key_appearance(cx),
                         painted: self.backdrop.panel_fallback(window),
+                        window_art: self.window_art(),
                         reduce_motion: self.reduce_motion(cx),
                     },
                 ))
