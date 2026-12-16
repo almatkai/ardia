@@ -286,6 +286,7 @@ pub fn clear_divider(c: &Chrome, profile: &ardia_state::ProfileId, clearable: us
     let pinned =
         !c.sections.pinned.is_empty() || crate::sidebar::live_folders::has_folders(c, profile);
     let collapsed = pinned && pinned_collapsed(c, profile);
+    let folds_here = pinned && !crate::sidebar::space_title::shown(c, profile);
     let emit = c.emit.clone();
     let key = c.window.id.as_str().to_owned();
     let redraw = crate::window::panes::redraw_part();
@@ -310,7 +311,7 @@ pub fn clear_divider(c: &Chrome, profile: &ardia_state::ProfileId, clearable: us
                 cx,
             );
         })
-        .when(pinned, |this| {
+        .when(folds_here, |this| {
             this.child(
                 div()
                     .flex_none()
