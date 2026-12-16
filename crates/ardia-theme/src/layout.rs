@@ -7,6 +7,7 @@ pub const PAGE_FRAME_MAX: u8 = 12;
 pub const PAGE_FRAME_DEFAULT: u8 = 9;
 pub const SPLIT_MIN_GAP: f32 = 2.0;
 pub const MIN_PEEK_GAP: f32 = 1.0;
+pub const MIN_PAGE_CORNER_RADIUS: f32 = sidebar::PINNED_TILE_RADIUS;
 pub const PEEK_EDGE_STRIP: f32 = 3.0;
 pub const TAB_DRAG_EDGE_STRIP: f32 = 8.0;
 pub const PEEK_HOLD_SLACK: f32 = 40.0;
@@ -85,26 +86,25 @@ pub struct PageFrame {
 impl PageFrame {
     pub fn concentric(inset: f32, window_radius: f32) -> Self {
         let inset = inset.max(0.0);
-        let corner = (window_radius.max(0.0) - inset).max(0.0);
-        Self::with_corner(inset, concentric_radius(window_radius, inset), corner)
+        Self::with_corner(inset, window_radius.max(0.0))
     }
 
     pub fn default_window(inset: f32) -> Self {
         Self::concentric(inset, DEFAULT_WINDOW_CORNER_RADIUS)
     }
 
-    fn with_corner(inset: f32, radius: f32, corner: f32) -> Self {
+    fn with_corner(inset: f32, window_radius: f32) -> Self {
         let peek_gap = inset.max(MIN_PEEK_GAP);
         PageFrame {
             inset,
-            radius,
+            radius: concentric_radius(window_radius, inset),
             split_gap: inset.max(SPLIT_MIN_GAP),
             dock_gap: (inset - sidebar::INSET).max(0.0),
             peek: PeekFrame {
                 left: peek_gap,
                 top: peek_gap,
                 bottom: peek_gap,
-                radius: (corner + inset - peek_gap).max(0.0),
+                radius: concentric_radius(window_radius, peek_gap),
             },
         }
     }
@@ -131,7 +131,8 @@ pub fn concentric_radius(outer_radius: f32, gap: f32) -> f32 {
     if gap <= 0.0 {
         0.0
     } else {
-        (outer_radius.max(0.0) - gap).max(0.0)
+        let outer_radius = outer_radius.max(0.0);
+        (outer_radius - gap).max(MIN_PAGE_CORNER_RADIUS.min(outer_radius))
     }
 }
 
@@ -630,20 +631,24 @@ mod tests {
         assert_eq!(radius(0.0, 16.0), 0.0);
         assert_eq!(radius(1.0, 16.0), 15.0);
         assert_eq!(radius(4.0, 16.0), 12.0);
-        assert_eq!(radius(9.0, 16.0), 7.0);
-        assert_eq!(radius(12.0, 16.0), 4.0);
+        assert_eq!(radius(6.0, 16.0), 10.0);
+        assert_eq!(radius(9.0, 16.0), 10.0);
+        assert_eq!(radius(12.0, 16.0), 10.0);
         assert_eq!(radius(9.0, 26.0), 17.0);
+        assert_eq!(radius(9.0, 6.0), 6.0);
         assert_eq!(radius(9.0, 0.0), 0.0);
-        assert_eq!(radius(20.0, 16.0), 0.0);
+        assert_eq!(radius(20.0, 16.0), 10.0);
         for frame in PAGE_FRAME_MIN..=PAGE_FRAME_MAX {
             let inset = f32::from(frame);
             let page = PageFrame::concentric(inset, 16.0);
+            let nested = (16.0 - page.peek.left).max(MIN_PAGE_CORNER_RADIUS);
             if frame > 0 {
-                assert_eq!(page.radius + page.inset, 16.0, "frame {frame}");
+                let nested_page = (16.0 - inset).max(MIN_PAGE_CORNER_RADIUS);
+                assert_eq!(page.radius, nested_page, "frame {frame}");
             }
-            assert_eq!(page.peek.radius + page.peek.left, 16.0, "frame {frame}");
+            assert_eq!(page.peek.radius, nested, "frame {frame}");
         }
-        assert_eq!(PageFrame::default_window(9.0).radius, 7.0);
+        assert_eq!(PageFrame::default_window(9.0).radius, 10.0);
         assert_eq!(concentric_radius(16.0, 0.0), 0.0);
         assert_eq!(concentric_radius(16.0, -3.0), 0.0);
     }

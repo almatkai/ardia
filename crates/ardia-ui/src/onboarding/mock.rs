@@ -4026,8 +4026,9 @@ mod tests {
             Rect::new(9.0, STRIP_H, 842.0, 549.0)
         );
         assert_eq!(rest_card(g, false, 9.0).x, 193.0);
-        assert_eq!(card_radius(9.0), 7.0);
-        assert_eq!(card_radius(12.0), 4.0);
+        assert_eq!(card_radius(4.0), 12.0);
+        assert_eq!(card_radius(9.0), 10.0);
+        assert_eq!(card_radius(12.0), 10.0);
         assert_eq!(card_radius(0.0), 0.0);
         assert_eq!(PANEL_H, 174.0);
     }

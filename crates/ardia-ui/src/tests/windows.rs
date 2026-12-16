@@ -1271,7 +1271,7 @@ fn little_ardia_edge_to_edge_has_square_bottom_corners_and_round_top_ones(cx: &m
 fn little_ardias_framed_page_nests_in_the_window_corner(cx: &mut TestAppContext) {
     let c = little_ardia_page_corners(cx, 9);
     let all = (c.top_left, c.top_right, c.bottom_left, c.bottom_right);
-    assert_eq!(all, (px(7.), px(7.), px(7.), px(7.)));
+    assert_eq!(all, (px(10.), px(10.), px(10.), px(10.)));
 }
 
 #[gpui::test]

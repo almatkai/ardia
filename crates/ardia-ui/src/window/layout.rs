@@ -730,6 +730,7 @@ pub(crate) fn floating_for_tests(trailing: bool, peek: f32) -> ChromeLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ardia_theme::layout::MIN_PAGE_CORNER_RADIUS;
 
     fn overlaps(a: Rect, b: Rect) -> bool {
         a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
@@ -819,8 +820,8 @@ mod tests {
                 (16.0, 0.0, 0.0),
                 (16.0, 1.0, 15.0),
                 (16.0, 4.0, 12.0),
-                (16.0, 9.0, 7.0),
-                (16.0, 12.0, 4.0),
+                (16.0, 9.0, 10.0),
+                (16.0, 12.0, 10.0),
                 (26.0, 9.0, 17.0),
                 (26.0, 12.0, 14.0),
             ] {
@@ -834,9 +835,15 @@ mod tests {
                     "{layout:?} window {window_radius} frame {inset}"
                 );
                 if inset > 0.0 {
-                    assert_eq!(laid.frame.radius + laid.card.y.min(inset), window_radius);
+                    assert_eq!(
+                        laid.frame.radius,
+                        (window_radius - laid.card.y.min(inset)).max(MIN_PAGE_CORNER_RADIUS)
+                    );
                 }
-                assert_eq!(laid.frame.peek.radius + laid.frame.peek.left, window_radius);
+                assert_eq!(
+                    laid.frame.peek.radius,
+                    (window_radius - laid.frame.peek.left).max(MIN_PAGE_CORNER_RADIUS)
+                );
             }
             let page_full = chrome_layout(LayoutInput {
                 page_full_screen: true,
@@ -850,7 +857,7 @@ mod tests {
                 window_edge_radius: 0.0,
                 ..input(layout, 9.0)
             });
-            assert_eq!(framed_full_screen.frame.radius, 7.0);
+            assert_eq!(framed_full_screen.frame.radius, 10.0);
             assert_eq!(framed_full_screen.window_edge_radius, 0.0);
         }
     }
@@ -888,9 +895,9 @@ mod tests {
             (0.0, 190.0, 0.0),
             (4.0, 190.0, 12.0),
             (5.0, 190.0, 11.0),
-            (9.0, 190.0, 7.0),
-            (12.0, 193.0, 4.0),
-            (18.0, 199.0, 0.0),
+            (9.0, 190.0, 10.0),
+            (12.0, 193.0, 10.0),
+            (18.0, 199.0, 10.0),
         ] {
             let layout = chrome_layout(input(EffectiveLayout::Sidebar, inset));
             assert_eq!(layout.card.x, left, "{inset}");

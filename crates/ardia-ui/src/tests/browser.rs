@@ -1515,8 +1515,8 @@ fn native_page_views_mount_receive_clicks_and_focus_panes(cx: &mut TestAppContex
     let left = b.active();
     b.set_native(cx, &left, ptr::<u8>(), None);
     let want = Corners {
-        bottom_right: px(7.),
-        bottom_left: px(7.),
+        bottom_right: px(10.),
+        bottom_left: px(10.),
         ..Default::default()
     };
     let got = b.read(cx, |v, cx| v.natives.corners(&left, cx));
@@ -1554,13 +1554,13 @@ fn the_native_page_corner_nests_in_the_window_corner_at_every_page_frame(cx: &mu
         (same(16.0), 0u8, 0.0, 16.0),
         (same(16.0), 1, 15.0, 16.0),
         (same(16.0), 4, 12.0, 16.0),
-        (same(16.0), 9, 7.0, 16.0),
-        (same(16.0), 12, 4.0, 16.0),
+        (same(16.0), 9, 10.0, 16.0),
+        (same(16.0), 12, 10.0, 16.0),
         (same(26.0), 9, 17.0, 26.0),
         (same(26.0), 12, 14.0, 26.0),
-        (full_screen, 9, 7.0, 0.0),
+        (full_screen, 9, 10.0, 0.0),
         (full_screen, 0, 0.0, 0.0),
-        (None, 9, 7.0, 16.0),
+        (None, 9, 10.0, 16.0),
     ] {
         b.host.set_window_corner(window_corner);
         b.set(cx, "pageFrame", page_frame);
