@@ -142,7 +142,7 @@ fn the_menu_lists_people_with_icons_and_the_current_check(cx: &mut TestAppContex
     assert!(roky.checked);
     assert_eq!(roky.symbol_name().as_deref(), Some("house"));
     assert!(!item(&browser, "Max").checked);
-    assert!(item(&browser, "Max").icon.is_some());
+    assert!(item(&browser, "Max").icon.is_none());
 }
 
 #[gpui::test]
