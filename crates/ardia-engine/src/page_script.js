@@ -129,6 +129,10 @@
     const activationProto = activation && Object.getPrototypeOf(activation);
     const activationState = activationProto && Object.getOwnPropertyDescriptor(activationProto, "isActive");
     const isActive = activationState && activationState.get;
+    const stickyState = activationProto && Object.getOwnPropertyDescriptor(activationProto, "hasBeenActive");
+    const hasBeenActive = stickyState && stickyState.get;
+    const neverActivated = () =>
+      !!activation && !!isActive && !apply(isActive, activation, []) && !(hasBeenActive && apply(hasBeenActive, activation, []));
     const policy = document.featurePolicy;
     const allowsFeature = policy && policy.allowsFeature;
     installZoomLevels();
@@ -164,8 +168,8 @@
       }
       if (controller !== undefined) installZoomLevels();
       if (controller !== undefined && !isController(controller)) return badController();
-      if (activation && isActive && !apply(isActive, activation, []))
-        return Promise.reject(new DOMException("getDisplayMedia() requires transient activation (user gesture).", "InvalidStateError"));
+      if (neverActivated())
+        return Promise.reject(new DOMException("getDisplayMedia() requires a user gesture.", "InvalidStateError"));
       if (controller !== undefined && usedControllers.has(controller))
         return Promise.reject(new DOMException("A CaptureController object may only be used with a single getDisplayMedia() invocation.", "InvalidStateError"));
       if (controller !== undefined) usedControllers.add(controller);
@@ -388,7 +392,10 @@
     };
     const poll = () => {
       observe();
-      if (!cleared) schedule(poll, INHERITED_ACTIVATION_POLL_MS);
+      if (!cleared) {
+        const age = now() - embedStartedAt;
+        schedule(poll, Math.max(INHERITED_ACTIVATION_POLL_MS, Math.min(INHERITED_ACTIVATION_WINDOW_MS, INHERITED_ACTIVATION_WINDOW_MS - age)));
+      }
     };
     poll();
     return () => observe() && (cleared || inputInEmbed());
@@ -545,10 +552,12 @@
   const watchRemoval = (m) => {
     if (watched.has(m)) return;
     watched.add(m);
-    m.addEventListener("pause", () => {
+    const onRemoved = (e) => {
       if (m.isConnected || tracked.has(m)) return;
-      reportNowPlaying();
-    });
+      onMediaEvent(e);
+    };
+    m.addEventListener("pause", onRemoved);
+    m.addEventListener("emptied", onRemoved);
   };
   const mediaEvents = ["play", "playing", "pause", "ended", "volumechange", "emptied", "seeked", "ratechange", "loadedmetadata"];
   for (const e of mediaEvents) document.addEventListener(e, onMediaEvent, true);
@@ -1695,6 +1704,8 @@
     const MAX_SITE_PEEK_URL = 8192;
     const namespace = getter(Element.prototype, "namespaceURI");
     const timeStamp = getter(Event.prototype, "timeStamp");
+    const clickCountGet = window.UIEvent && Object.getOwnPropertyDescriptor(UIEvent.prototype, "detail")?.get;
+    const clickCount = (e) => (clickCountGet ? apply(clickCountGet, e, []) : 0);
     const persisted = getter(PageTransitionEvent.prototype, "persisted");
     const pageOrigin = location.origin;
     const pageHost = location.hostname;
@@ -1874,9 +1885,9 @@
     const eventPhaseOf = getter(Event.prototype, "eventPhase");
     const weakHas = WeakSet.prototype.has;
     const weakAdd = WeakSet.prototype.add;
-    const noteOpening = (url, blankWindow) => {
+    const noteOpening = (url, blankWindow, mouse) => {
       openingsNoted++;
-      send("newTabLink", blankWindow ? { url, blankWindow: true } : { url });
+      send("newTabLink", blankWindow ? { url, blankWindow: true } : mouse ? { url, mouse: true } : { url });
     };
     const leftEmpty = (opened) => {
       if (!opened) return false;
@@ -1909,7 +1920,10 @@
       const cancelled = defaultPrevented(e);
       if (cancelled && !(leftEmpty(click.openedWindow) && openingsNoted === click.notedBefore)) return;
       const url = linkUrl(link);
-      if (url && apply(test, /^https?:/i, [url])) noteOpening(url, cancelled);
+      if (url && apply(test, /^https?:/i, [url])) {
+        const mouse = !cancelled && clickCount(e) > 0 && matches(/^_blank$/i, targetOf(link));
+        noteOpening(url, cancelled, mouse);
+      }
     };
     addEventListener(
       "click",

@@ -16,6 +16,7 @@ use crate::primitives::a11y::Accessible;
 use crate::primitives::controls::IconButton;
 use crate::primitives::icons::{Icon, icon};
 use crate::scale::px;
+use crate::sidebar::header::window_menu;
 use crate::window::chrome::Chrome;
 use crate::window::layout::{ChromeLayout, Rect};
 
@@ -124,7 +125,8 @@ pub fn toolbar_width(
             crate::window::caption_buttons::platform(),
             c.layout.card.w,
         );
-        width.min(c.layout.card.w - room - left).max(0.0)
+        let leading = (c.layout.toolbar_lights_inset() - left).max(0.0);
+        (width.min(c.layout.card.w - room - left) - leading).max(0.0)
     } else {
         width
     };
@@ -180,14 +182,17 @@ impl ToolbarPlan {
         {
             return;
         }
-        let end = self.field_left + self.field_width;
-        let left = if end - self.toggle_end >= minimum + row.button {
+        self.fold_navigation(row, minimum, self.field_left + self.field_width);
+    }
+
+    pub(super) fn fold_navigation(&mut self, row: &toolbar::ToolbarRow, minimum: f32, end: f32) {
+        let left = if end - self.toggle_end >= minimum + row.button + self.leading_extra {
             self.toggle_end
         } else {
             0.0
         };
         self.navigation_left = Some(left);
-        self.field_left = left + row.button;
+        self.field_left = left + row.button + self.leading_extra;
         self.field_width = end - self.field_left;
     }
 }
@@ -212,6 +217,7 @@ pub(super) fn pane_buttons(
     let square = row.button.min(available);
     div()
         .id("toolbar-pane-buttons")
+        .on_mouse_down(MouseButton::Right, window_menu::control_press)
         .absolute()
         .right(px(right.min(available - square)))
         .top(px(row.center - square / 2.0))
@@ -277,6 +283,7 @@ pub(super) fn navigation_button(
         .absolute()
         .left(px(left))
         .top(px(row.center - row.button / 2.0))
+        .on_mouse_down(MouseButton::Right, window_menu::control_press)
         .child(
             IconButton::new("toolbar-navigation", Icon::Ellipsis, bar.c.p)
                 .selector("toolbar-navigation")

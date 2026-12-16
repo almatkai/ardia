@@ -574,12 +574,18 @@ export function clientEnv(sway, base = process.env) {
   return env;
 }
 
-function runTool(command, args, env, what, timeout = 30_000) {
+function runTool(command, args, env, what, timeout = 30_000, holdUntil) {
   return new Promise((resolvePromise, rejectPromise) => {
     let stdout = "";
     let stderr = "";
-    const child = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, { env, stdio: [holdUntil ? "pipe" : "ignore", "pipe", "pipe"] });
     const timer = setTimeout(() => child.kill("SIGKILL"), timeout);
+    let holdError;
+    if (holdUntil) {
+      holdUntil(() => child.exitCode !== null || child.signalCode !== null).catch((error) => {
+        holdError = error;
+      }).finally(() => child.stdin.end());
+    }
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
@@ -594,6 +600,7 @@ function runTool(command, args, env, what, timeout = 30_000) {
     });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      if (holdError) return rejectPromise(holdError);
       if (code === 0) return resolvePromise(stdout);
       const said = stderr.trim() ? `: ${stderr.trim().split(/\r?\n/).slice(-3).join(" | ")}` : "";
       rejectPromise(new Error(`${what}: ${command} ${args.join(" ")} ${signal ? `was stopped by ${signal} after ${timeout} ms` : `exited ${code}`}${said}`));
@@ -1067,22 +1074,84 @@ export function checkWaylandMappings({ pids, procRoot = "/proc", chrome, library
   return { browser, mapping: rows.filter((row) => row.mapped.length) };
 }
 
-async function waitUntil(test, timeoutMs, what, exited) {
-  const deadline = Date.now() + timeoutMs;
+async function waitUntil(test, timeoutMs, what, exited, now = Date.now) {
+  const deadline = now() + timeoutMs;
   for (;;) {
     const found = test();
     if (found) return found;
     const exit = exited();
     if (exit) throw new Error(`Ardia exited early (code=${exit.code}, signal=${exit.signal}) while waiting for ${what}`);
-    if (Date.now() >= deadline) throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}`);
+    if (now() >= deadline) throw new Error(`timed out after ${timeoutMs} ms waiting for ${what}`);
     await waitTick(100);
   }
 }
 
 export const NEW_TAB_KEYS = ["-s", "1000", "-M", "ctrl", "-k", "t", "-m", "ctrl"];
 
+export const PAGE_TYPING_KEYS = ["-s", "1000", "-k", "Shift_L", "-s", "200", "-d", "30", TYPED_TEXT, "-"];
+
+const SWAY_VIEW_TYPES = new Set(["con", "floating_con"]);
+
+export function focusedSwayView(tree) {
+  const pending = tree && typeof tree === "object" ? [tree] : [];
+  while (pending.length) {
+    const node = pending.pop();
+    if (node.focused === true && SWAY_VIEW_TYPES.has(node.type) && Number.isInteger(node.pid) && node.pid > 0) {
+      return { pid: node.pid, appId: node.app_id ?? node.window_properties?.class ?? null, name: node.name ?? null };
+    }
+    for (const child of [...(node.nodes ?? []), ...(node.floating_nodes ?? [])]) if (child && typeof child === "object") pending.push(child);
+  }
+  return null;
+}
+
+function describeSwayFocus(tree) {
+  const pending = tree && typeof tree === "object" ? [tree] : [];
+  while (pending.length) {
+    const node = pending.pop();
+    if (node.focused === true) return `focus is on the ${node.type ?? "unknown"} '${node.name ?? ""}', not on a window`;
+    for (const child of [...(node.nodes ?? []), ...(node.floating_nodes ?? [])]) if (child && typeof child === "object") pending.push(child);
+  }
+  return "nothing is focused";
+}
+
+export async function waitForSwayFocusedView({ sway, exited, timeoutMs, swaymsg = "swaymsg" }) {
+  const env = clientEnv(sway);
+  const deadline = Date.now() + timeoutMs;
+  let last = "swaymsg listed no tree yet";
+  for (;;) {
+    const exit = exited();
+    if (exit) throw new Error(`Ardia exited early (code=${exit.code}, signal=${exit.signal}) while waiting for sway to focus its window`);
+    try {
+      const listed = await runTool(swaymsg, ["-s", sway.ipc, "-t", "get_tree", "-r"], env, "swaymsg", 5_000);
+      let tree = null;
+      try {
+        tree = JSON.parse(listed);
+      } catch {
+        last = `swaymsg listed a tree that is not JSON: ${listed.trim().slice(0, 200)}`;
+      }
+      if (tree) {
+        const view = focusedSwayView(tree);
+        if (view) return view;
+        last = describeSwayFocus(tree);
+      }
+    } catch (error) {
+      last = error.message.slice(0, 300);
+    }
+    if (Date.now() >= deadline) return { missing: `sway focused no Ardia window within ${timeoutMs} ms (${last})` };
+    await waitTick(150);
+  }
+}
+
 export async function verifyWaylandChromeInput({ sway, listTabs, exited, results, allowGap = false, tools = {} }) {
   const env = clientEnv(sway);
+  const view = await waitForSwayFocusedView({ sway, exited, timeoutMs: tools.stageTimeoutMs ?? 30_000, swaymsg: tools.swaymsg ?? "swaymsg" });
+  if (view.missing) {
+    const gap = `chrome input: ${view.missing}, so wtype has no window to type Ctrl+T into`;
+    if (!allowGap) throw new Error(gap);
+    results.push(`WARN  ${gap} (allowed by --allow-chrome-input-gap)`);
+    return;
+  }
+  results.push(`PASS  chrome input: sway focused Ardia's window (pid ${view.pid}${view.appId ? `, app_id ${view.appId}` : ""}) before any key was typed`);
   const before = (await listTabs()).length;
   await runTool(tools.wtype ?? "wtype", NEW_TAB_KEYS, env, "wtype", 30_000);
   let count = before;
@@ -1151,11 +1220,11 @@ export async function verifyWaylandPage({ sway, server, outRoot, runtime, pids, 
     if (clicks !== 1) throw new Error(`pointer: one swaymsg click at (${x},${y}) reached the page ${clicks} times`);
     results.push(`PASS  pointer: swaymsg clicked the page's field at (${x},${y}) through the seat's cursor and the page counted exactly 1 click`);
 
-    await runTool(tools.wtype ?? "wtype", ["-s", "1000", "-d", "30", TYPED_TEXT], env, "wtype", 60_000);
     const typed = () => server.events("input").at(-1)?.value;
-    await waitUntil(() => typed() === TYPED_TEXT || (typed() ?? "").length > TYPED_TEXT.length, tools.stageTimeoutMs ?? 15_000, `the page to see '${TYPED_TEXT}' typed`, exited).catch((error) => {
+    const received = (finished) => waitUntil(() => finished() || typed() === TYPED_TEXT || (typed() ?? "").length > TYPED_TEXT.length, tools.stageTimeoutMs ?? 15_000, `the page to see '${TYPED_TEXT}' typed`, exited, tools.keyboardClock).catch((error) => {
       throw new Error(`keyboard: ${error.message} (it holds '${typed() ?? ""}')`);
     });
+    await runTool(tools.wtype ?? "wtype", PAGE_TYPING_KEYS, env, "wtype", 60_000, received);
     await waitTick(500);
     const inputs = server.events("input");
     if (typed() !== TYPED_TEXT) throw new Error(`keyboard: wtype typed '${TYPED_TEXT}' once, but the field holds '${typed()}'`);
@@ -1267,7 +1336,7 @@ export async function verifyWaylandPage({ sway, server, outRoot, runtime, pids, 
 
     const grainBox = sidebarGrainBox(page, viewport.scale);
     const settle = async (name, done) => {
-      const deadline = Date.now() + (tools.stageTimeoutMs ?? 5_000);
+      const deadline = Date.now() + (tools.grainTimeoutMs ?? tools.stageTimeoutMs ?? 5_000);
       for (;;) {
         const measured = texture(await capture(name), grainBox);
         if (done(measured) || Date.now() >= deadline) return measured;
@@ -1749,6 +1818,10 @@ export function captureBacktrace(launch, debuggerPath, outRoot, deadline = 180_0
   });
 }
 
+export function isTransientStartupTimeout(error) {
+  return Boolean(error && error.code === "failed" && /Ardia didn't answer in time/.test(String(error.message ?? "")));
+}
+
 export function statusReady(status) {
   return Boolean(status && status.started === true && typeof status.windows === "number" && status.windows >= 1);
 }
@@ -2160,7 +2233,22 @@ export async function runSmoke(options) {
       await record({ display: display.DISPLAY, size: options.xvfb ? XVFB_SCREEN : null }, recorderEnv);
     }
 
-    const hello = await client.request(1, "hello", { protocol: CONTROL_PROTOCOL });
+    let startupId = 1;
+    let hello = null;
+    const helloDeadline = Date.now() + 30_000;
+    while (Date.now() < helloDeadline) {
+      if (exitInfo) throw new Error(`Ardia exited early (code=${exitInfo.code}) while waiting for hello`);
+      try {
+        hello = await client.request(startupId, "hello", { protocol: CONTROL_PROTOCOL });
+        startupId += 1;
+        break;
+      } catch (error) {
+        startupId += 1;
+        if (!isTransientStartupTimeout(error) || Date.now() >= helloDeadline) throw error;
+        await waitTick(250);
+      }
+    }
+    if (!hello) throw new Error("hello did not answer within 30 s");
     if (hello.app !== "Ardia") throw new Error(`hello returned app='${hello.app}', expected Ardia`);
     if (hello.protocol !== CONTROL_PROTOCOL) throw new Error(`hello returned protocol=${hello.protocol}, expected ${CONTROL_PROTOCOL}`);
     if (options.expectedVersion && hello.version !== options.expectedVersion) {
@@ -2172,7 +2260,15 @@ export async function runSmoke(options) {
     const statusDeadline = Date.now() + 30_000;
     while (Date.now() < statusDeadline) {
       if (exitInfo) throw new Error(`Ardia exited early (code=${exitInfo.code}) while waiting for status`);
-      status = await client.request(2, "status", {});
+      try {
+        status = await client.request(startupId, "status", {});
+        startupId += 1;
+      } catch (error) {
+        startupId += 1;
+        if (!isTransientStartupTimeout(error) || Date.now() >= statusDeadline) throw error;
+        await waitTick(250);
+        continue;
+      }
       if (statusReady(status)) break;
       await waitTick(250);
     }
@@ -2188,15 +2284,16 @@ export async function runSmoke(options) {
         const listed = await client.request(chromeId, "list_tabs", {});
         return Array.isArray(listed) ? listed : [];
       };
-      await verifyWaylandChromeInput({ sway, listTabs, exited: () => exitInfo, results, allowGap: options.allowChromeInputGap, tools: { wtype: options.wtype, stageTimeoutMs: options.stageTimeoutMs } });
+      await verifyWaylandChromeInput({ sway, listTabs, exited: () => exitInfo, results, allowGap: options.allowChromeInputGap, tools: { swaymsg: options.swaymsg, wtype: options.wtype, stageTimeoutMs: options.stageTimeoutMs } });
     }
 
-    const opened = await client.request(3, "new_tab", { url: server.url });
+    let reqId = Math.max(startupId, 3);
+    const opened = await client.request(reqId, "new_tab", { url: server.url });
+    reqId += 1;
     if (!opened || !opened.tab) throw new Error("new_tab returned no tab id");
 
     let loadedTab = null;
     let tabs = [];
-    let reqId = 4;
     const loadDeadline = Date.now() + 30_000;
     while (Date.now() < loadDeadline) {
       if (exitInfo) throw new Error(`Ardia exited early (code=${exitInfo.code}) while waiting for ${server.url} to load`);
@@ -2216,7 +2313,7 @@ export async function runSmoke(options) {
     results.push(`PASS  new_tab + list_tabs -> loaded ${loadedTab.id} (${loadedTab.url}, title='${loadedTab.title}', hits=${server.hits()}, total tabs=${tabs.length})`);
 
     if (sway) {
-      const tools = { swaymsg: options.swaymsg, grim: options.grim, wtype: options.wtype, procRoot: options.procRoot, frameTimeoutMs: options.frameTimeoutMs, stageTimeoutMs: options.stageTimeoutMs };
+      const tools = { swaymsg: options.swaymsg, grim: options.grim, wtype: options.wtype, procRoot: options.procRoot, frameTimeoutMs: options.frameTimeoutMs, stageTimeoutMs: options.stageTimeoutMs, grainTimeoutMs: options.grainTimeoutMs, keyboardClock: options.keyboardClock };
       const setSettings = async (values) => {
         const set = await client.request(reqId, "settings.set", { values });
         reqId += 1;

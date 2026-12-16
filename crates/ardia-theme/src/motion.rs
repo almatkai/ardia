@@ -2,7 +2,6 @@ use std::f64::consts::TAU;
 use std::time::Duration;
 
 pub const PEEK_IN_MS: u64 = 150;
-pub const ARC_PEEK_OUT_MS: u64 = 150;
 pub const ARC_DOCK_MS: u64 = 100;
 pub const HOVER_CARD_FADE_MS: u64 = 100;
 pub const HOVER_CARD_DELAY_MS: u64 = 800;
@@ -135,15 +134,9 @@ pub struct Spring {
 
 impl Spring {
     pub const SIDEBAR_SHOW: Self = Self::new(0.215, 0.79);
-    pub const GROUP_EXPAND: Self = Self::new(0.30, 1.0);
     pub const REORDER: Self = Self::new(TAU / 90.0, 1.0);
     pub const PROFILE_SETTLE: Self = Self::new(0.25, 1.0);
     pub const SPLIT_SIZE: Self = Self::new(0.2, 0.9);
-    pub const PIP_THROW: Self = Self::new(0.9, 0.9);
-    pub const HOVER_CARD_SHOW: Self = Self::new(0.25, 0.75);
-    pub const HOVER_CARD_DISMISS: Self = Self::new(0.2, 0.6);
-    pub const ARC_PEEK: Self = Self::new(0.18, 0.8);
-    pub const NEW_TAB_ENTRANCE: Self = Self::new(0.7, 1.0);
     pub const SNAPPY: Self = Self::new(0.18, 1.0);
     pub const SMOOTH: Self = Self::new(0.4, 0.85);
     pub const PILL: Self = Self::new(0.27, 0.9);
@@ -156,7 +149,7 @@ impl Spring {
     }
 
     pub fn angular_frequency(&self) -> f64 {
-        TAU / self.response.max(1e-6)
+        TAU / crate::plugin_style::response(self.response).max(1e-6)
     }
 
     pub fn stiffness(&self) -> f64 {
@@ -164,15 +157,39 @@ impl Spring {
     }
 
     pub fn damping(&self) -> f64 {
-        4.0 * std::f64::consts::PI * self.damping_ratio / self.response.max(1e-6)
+        4.0 * std::f64::consts::PI * crate::plugin_style::damping(self.damping_ratio)
+            / crate::plugin_style::response(self.response).max(1e-6)
     }
 
+    pub fn snapshot(&self) -> SpringCurve {
+        SpringCurve {
+            frequency: self.angular_frequency(),
+            damping: crate::plugin_style::damping(self.damping_ratio).max(0.0),
+        }
+    }
+
+    pub fn value(&self, seconds: f64, initial_velocity: f64) -> f64 {
+        self.snapshot().value(seconds, initial_velocity)
+    }
+
+    pub fn settling_time(&self, epsilon: f64) -> f64 {
+        self.snapshot().settling_time(epsilon)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpringCurve {
+    frequency: f64,
+    damping: f64,
+}
+
+impl SpringCurve {
     pub fn value(&self, seconds: f64, initial_velocity: f64) -> f64 {
         if seconds <= 0.0 {
             return 0.0;
         }
-        let w = self.angular_frequency();
-        let z = self.damping_ratio.max(0.0);
+        let w = self.frequency;
+        let z = self.damping;
         let v0 = initial_velocity;
         if (z - 1.0).abs() < 1e-9 {
             return 1.0 + (-1.0 + (v0 - w) * seconds) * (-w * seconds).exp();
@@ -212,8 +229,8 @@ impl Spring {
             return SAMPLE_TIMES[MAX_STEPS - 1] + STEP;
         }
         const FAST_EPSILON_FLOOR: f64 = 1e-12;
-        let z = self.damping_ratio.max(0.0);
-        let w = self.angular_frequency();
+        let z = self.damping;
+        let w = self.frequency;
         let upper_step = if epsilon >= FAST_EPSILON_FLOOR && z > 0.0 && z < 1.0 {
             let amp = 1.0 / (1.0 - z * z).sqrt();
             let bound = (amp / epsilon).ln().max(0.0) / (z * w);
@@ -339,15 +356,9 @@ mod tests {
         let step = 1.0 / 240.0;
         for spring in [
             Spring::SIDEBAR_SHOW,
-            Spring::GROUP_EXPAND,
             Spring::REORDER,
             Spring::PROFILE_SETTLE,
             Spring::SPLIT_SIZE,
-            Spring::PIP_THROW,
-            Spring::HOVER_CARD_SHOW,
-            Spring::HOVER_CARD_DISMISS,
-            Spring::ARC_PEEK,
-            Spring::NEW_TAB_ENTRANCE,
             Spring::SNAPPY,
             Spring::new(0.3, 1.4),
             Spring::new(0.3, 0.0),

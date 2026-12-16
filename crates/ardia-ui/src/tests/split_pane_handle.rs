@@ -6,8 +6,7 @@ use ardia_state::windows::{Popover, WindowKind};
 use ardia_state::{Action, PageUpdate, SplitId, TabId};
 use gpui::accesskit::Role;
 use gpui::{
-    Focusable as _, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext,
-    point, px, size,
+    Focusable as _, Modifiers, MouseButton, Pixels, Point, TestAppContext, point, px, size,
 };
 
 use super::a11y_scenes::tree;
@@ -35,14 +34,12 @@ fn on_screen(browser: &Browser, cx: &mut TestAppContext, prefix: &str, tab: &Tab
 fn split_pair(browser: &Browser, cx: &mut TestAppContext) -> (TabId, TabId) {
     let first = browser.active();
     let second = browser.new_tab(cx, "https://second.example");
-    browser.act(
+    browser.split_tabs(
         cx,
-        Action::SplitTabs {
-            tabs: vec![first.clone(), second.clone()],
-            orientation: Orientation::Horizontal,
-        },
+        vec![first.clone(), second.clone()],
+        Orientation::Horizontal,
     );
-    browser.act(cx, Action::ActivateTab { tab: first.clone() });
+    browser.activate_tab(cx, &first);
     browser.redraw(cx);
     (first, second)
 }
@@ -63,9 +60,7 @@ fn toolbarless_split(
 }
 
 fn pane_centre(browser: &Browser, cx: &mut TestAppContext, index: usize) -> Point<Pixels> {
-    let split = browser
-        .bounds(cx, "split-view")
-        .expect("the split is on screen");
+    let split = browser.drawn(cx, "split-view");
     let share = 0.25 + 0.5 * index as f32;
     point(
         split.origin.x + split.size.width * share,
@@ -79,7 +74,7 @@ fn move_to(
     at: Point<Pixels>,
     held: Option<MouseButton>,
 ) {
-    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    let mut visual = browser.visual(cx);
     visual.simulate_mouse_move(at, held, Modifiers::none());
     visual.run_until_parked();
     browser.redraw(cx);
@@ -108,15 +103,11 @@ fn the_hovered_pane_alone_shows_its_handle(
     let before = tree(cx, browser.handle.into());
 
     hover_pane(&browser, cx, 0);
-    let handle = browser
-        .bounds(cx, selector("pane-handle", &first))
-        .expect("the hovered pane shows its handle");
+    let handle = browser.drawn(cx, selector("pane-handle", &first));
     assert!(on_screen(&browser, cx, "pane-handle-split", &first));
     assert!(on_screen(&browser, cx, "pane-handle-close", &first));
     assert!(!on_screen(&browser, cx, "pane-handle", &second));
-    let split = browser
-        .bounds(cx, "split-view")
-        .expect("the split is on screen");
+    let split = browser.drawn(cx, "split-view");
     let pane_mid = f32::from(split.origin.x + split.size.width * 0.25);
     let split_width = f32::from(split.size.width);
     assert!((f32::from(handle.center().x) - pane_mid).abs() < split_width * 0.02);
@@ -166,11 +157,11 @@ fn split_panes_with_a_toolbar_keep_their_buttons_there_and_show_no_handle(cx: &m
 
 fn click_at(browser: &Browser, cx: &mut TestAppContext, at: Point<Pixels>) {
     cx.executor().advance_clock(CLICK_REACH);
-    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    let mut visual = browser.visual(cx);
     visual.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
     visual.run_until_parked();
     browser.redraw(cx);
-    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    let mut visual = browser.visual(cx);
     visual.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     visual.run_until_parked();
     browser.redraw(cx);
@@ -182,6 +173,7 @@ struct ToolbarScene {
 
 impl Drop for ToolbarScene {
     fn drop(&mut self) {
+        crate::content::developer_bar::TEST_DEVELOPER_BAR.set(false);
         draw_as(None);
         lay_out_as(None);
         crate::scale::set(1.0);
@@ -251,7 +243,7 @@ fn update_page(
 }
 
 fn select_pane(b: &Browser, cx: &mut TestAppContext, tab: &TabId) {
-    b.act(cx, Action::ActivateTab { tab: tab.clone() });
+    b.activate_tab(cx, tab);
 }
 
 fn set_shares(b: &Browser, cx: &mut TestAppContext, tab: &TabId, sizes: Vec<f64>) {
@@ -300,9 +292,7 @@ fn page_slot(b: &Browser, tab: &TabId) -> ardia_engine::Rect {
 }
 
 fn assert_handle_hole(b: &Browser, cx: &mut TestAppContext, tab: &TabId) {
-    let plate = b
-        .bounds(cx, selector("pane-handle", tab))
-        .expect("visible capsule");
+    let plate = b.drawn(cx, selector("pane-handle", tab));
     let button = b.bounds(cx, selector("pane-handle-split", tab)).unwrap();
     assert_eq!(button.intersect(&plate), button);
     let scale = with_win(b, cx, |w, _| w.scale_factor());
@@ -461,6 +451,94 @@ fn a_click_over_disabled_forward_keeps_all_three_panes(cx: &mut TestAppContext) 
     assert_eq!(popover(&b), Some(Popover::SiteControls));
     assert_eq!(b.active(), tabs[0]);
     assert_eq!(panes(&b, &tabs[0]), tabs);
+}
+
+#[gpui::test]
+fn pane_overflow_switches_devtools_for_the_chosen_site(cx: &mut TestAppContext) {
+    use crate::DevToolsTool::{Console, Inspect, Network};
+
+    let (_scene, b, tabs) = three_panes(cx, false);
+    let tab = &tabs[1];
+    crate::content::developer_bar::TEST_DEVELOPER_BAR.set(true);
+    setting(
+        &b,
+        cx,
+        "developerModeSites",
+        serde_json::json!({"birch.test": true}),
+    );
+    b.host.hold_menus();
+    for compact in [false, true] {
+        setting(&b, cx, "compactToolbar", compact);
+        for (share, field_visible) in [(1. / 3., true), (0.13, false)] {
+            set_shares(&b, cx, tab, vec![0.4, share, 0.6 - share]);
+            resize(&b, cx, 500., 600.);
+            assert_eq!(
+                pane_button(&b, cx, tab, "Edit Address").is_some(),
+                field_visible,
+                "share {share}, compact {compact}"
+            );
+            assert!(
+                pane_button(&b, cx, tab, "Toggle Network Panel").is_none(),
+                "share {share}, compact {compact}"
+            );
+            for (key, tool) in [
+                ("console", Console),
+                ("network", Network),
+                ("inspect", Inspect),
+            ] {
+                select_pane(&b, cx, &tabs[0]);
+                focus_first_page(&b, cx, &tabs);
+                b.host.take_calls();
+                b.click(cx, selector("toolbar-pane-split", tab));
+                assert_eq!(
+                    pane_tools(&b),
+                    ["Toggle Console", "Toggle Network Panel", "Inspect Element"],
+                    "share {share}, compact {compact}, pick {key}"
+                );
+                pick_native(&b, cx, key);
+                advance_frames(&b, cx, 3);
+                assert_eq!(&b.active(), tab);
+                assert!(page_holds_focus(&b, cx, tab));
+                assert!(
+                    b.host
+                        .calls()
+                        .contains(&HostCall::DevToolsTool(tab.clone(), tool))
+                );
+            }
+            b.host.take_calls();
+            b.click(cx, selector("toolbar-pane-split", &tabs[2]));
+            assert!(pane_tools(&b).is_empty());
+            assert!(b.host.resolve_menu(None));
+            cx.run_until_parked();
+        }
+    }
+}
+
+fn pane_tools(b: &Browser) -> Vec<String> {
+    b.host
+        .calls()
+        .into_iter()
+        .find_map(|call| match call {
+            HostCall::ShowMenu(items) => Some(
+                items
+                    .into_iter()
+                    .filter(|item| {
+                        matches!(
+                            item.id.as_str(),
+                            "console"
+                                | "network"
+                                | "inspect"
+                                | "javaScriptConsole"
+                                | "devTools"
+                                | "inspectElements"
+                        )
+                    })
+                    .map(|item| item.title)
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .expect("pane overflow menu")
 }
 
 #[gpui::test]
@@ -635,7 +713,7 @@ fn a_folded_pane_keeps_site_controls_address_editing_and_drag(cx: &mut TestAppCo
     select_pane(&b, cx, &tabs[0]);
     b.click(cx, menu);
     assert_eq!(b.active(), tabs[0]);
-    let edit = b.bounds(cx, "menu-editAddress").expect("Edit Address");
+    let edit = b.drawn(cx, "menu-editAddress");
     move_to(&b, cx, edit.center(), None);
     b.keys(cx, "enter");
     advance_frames(&b, cx, 4);
@@ -956,6 +1034,39 @@ fn blocked_popups_follow_the_capturing_pane_through_resize(cx: &mut TestAppConte
     b.keys(cx, "escape");
 }
 
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn right_clicking_a_badge_in_the_address_field_opens_the_url_menu(cx: &mut TestAppContext) {
+    let (_scene, b, tabs) = toolbar_scene(cx, true, WindowKind::Main);
+    draw_as(Some(Platform::Linux));
+    resize(&b, cx, 1600., 600.);
+    let at = b.drawn(cx, "url-lock").center();
+    let mut window = visual(&b, cx);
+    window.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+    window.run_until_parked();
+    assert_eq!(window.take_window_menu(), None);
+    let menu = b.view(cx, |view| view.ui.menu.clone());
+    assert!(matches!(menu, Some((MenuTarget::UrlBar(tab, _), _)) if tab == tabs[0]));
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn right_clicking_narrow_pane_badges_does_not_open_the_window_menu(cx: &mut TestAppContext) {
+    let (_scene, b, tabs) = toolbar_scene(cx, true, WindowKind::Incognito);
+    draw_as(Some(Platform::Linux));
+    b.toggle_sidebar(cx);
+    set_shares(&b, cx, &tabs[0], vec![0.205, 0.4, 0.395]);
+    resize(&b, cx, 500., 400.);
+    for selector in ["url-incognito", "url-lock"] {
+        let at = b.drawn(cx, selector).center();
+        let mut window = visual(&b, cx);
+        window.simulate_mouse_down(at, MouseButton::Right, Modifiers::none());
+        window.simulate_mouse_up(at, MouseButton::Right, Modifiers::none());
+        window.run_until_parked();
+        assert_eq!(window.take_window_menu(), None, "{selector}");
+    }
+}
+
 #[gpui::test]
 fn an_incognito_split_keeps_the_badge_warning_and_camera(cx: &mut TestAppContext) {
     let (_scene, b, tabs) = toolbar_scene(cx, true, WindowKind::Incognito);
@@ -973,10 +1084,8 @@ fn an_incognito_split_keeps_the_badge_warning_and_camera(cx: &mut TestAppContext
         resize(&b, cx, 500., 400.);
         check_toolbar(&b, cx);
         let pane = b.bounds(cx, selector("pane", &tabs[0])).unwrap();
-        let badge = b
-            .bounds(cx, "url-incognito")
-            .expect("visible Incognito badge");
-        let lock = b.bounds(cx, "url-lock").expect("warning");
+        let badge = b.drawn(cx, "url-incognito");
+        let lock = b.drawn(cx, "url-lock");
         let actions = b
             .bounds(cx, selector("toolbar-pane-split", &tabs[0]))
             .or_else(|| b.bounds(cx, selector("pane-handle-split", &tabs[0])))
@@ -1129,10 +1238,8 @@ fn captions_leave_the_last_panes_menu_below_the_toolbar(cx: &mut TestAppContext)
     resize_across_boundary(&b, cx, &tabs, 757., 400., false);
     resize(&b, cx, 500., 400.);
     check_toolbar(&b, cx);
-    let handle = b
-        .bounds(cx, selector("pane-handle-split", &tabs[2]))
-        .expect("menu clear of the caption buttons");
-    let close = b.bounds(cx, "caption-close").expect("window close");
+    let handle = b.drawn(cx, selector("pane-handle-split", &tabs[2]));
+    let close = b.drawn(cx, "caption-close");
     assert!(close.bottom() <= handle.top());
     assert_handle_hole(&b, cx, &tabs[2]);
     with_win(&b, cx, |w, _| {
@@ -1288,25 +1395,18 @@ fn the_handle_opens_the_split_menu_and_closes_its_pane(cx: &mut TestAppContext) 
     let _ = sharing.taken();
 
     hover_pane(&browser, cx, 0);
-    let split = browser
-        .bounds(cx, selector("pane-handle-split", &first))
-        .expect("the handle's Split View button");
+    let split = browser.drawn(cx, selector("pane-handle-split", &first));
     click_at(&browser, cx, split.center());
     let menu = browser.view(cx, |view| view.ui().menu.clone());
     assert!(matches!(menu, Some((MenuTarget::SplitPane(tab), _)) if tab == first));
     assert_eq!(sharing.take_one(USES), 1);
-    browser
-        .handle
-        .update(cx, |view, window, cx| {
-            view.handle(crate::msg::Msg::Menu(None), window, cx)
-        })
-        .expect("the window is open");
+    browser.update(cx, |view, window, cx| {
+        view.handle(crate::msg::Msg::Menu(None), window, cx)
+    });
     cx.run_until_parked();
 
     hover_pane(&browser, cx, 1);
-    let close = browser
-        .bounds(cx, selector("pane-handle-close", &second))
-        .expect("the handle's Close Pane button");
+    let close = browser.drawn(cx, selector("pane-handle-close", &second));
     click_at(&browser, cx, close.center());
     assert!(browser.state().tab(second.as_str()).is_none());
     let counts = sharing.taken();
@@ -1321,10 +1421,8 @@ fn a_drag_from_the_handle_keeps_it_and_hides_the_other_panes_handle(cx: &mut Tes
     let _ = sharing.taken();
 
     hover_pane(&browser, cx, 0);
-    let split = browser
-        .bounds(cx, selector("pane-handle-split", &first))
-        .expect("the handle's Split View button");
-    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    let split = browser.drawn(cx, selector("pane-handle-split", &first));
+    let mut visual = browser.visual(cx);
     visual.simulate_mouse_down(split.center(), MouseButton::Left, Modifiers::none());
     visual.run_until_parked();
     browser.redraw(cx);
@@ -1336,7 +1434,7 @@ fn a_drag_from_the_handle_keeps_it_and_hides_the_other_panes_handle(cx: &mut Tes
     assert_eq!(sharing.take_one(USES), 1);
 
     browser.keys(cx, "escape");
-    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    let mut visual = browser.visual(cx);
     visual.simulate_mouse_up(far, MouseButton::Left, Modifiers::none());
     visual.run_until_parked();
     browser.redraw(cx);

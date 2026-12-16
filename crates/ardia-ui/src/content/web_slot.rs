@@ -1080,10 +1080,9 @@ mod tests {
         assert!(closed[0].1.width > open[0].1.width);
         browser.act(
             cx,
-            Action::UpdateSettings {
-                patch: ardia_state::settings::SettingsPatch::new().set("autoHideTabs", true),
-                from_sync: false,
-            },
+            crate::settings::panes::update_settings(
+                ardia_state::settings::SettingsPatch::new().set("autoHideTabs", true),
+            ),
         );
         let auto_hidden = frames(cx);
         browser.act(
@@ -2174,6 +2173,7 @@ mod tests {
             let slots = PageSlots::collect(&self.host, &WindowId::new("probe"), window, cx)
                 .expect("the mock host tracks page slots");
             let chrome = crate::window::chrome::Chrome {
+                drag_source: Default::default(),
                 state: &self.state,
                 window: &self.browser,
                 look: &self.look,
@@ -2187,13 +2187,7 @@ mod tests {
                 sections: &self.sections,
                 toast_focus: None,
             };
-            let source = crate::window::panes::ChromeSource {
-                state: &self.state,
-                window: &self.browser,
-                sections: &self.sections,
-                chrome: &chrome,
-            };
-            let pane = self.pane.place(&source, &CardSpec, cx);
+            let pane = self.pane.place(&chrome, &CardSpec, cx);
             div()
                 .size_full()
                 .relative()
@@ -2447,11 +2441,9 @@ mod tests {
         let browser = crate::tests::support::Browser::open(cx);
         browser.act(
             cx,
-            Action::UpdateSettings {
-                patch: ardia_state::settings::SettingsPatch::new()
-                    .set("tabSwitcherOrder", "inOrder"),
-                from_sync: false,
-            },
+            crate::settings::panes::update_settings(
+                ardia_state::settings::SettingsPatch::new().set("tabSwitcherOrder", "inOrder"),
+            ),
         );
         let first = browser.active();
         for i in 0..3 {

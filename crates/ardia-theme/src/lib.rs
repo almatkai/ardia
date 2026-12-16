@@ -8,11 +8,13 @@ pub mod json;
 pub mod layout;
 pub mod motion;
 pub mod plugin_overlay;
+pub mod plugin_style;
 pub mod profile_theme;
 pub mod theme_art;
 pub mod theme_file;
 pub mod theme_look;
 pub mod tokens;
+pub mod winter_icon;
 
 pub use color::{ColorSpace, Hsl, Oklab, RgbaColor};
 pub use favicon_lift::{FaviconLift, FaviconTone, favicon_lift, favicon_tone};

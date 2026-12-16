@@ -202,9 +202,7 @@ pub(super) fn extra_row(
                 .flex()
                 .flex_col()
                 .child(
-                    div()
-                        .text_size(px(crate::primitives::tokens::type_size::body()))
-                        .line_height(px(crate::primitives::tokens::line_height::body()))
+                    crate::settings::panes::body_text()
                         .text_color(p.text)
                         .child(title),
                 )
@@ -587,8 +585,7 @@ impl TrayMotion {
     }
 
     fn settling(&self, now: Instant) -> bool {
-        self.thumb.running(now, THUMB_SPRING)
-            || self.offsets.values().any(|tween| tween.running(now))
+        self.thumb.running(now) || self.offsets.values().any(|tween| tween.running(now))
     }
 
     fn sync(
@@ -610,12 +607,12 @@ impl TrayMotion {
         };
         match &self.shown {
             Some(shown) if shown == selected => {
-                if !self.thumb.running(now, THUMB_SPRING) && self.thumb.to != to {
+                if !self.thumb.running(now) && self.thumb.to != to {
                     self.thumb.jump(to);
                 }
             }
             Some(_) if !reduce => {
-                let from = self.thumb.value(now, THUMB_SPRING);
+                let from = self.thumb.value(now);
                 self.thumb.jump(from);
                 self.thumb.retarget(to, now, THUMB_SPRING);
             }
@@ -980,7 +977,7 @@ impl RenderOnce for ProfileTray {
                     .as_ref()
                     .and_then(|id| motion.slot(id).map(|_| id))
                     .map(|id| {
-                        let (x, w) = motion.thumb.value(now, THUMB_SPRING);
+                        let (x, w) = motion.thumb.value(now);
                         (x + motion.offset(id, now), w)
                     });
                 let offsets: HashMap<ProfileId, f32> = ids

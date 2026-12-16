@@ -21,6 +21,7 @@ use crate::favicons;
 use crate::maps::ProfileOwner;
 use crate::tab_offers::is_chromium_new_tab_page;
 use ardia_ui::UiHost;
+use ardia_ui::host_data::HostTopics;
 
 pub const SHUTDOWN_FLUSH: Duration = Duration::from_secs(2);
 const VISIT_TITLE_COALESCE: Duration = Duration::from_secs(5);
@@ -133,18 +134,19 @@ impl EngineFeed {
     }
 }
 
-struct LinkSpace {
-    profile: Option<ProfileId>,
-    container: Option<ardia_state::ContainerId>,
+pub(crate) struct LinkSpace {
+    pub(crate) profile: Option<ProfileId>,
+    pub(crate) container: Option<ardia_state::ContainerId>,
 }
 
+#[derive(Clone)]
 pub(crate) struct PendingLink {
-    window: WindowId,
-    opener: TabId,
-    opener_engine: Option<EngineTabId>,
-    profile: Option<ProfileId>,
-    container: Option<ardia_state::ContainerId>,
-    disposition: String,
+    pub(crate) window: WindowId,
+    pub(crate) opener: TabId,
+    pub(crate) opener_engine: Option<EngineTabId>,
+    pub(crate) profile: Option<ProfileId>,
+    pub(crate) container: Option<ardia_state::ContainerId>,
+    pub(crate) disposition: String,
 }
 
 impl PendingLink {
@@ -175,7 +177,7 @@ impl PendingLink {
 
 const LINK_URL_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
-fn is_blank_link(url: &str) -> bool {
+pub(crate) fn is_blank_link(url: &str) -> bool {
     url.is_empty() || url == "about:blank"
 }
 
@@ -206,7 +208,7 @@ fn opened_behind(disposition: &str) -> bool {
     matches!(disposition, "background_tab" | "background")
 }
 
-fn behind_if_blocked<'a>(disposition: &'a str, url: &str) -> &'a str {
+pub(crate) fn behind_if_blocked<'a>(disposition: &'a str, url: &str) -> &'a str {
     if crate::content_blocker::opens_behind(disposition, url) {
         ardia_telemetry::counts::count("content_blocker_pages_behind");
         "background_tab"
@@ -594,8 +596,7 @@ impl AppCoordinator {
 
     pub(crate) fn page_pressed_in(&self, window: WindowId) {
         self.bridge.lock().page_presses.insert(window);
-        self.signal
-            .emit(ardia_ui::host_data::HostTopics::PAGE_PRESSED);
+        self.signal.emit(HostTopics::PAGE_PRESSED);
     }
 
     pub(crate) fn state_window(&self, window: EngineWindowId) -> Option<WindowId> {
@@ -1210,11 +1211,7 @@ impl AppCoordinator {
             EngineEvent::DevToolsChanged { tab, open, .. } => {
                 if let Some(state_tab) = self.state_tab(tab) {
                     let window = self.window_of(&state_tab);
-                    self.bridge
-                        .lock()
-                        .runtime_mut(&state_tab)
-                        .engine
-                        .devtools_open = open;
+                    self.devtools_changed(&state_tab, open);
                     self.forget_devtools_view(tab);
                     if let Some(window) = window {
                         self.touch(window);
@@ -1383,8 +1380,13 @@ impl AppCoordinator {
                 ardia_telemetry::counts::count("extension_install_prompts");
                 self.note_password_app_prompt(profile, tab, prompt);
                 self.bridge.lock().prompts.hold(event);
-                self.signal
-                    .emit(ardia_ui::host_data::HostTopics::EXTENSIONS);
+                self.signal.emit(HostTopics::EXTENSIONS);
+            }
+            EngineEvent::ExtensionInstallDismissed { request_id } => {
+                let key = PromptKey::ExtensionInstall(request_id);
+                if self.bridge.lock().prompts.release(&key).is_some() {
+                    self.signal.emit(HostTopics::EXTENSIONS);
+                }
             }
             EngineEvent::ExtensionInstallFailed { message, .. } => {
                 self.notify(ToastKind::Error, message);
@@ -1575,7 +1577,7 @@ impl AppCoordinator {
             EngineEvent::Service(service) => match service.topic_kind() {
                 ardia_engine::ServiceTopic::ExtensionsChanged => {
                     self.password_app_extension_changed(&service);
-                    self.extensions_changed();
+                    self.extensions_changed(service.profile.as_deref());
                 }
                 ardia_engine::ServiceTopic::ExtensionInstalled => {
                     self.extension_installed(&service);
@@ -1585,7 +1587,7 @@ impl AppCoordinator {
                 }
                 ardia_engine::ServiceTopic::ExtensionsAction => {
                     if self.extension_action_needs_list(&service) {
-                        self.extensions_changed();
+                        self.extensions_changed(service.profile.as_deref());
                     } else {
                         self.extension_actions_changed();
                     }
@@ -1660,7 +1662,7 @@ impl AppCoordinator {
                 if let Some(tab) = tab.and_then(|tab| self.state_tab(tab))
                     && !extension.is_empty()
                 {
-                    self.run_extension_action(&tab, extension);
+                    self.extension_shortcut(&tab, extension);
                 }
             }
             EngineEvent::TitleChanged { .. }
@@ -1678,8 +1680,10 @@ impl AppCoordinator {
             | EngineEvent::PipActivity { .. }
             | EngineEvent::AutofillSuggestionsShown { .. }
             | EngineEvent::ContextMenuShown { .. }
-            | EngineEvent::NavigationBecameDownload { .. }
             | EngineEvent::Responsive { .. } => {}
+            EngineEvent::NavigationBecameDownload { tab, .. } => {
+                self.close_little_page_that_became_download(tab);
+            }
             EngineEvent::DocumentCommitted { tab: page } => {
                 self.note_document_committed_for_file_arms();
                 let tab = self.state_tab(page);
@@ -2172,6 +2176,7 @@ impl AppCoordinator {
                 wanted_slot && !visible_slot
             };
             self.flush_hard_reload(&known, tab, false);
+            self.resume_extension_action(&state_window, &known);
             let moved = state
                 .tab(known.as_str())
                 .is_some_and(|t| t.window_id != state_window);
@@ -2478,7 +2483,8 @@ impl AppCoordinator {
         hidden: bool,
     ) {
         let opener = pending.opener_engine.filter(|_| {
-            crate::link_clicks::waits_for_click(&pending.disposition)
+            (crate::link_clicks::waits_for_click(&pending.disposition)
+                || self.plain_window_click_may_open_app(&pending))
                 && !self.link_click_decided(tab)
         });
         match opener {
@@ -2604,7 +2610,7 @@ impl AppCoordinator {
         }
     }
 
-    fn list_engine_tab(
+    pub(crate) fn list_engine_tab(
         &self,
         window: &WindowId,
         space: LinkSpace,
@@ -2693,26 +2699,19 @@ impl AppCoordinator {
         let opener_is_current = pending.current_opener(&state).is_some();
         let opener_is_showing = pending.opener_is_showing(&state);
         let PendingLink {
-            window,
-            opener,
-            profile,
-            container,
-            disposition,
+            ref window,
+            ref opener,
+            ref disposition,
             ..
         } = pending;
         let placement_opener =
-            opener_is_current && (opener_is_showing || opened_behind(&disposition));
-        let (window, opener) = (&window, placement_opener.then_some(opener));
-        let gone = state.window(window.as_str()).is_none()
-            || self.state_tab(tab).is_some()
-            || self.bridge.lock().closing_tabs.contains(&tab)
-            || self
-                .engine()
-                .is_none_or(|engine| engine.tab_info(tab).is_err());
-        if gone {
+            opener_is_current && (opener_is_showing || opened_behind(disposition));
+        let opener = placement_opener.then(|| opener.clone());
+        if self.link_tab_gone(tab, window) {
             return;
         }
-        let profile_gone = profile
+        let profile_gone = pending
+            .profile
             .as_ref()
             .is_some_and(|p| !state.profiles.contains_key(p));
         let disposition = if opener_is_showing {
@@ -2738,53 +2737,35 @@ impl AppCoordinator {
         };
         let original = std::mem::take(&mut info.url);
         info.url = rewrite.clone().unwrap_or_else(|| original.clone());
-        if opener_is_showing
-            && self.route_page_link(
-                tab,
-                window,
-                opener.as_ref(),
-                disposition,
-                &original,
-                rewrite.as_deref(),
-            )
-        {
-            if let Some(target) = &rewrite
-                && let Some(routed) = self.state_tab(tab)
-                && let Some(engine) = self.engine()
-            {
-                crate::control_events::skip_commit_of(&routed, &original);
-                let target = ardia_state::omnibox::url::to_engine_url(target);
-                let _ = engine.load_url(tab, &target, false);
-            }
-            return;
-        }
-        if !opener_is_current && profile.is_some() {
-            ardia_telemetry::counts::count("page_tabs_kept_in_their_space");
-        }
-        let Some(created) = self.list_engine_tab(
-            window,
-            LinkSpace { profile, container },
+        let page_route = opener_is_showing
+            .then(|| self.page_link_route(tab, window, opener.as_ref(), disposition, &original));
+        let profile = pending.profile.clone().or_else(|| {
+            state
+                .tab(pending.opener.as_str())
+                .map(|t| t.profile_id.clone())
+        });
+        let link = crate::new_tab_links::ClickedLink {
+            window: window.clone(),
             opener,
-            disposition,
-            Some(original.clone()),
-            true,
-        ) else {
-            log::warn!("{tab} couldn't be listed in {window}");
-            return;
+            profile,
+            opener_is_current,
+            disposition: disposition.to_owned(),
+            page_route,
+            original,
+            rewrite,
+            mouse_seq: crate::peek_links::last_mouse_up().seq,
+            peek: state
+                .window(window.as_str())
+                .and_then(|w| w.chrome.peek.as_ref())
+                .map(|peek| peek.tab_id.clone()),
         };
-        if let Some(target) = &rewrite
-            && let Some(engine) = self.engine()
-        {
-            let target = ardia_state::omnibox::url::to_engine_url(target);
-            let _ = engine.load_url(tab, &target, false);
+        if self.capture_link_in_installed_app(tab, &pending, &info, &link) {
+            return;
         }
-        if rewrite.is_some() {
-            crate::control_events::skip_commit_of(&created, &original);
-        }
-        self.bind_listed_tab(&created, tab, window, info);
+        self.place_link_tab(tab, pending, info, link, false);
     }
 
-    fn bind_listed_tab(
+    pub(crate) fn bind_listed_tab(
         &self,
         state_tab: &TabId,
         tab: EngineTabId,
@@ -3499,22 +3480,21 @@ impl AppCoordinator {
             return;
         };
         let open = engine.open_prompts_stamped();
-        let still_asked: std::collections::HashSet<String> = open
+        let still_asked: HashSet<String> = open
             .iter()
             .filter_map(|(event, _)| open_request_id(event))
             .collect();
-        let (dropped, republished) = {
+        let (cleared, republished) = {
             let mut bridge = self.bridge.lock();
-            let dropped = bridge.prompts.clear_requests(&still_asked, |id| {
+            let cleared = bridge.prompts.clear_requests(&still_asked, |id| {
                 id.starts_with("wk-") || still_asked.contains(id)
             });
-            let mut tabs: std::collections::HashSet<TabId> =
-                dropped.iter().map(|(tab, _, _)| tab.clone()).collect();
-            tabs.extend(bridge.prompts.tabs());
-            (dropped, tabs)
+            let mut tabs: HashSet<TabId> = bridge.prompts.tabs().into_iter().collect();
+            tabs.extend(cleared.closed.iter().map(|(tab, _, _)| tab.clone()));
+            (cleared, tabs)
         };
         let mut external_apps = Vec::new();
-        for (_, id, kind) in dropped {
+        for (_, id, kind) in cleared.closed {
             match kind {
                 crate::prompts::RequestKind::Permission => {
                     crate::control_decide::forget_permission(&id);
@@ -3605,6 +3585,9 @@ impl AppCoordinator {
             }
         }
         self.apply_counted_events(held);
+        if cleared.dropped_installs && !self.bridge.lock().prompts.has_extension_installs() {
+            self.signal.emit(HostTopics::EXTENSIONS);
+        }
         self.mark_dirty();
     }
 

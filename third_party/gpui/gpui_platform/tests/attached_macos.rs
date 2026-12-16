@@ -9,6 +9,7 @@ fn main() {
 #[cfg(target_os = "macos")]
 mod macos {
     mod layout_cycle;
+    mod native_hits;
 
     use gpui::{
         BackdropAppearance, BackdropGradient, BackdropGradients, BackdropLayerSpec, Bounds,
@@ -90,6 +91,18 @@ mod macos {
         unsafe {
             let _: () = msg_send![app, setDelegate: &*host_delegate];
         }
+        if std::env::args().any(|arg| arg == "--cv-display-link") {
+            cv_display_link_fallback_renders_and_handles_occlusion();
+            return;
+        }
+        if std::env::args().any(|arg| arg == "--display-link-close") {
+            hosted_window_will_close_stops_display_link_immediately();
+            return;
+        }
+        if std::env::args().any(|arg| arg == "--material-onset") {
+            material_motion_submits_on_the_first_display_link_callback();
+            return;
+        }
         if std::env::args().any(|arg| arg == "--layout-cycle") {
             layout_cycle::run();
             a11y_window_teardown_preserves_kvo_observers();
@@ -109,6 +122,7 @@ mod macos {
         }
         if std::env::args().any(|arg| arg == "--fullscreen-backdrop") {
             a_native_fullscreen_window_uses_an_opaque_backdrop();
+            a_native_fullscreen_window_keeps_behind_window_effects_opaque();
             a_hosted_window_updates_its_backdrop_on_fullscreen_notifications();
             return;
         }
@@ -134,6 +148,11 @@ mod macos {
             }
             return;
         }
+        if std::env::args().any(|arg| arg == "--native-hits") {
+            native_hits::run();
+            return;
+        }
+        layout_observation_hooks_appkits_crash_handler();
         attached_launch_leaves_the_host_application_alone(app, &host_delegate);
         a11y_window_teardown_preserves_kvo_observers();
         layout_cycle::run();
@@ -146,6 +165,7 @@ mod macos {
         windows_keep_key_appearance_while_the_app_is_inactive();
         hosted_window_composites_glass_in_paint_order();
         hosted_window_stacks_a_fading_material_between_the_page_and_glass();
+        native_hits::run();
         hosted_window_routes_input_through_its_host();
         hosted_window_forwards_drags_to_the_page_beneath();
         hosted_window_drags_text_and_files_out();
@@ -156,9 +176,18 @@ mod macos {
         hosted_window_scales_and_fades_the_page_beneath();
         hosted_window_leaves_a_full_screen_page_to_its_window();
         a_native_fullscreen_window_uses_an_opaque_backdrop();
+        a_native_fullscreen_window_keeps_behind_window_effects_opaque();
         a_hosted_window_updates_its_backdrop_on_fullscreen_notifications();
         a_full_screen_page_moved_to_another_window_moves_its_placeholder_registration();
         hosted_window_can_be_replaced_at_once();
+        hosted_window_will_close_stops_display_link_immediately();
+        let fallback = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--cv-display-link")
+            .env("ARDIA_GPUI_METAL_DISPLAY_LINK", "0")
+            .env_remove("ARDIA_FRAME_TAP")
+            .status()
+            .expect("the CVDisplayLink check runs");
+        assert!(fallback.success());
         own_window_tears_down_with_its_glass();
         own_window_presents_material_changes_with_the_transaction();
         own_window_presents_native_view_motion_with_the_transaction();
@@ -169,6 +198,7 @@ mod macos {
         classic_window_glass_pins_its_window_side_until_the_next_frame();
         a_frame_without_the_fade_hides_its_layer_while_a_later_fade_waits();
         own_window_keeps_material_changes_for_the_frame_that_presents_them();
+        material_motion_submits_on_the_first_display_link_callback();
         a_parked_window_awaits_no_presentation();
         own_window_presents_each_layout_with_its_frame_behind_a_stalled_gpu();
         a_closed_window_presents_nothing_its_stalled_gpu_schedules_later();
@@ -689,7 +719,6 @@ mod macos {
         let attachment =
             unsafe { window.attach_native_view(page_id, NonNull::from(&*page).cast::<c_void>()) }
                 .expect("native views attach to hosted windows");
-        window.set_native_view_corner_radius(page_id, px(40.).into());
         window.on_hit_test_native_view(Box::new(move |_| Some(page_id)));
 
         let groups = window.liquid_glass_available();
@@ -710,29 +739,46 @@ mod macos {
             window.draw(&scene);
         };
 
-        draw(true);
-        let expected = if groups {
-            vec![
-                "GPUIBackdropBlurView",
+        let mut bare = Scene::default();
+        bare.insert_primitive(page_view(0, points(0., 0., 800., 600.)));
+        bare.finish();
+        window.set_native_view_corner_radius(page_id, px(0.).into());
+        window.draw(&bare);
+        assert_eq!(
+            shown_classes(content_view),
+            [
                 "GPUIBackdropHostView",
+                "GPUIView",
+                "GPUINativeViewContainer"
+            ]
+        );
+        unsafe {
+            let hit: *const AnyObject =
+                msg_send![content_view, hitTest: Point { x: 400., y: 300. }];
+            assert_eq!(hit, Retained::as_ptr(&page));
+        }
+        window.set_native_view_corner_radius(page_id, px(40.).into());
+        draw(true);
+        let mut expected = vec!["GPUIBackdropBlurView"; 4];
+        expected.push("GPUIBackdropHostView");
+        if groups {
+            expected.extend([
                 "GPUILiquidGlassView",
                 "GPUINativeViewContainer",
                 "GPUILiquidGlassView",
                 "GPUILiquidGlassGroupView",
                 "GPUIView",
-            ]
+            ]);
         } else {
-            vec![
-                "GPUIBackdropBlurView",
-                "GPUIBackdropHostView",
+            expected.extend([
                 "GPUILiquidGlassVibrancyView",
                 "GPUINativeViewContainer",
                 "GPUILiquidGlassVibrancyView",
                 "GPUILiquidGlassVibrancyView",
                 "GPUILiquidGlassVibrancyView",
                 "GPUIView",
-            ]
-        };
+            ]);
+        }
         assert_eq!(shown_classes(content_view), expected);
 
         let glass_views = subviews(content_view)
@@ -2456,6 +2502,79 @@ mod macos {
         opaque.as_bool()
     }
 
+    thread_local! {
+        static HOST_VISIBLE: Cell<bool> = const { Cell::new(false) };
+    }
+
+    fn display_link_host() -> Retained<AnyObject> {
+        extern "C" fn occlusion_state(_: &AnyObject, _: Sel) -> usize {
+            usize::from(HOST_VISIBLE.get()) << 1
+        }
+        static CLASS: OnceLock<&AnyClass> = OnceLock::new();
+        host_window(CLASS.get_or_init(|| {
+            let mut builder = ClassBuilder::new(c"GPUIDisplayLinkHost", class!(NSWindow)).unwrap();
+            unsafe {
+                builder.add_method(
+                    sel!(occlusionState),
+                    occlusion_state as extern "C" fn(_, Sel) -> usize,
+                );
+            }
+            builder.register()
+        }))
+    }
+
+    fn set_host_visible(host: &AnyObject, visible: bool) {
+        HOST_VISIBLE.set(visible);
+        unsafe {
+            let name = ns_string(c"NSWindowDidChangeOcclusionStateNotification");
+            let center: *mut AnyObject = msg_send![class!(NSNotificationCenter), defaultCenter];
+            let _: () = msg_send![center, postNotificationName: &*name, object: host];
+        }
+    }
+
+    fn hosted_window_will_close_stops_display_link_immediately() {
+        let platform = MacPlatform::new_attached();
+        let host = display_link_host();
+        let (window, _) = open_hosted(&platform, 110, &host, None);
+        set_host_visible(&host, true);
+        assert_eq!(window.debug_state()["frame_source"]["attached"], true);
+        let _: () = unsafe { msg_send![&*host, close] };
+        let state = window.debug_state();
+        assert_eq!(state["frame_source"]["attached"], false, "{state}");
+        assert_eq!(state["renderer"]["display_link_attached"], false);
+    }
+
+    fn cv_display_link_fallback_renders_and_handles_occlusion() {
+        let platform = MacPlatform::new_attached();
+        let host = display_link_host();
+        let (window, _) = open_hosted(&platform, 111, &host, None);
+        let window: Rc<dyn PlatformWindow> = window.into();
+        assert_eq!(
+            window.debug_state()["frame_source"]["kind"],
+            "CVDisplayLink"
+        );
+        let mut scene = Scene::default();
+        scene.insert_primitive(solid_quad(scaled(0., 0., 200., 200.), gpui::red()));
+        scene.finish();
+        let (draws, mut drew) = counter();
+        let weak = Rc::downgrade(&window);
+        window.on_request_frame(Box::new(move |_| {
+            if let Some(window) = weak.upgrade()
+                && window.draw(&scene)
+            {
+                drew();
+            }
+        }));
+        for _ in 0..2 {
+            let before = draws.get();
+            set_host_visible(&host, true);
+            assert_eq!(window.debug_state()["frame_source"]["attached"], true);
+            assert!(run_main_queue_until(|| draws.get() >= before + 2));
+            set_host_visible(&host, false);
+            assert_eq!(window.debug_state()["frame_source"]["attached"], false);
+        }
+    }
+
     fn hosted_window_can_be_replaced_at_once() {
         let platform = MacPlatform::new_attached();
         let host_window = host_window(class!(NSWindow));
@@ -3794,6 +3913,29 @@ mod macos {
         }
     }
 
+    fn layout_observation_hooks_appkits_crash_handler() {
+        if let Some(method) = class!(NSApplication).class_method(sel!(_crashOnException:)) {
+            let original = method.implementation();
+            gpui_macos::observe_layout_exceptions(Some(|_| {}));
+            gpui_macos::observe_layout_exceptions(None);
+            assert!(!std::ptr::fn_addr_eq(original, method.implementation()));
+        }
+    }
+
+    fn assert_glass_content_inherits_appearance(view: *mut AnyObject) {
+        let adaptive: isize = unsafe { msg_send![view, _adaptiveAppearance] };
+        assert_eq!(adaptive, 1);
+        let mut descendants = subviews(view);
+        while let Some(child) = descendants.pop() {
+            if class_name(child).contains("ContentHolderView") {
+                assert_eq!(pinned_appearance(child), None);
+                return;
+            }
+            descendants.extend(subviews(child));
+        }
+        panic!("missing glass content holder");
+    }
+
     fn classic_window_glass_pins_its_window_side_until_the_next_frame() {
         let platform = MacPlatform::new_attached();
         let handle = WindowHandle::<Blank>::new(WindowId::from(95)).into();
@@ -3825,19 +3967,29 @@ mod macos {
                 run_main_queue(0.02);
             }
             assert_eq!(pending(), 0, "the frame and its layout are presented");
+            if window.liquid_glass_available() {
+                let _: () = unsafe { msg_send![ns_window, layoutIfNeeded] };
+                let glass = subviews(content_view)
+                    .into_iter()
+                    .find(|view| class_name(*view) == "GPUILiquidGlassView")
+                    .unwrap();
+                assert_glass_content_inherits_appearance(glass);
+            }
             pinned()
         };
-        let dark = Some("NSAppearanceNameDarkAqua".to_string());
-        let light = Some("NSAppearanceNameAqua".to_string());
+        let dark = [Some("NSAppearanceNameDarkAqua".to_string())];
+        let light = [Some("NSAppearanceNameAqua".to_string())];
 
-        assert_eq!(draw(), [dark.clone()], "glass in a dark window pins dark");
+        assert_eq!(draw(), dark, "glass in a dark window pins dark");
         set_window_appearance(ns_window, c"NSAppearanceNameAqua");
         assert_eq!(
             pinned(),
-            [dark],
+            dark,
             "AppKit's switch leaves pinned glass alone until GPUI draws"
         );
-        assert_eq!(draw(), [light], "the next frame pins the new side");
+        assert_eq!(draw(), light, "the next frame pins the new side");
+        set_window_appearance(ns_window, c"NSAppearanceNameDarkAqua");
+        assert_eq!(draw(), dark, "glass pins dark again");
         drop(window);
         run_main_queue(0.2);
     }
@@ -3885,12 +4037,34 @@ mod macos {
         TEST_FULLSCREEN.set(true);
         let (window, _) = open_hosted(&platform, 97, &host, None);
         window.set_background_appearance(WindowBackgroundAppearance::LiquidGlass);
+        window.set_keeps_key_appearance(true);
         window.set_backdrop_layer(Some(BackdropLayerSpec::treatment(
             BackdropAppearance::Light,
             gpui::rgba(0xb25b6b5c),
         )));
+        let scale = window.scale_factor();
+        let mut scene = Scene::default();
+        scene.insert_visual_effect(VisualEffectRegion {
+            state: VisualEffectState::FollowsWindowActiveState,
+            ..material_region(scaled(0., 0., 220. * scale, 480. * scale), 1.)
+        });
+        scene.finish();
+        assert!(window.draw(&scene));
+        gpui_macos::wait_for_last_frame(&*window).expect("the hosted frame renders");
+        run_main_queue(0.15);
+        let effect_backing = || {
+            subviews(content)
+                .into_iter()
+                .find(|view| class_name(*view) == "GPUIVisualEffectView")
+                .and_then(effect_backing_fill)
+        };
         assert!(window.is_fullscreen());
         assert!(!blur_shown(), "attaching in full screen hides the blur");
+        assert_eq!(
+            effect_backing().as_deref(),
+            Some([41, 41, 41, 255].as_slice()),
+            "attaching in full screen backs BehindWindow visual effects"
+        );
 
         TEST_FULLSCREEN.set(false);
         notify(c"NSWindowDidExitFullScreenNotification");
@@ -3898,12 +4072,23 @@ mod macos {
             blur_shown(),
             "the host's exit restores the blur without a backdrop update"
         );
+        assert_eq!(
+            effect_backing(),
+            None,
+            "the host's exit clears the visual-effect backing without a redraw"
+        );
         TEST_FULLSCREEN.set(true);
         notify(c"NSWindowDidEnterFullScreenNotification");
         assert!(!blur_shown(), "the host's next entry hides the blur");
+        assert_eq!(
+            effect_backing().as_deref(),
+            Some([41, 41, 41, 255].as_slice()),
+            "the host's next entry restores the visual-effect backing"
+        );
         TEST_FULLSCREEN.set(false);
         notify(c"NSWindowDidExitFullScreenNotification");
         assert!(blur_shown(), "the host's next exit restores the blur");
+        assert_eq!(effect_backing(), None);
 
         drop(window);
         run_main_queue(0.05);
@@ -3916,6 +4101,159 @@ mod macos {
         let current_delegate: *mut AnyObject = unsafe { msg_send![&*host, delegate] };
         assert!(ptr::eq(current_delegate, &*delegate));
         println!("attached_macos: hosted full-screen backdrop check passed");
+    }
+
+    fn effect_backing_fill(effect_view: *mut AnyObject) -> Option<Vec<u8>> {
+        let overlay = subviews(effect_view)
+            .into_iter()
+            .find(|view| class_name(*view) == "GPUIBackdropHostView")?;
+        unsafe {
+            let layer: *mut AnyObject = msg_send![overlay, layer];
+            let layers: *mut AnyObject = msg_send![layer, sublayers];
+            let backing: *mut AnyObject = msg_send![layers, objectAtIndex: 0usize];
+            let hidden: Bool = msg_send![backing, isHidden];
+            let color: *const objc2_core_graphics::CGColor = msg_send![backing, backgroundColor];
+            (!hidden.as_bool() && !color.is_null()).then(|| {
+                let count = objc2_core_graphics::CGColor::number_of_components(Some(&*color));
+                let components = objc2_core_graphics::CGColor::components(Some(&*color));
+                std::slice::from_raw_parts(components, count)
+                    .iter()
+                    .map(|channel| (channel * 255.).round() as u8)
+                    .collect()
+            })
+        }
+    }
+
+    extern "C" fn fullscreen_effect_test_style_mask(this: &AnyObject, _: Sel) -> usize {
+        let superclass = AnyClass::get(c"GPUITestFullscreenEffectWindow")
+            .and_then(AnyClass::superclass)
+            .unwrap();
+        let mask: usize = unsafe { msg_send![super(this, superclass), styleMask] };
+        mask | (usize::from(TEST_FULLSCREEN.get()) << 14)
+    }
+
+    fn a_native_fullscreen_window_keeps_behind_window_effects_opaque() {
+        let platform = MacPlatform::new_attached();
+        let handle = WindowHandle::<Blank>::new(WindowId::from(98)).into();
+        let window = platform.open_window(handle, window_params(None)).unwrap();
+        let ns_window = gpui_ns_window(&*window);
+        window.set_keeps_key_appearance(true);
+        unsafe {
+            let mut subclass =
+                ClassBuilder::new(c"GPUITestFullscreenEffectWindow", (*ns_window).class()).unwrap();
+            subclass.add_method(
+                sel!(styleMask),
+                fullscreen_effect_test_style_mask as extern "C" fn(_, Sel) -> usize,
+            );
+            AnyObject::set_class(&*ns_window, subclass.register());
+        }
+        let content_view: *mut AnyObject = unsafe { msg_send![ns_window, contentView] };
+        let scale = window.scale_factor();
+        let notify = |selector: Sel| unsafe {
+            let responds: Bool = msg_send![ns_window, respondsToSelector: selector];
+            if responds.as_bool() {
+                let _: *mut AnyObject = msg_send![ns_window, performSelector: selector, withObject: ptr::null_mut::<AnyObject>()];
+            }
+        };
+        let draw_effects = |behind_appearance: BackdropAppearance,
+                            material: VisualEffectMaterial| {
+            let mut scene = Scene::default();
+            scene.insert_visual_effect(VisualEffectRegion {
+                id: 11,
+                material,
+                blending: VisualEffectBlending::BehindWindow,
+                state: VisualEffectState::FollowsWindowActiveState,
+                appearance: behind_appearance,
+                ..material_region(scaled(0., 0., 220. * scale, 480. * scale), 1.)
+            });
+            scene.insert_visual_effect(VisualEffectRegion {
+                id: 12,
+                material: VisualEffectMaterial::Raw(29),
+                blending: VisualEffectBlending::WithinWindow,
+                state: VisualEffectState::FollowsWindowActiveState,
+                appearance: BackdropAppearance::Dark,
+                ..material_region(scaled(260. * scale, 0., 160. * scale, 200. * scale), 1.)
+            });
+            scene.finish();
+            assert!(window.draw(&scene));
+            gpui_macos::wait_for_last_frame(&*window).expect("the effect frame renders");
+            run_main_queue(0.15);
+        };
+        let sample = || {
+            let mut behind = None;
+            let mut within = None;
+            for view in subviews(content_view) {
+                if class_name(view) != "GPUIVisualEffectView" {
+                    continue;
+                }
+                let blending: isize = unsafe { msg_send![view, blendingMode] };
+                let fill = effect_backing_fill(view);
+                if blending == 0 {
+                    behind = Some(fill);
+                } else {
+                    within = Some(fill);
+                }
+            }
+            (
+                behind.expect("behind-window effect"),
+                within.expect("within-window effect"),
+            )
+        };
+
+        TEST_FULLSCREEN.set(false);
+        for (appearance, material, grey) in [
+            (
+                BackdropAppearance::Dark,
+                VisualEffectMaterial::Raw(29),
+                41u8,
+            ),
+            (
+                BackdropAppearance::Light,
+                VisualEffectMaterial::Raw(13),
+                235u8,
+            ),
+        ] {
+            draw_effects(appearance, material);
+            assert_eq!(sample(), (None, None), "windowed key keeps live vibrancy");
+
+            notify(sel!(windowWillEnterFullScreen:));
+            TEST_FULLSCREEN.set(true);
+            notify(sel!(windowDidEnterFullScreen:));
+            let expected = Some(vec![grey, grey, grey, 255]);
+            assert_eq!(
+                sample(),
+                (expected.clone(), None),
+                "fullscreen backs BehindWindow while keeping WithinWindow clear"
+            );
+
+            window.set_keeps_key_appearance(false);
+            assert_eq!(
+                sample().0,
+                expected,
+                "resigning key keeps identical backing"
+            );
+            window.set_keeps_key_appearance(true);
+            assert_eq!(sample(), (expected.clone(), None));
+
+            draw_effects(appearance, material);
+            assert_eq!(
+                sample(),
+                (expected, None),
+                "redrawing in fullscreen preserves the opaque backing on frame 1"
+            );
+
+            notify(sel!(windowWillExitFullScreen:));
+            TEST_FULLSCREEN.set(false);
+            notify(sel!(windowDidExitFullScreen:));
+            assert_eq!(
+                sample(),
+                (None, None),
+                "exiting fullscreen restores live blur"
+            );
+        }
+        drop(window);
+        run_main_queue(0.2);
+        println!("attached_macos: native full-screen visual-effect check passed");
     }
 
     fn a_native_fullscreen_window_uses_an_opaque_backdrop() {
@@ -4265,10 +4603,10 @@ mod macos {
                     return;
                 }
                 next.set(step + 1);
-                let on_link =
-                    unsafe { (*window_ptr).debug_state()["frame_source"]["attached"] == true };
                 let before = composited_frames();
                 unsafe { (*window_ptr).draw(&sliding_fade(step, scale)) };
+                let on_link =
+                    unsafe { (*window_ptr).debug_state()["frame_source"]["attached"] == true };
                 if composited_frames() > before {
                     composited.set(composited.get() + 1);
                     if on_link {
@@ -4555,6 +4893,123 @@ mod macos {
         );
         drop(window);
         run_main_queue(0.2);
+    }
+
+    fn material_motion_submits_on_the_first_display_link_callback() {
+        check_material_onset(false);
+        check_material_onset(true);
+        occlusion_during_material_onset_clears_transactional_presentation();
+    }
+
+    fn check_material_onset(composited: bool) {
+        let platform = MacPlatform::new_attached();
+        let host = display_link_host();
+        let (window, _) = open_hosted(&platform, 101, &host, None);
+        let window: Rc<dyn PlatformWindow> = window.into();
+        if window.debug_state()["frame_source"]["gesture_present"] != true {
+            return;
+        }
+        window.set_background_appearance(WindowBackgroundAppearance::LiquidGlass);
+        set_host_visible(&host, true);
+        let onset = Rc::new(Cell::new(None));
+        window.on_request_frame(Box::new({
+            let window = Rc::downgrade(&window);
+            let onset = onset.clone();
+            move |options| {
+                if onset.get().is_some() || options.target_presented_at.is_none() {
+                    return;
+                }
+                let window = window.upgrade().unwrap();
+                let scene = if composited {
+                    sliding_fade(15, window.scale_factor())
+                } else {
+                    let mut scene = Scene::default();
+                    scene.insert_liquid_glass(region(1, scaled(40., 40., 400., 200.), None));
+                    scene.finish();
+                    scene
+                };
+                let drew = window.draw(&scene);
+                let state = window.debug_state();
+                assert_eq!(state["composited_groups"]["frames"], 0);
+                onset.set(Some((
+                    drew,
+                    state["frame_source"]["gesture_mode"] == false,
+                    state["renderer"]["presents_with_transaction"] == true,
+                    state["renderer"]["display_link_attached"] == true,
+                )));
+            }
+        }));
+        window.frame_waker().unwrap()();
+        assert!(
+            run_main_queue_until(|| onset.get().is_some()),
+            "no display link update: {}",
+            window.debug_state()
+        );
+        assert_eq!(onset.get(), Some((true, true, true, true)));
+        assert!(run_main_queue_until(|| in_gesture_mode(&*window)));
+        assert_eq!(
+            window.debug_state()["renderer"]["commit_request_pending"],
+            false
+        );
+        assert!(run_main_queue_until(|| !in_gesture_mode(&*window)));
+        assert_eq!(window.debug_state()["frame_source"]["attached"], true);
+        set_host_visible(&host, false);
+    }
+
+    fn occlusion_during_material_onset_clears_transactional_presentation() {
+        let platform = MacPlatform::new_attached();
+        let host = display_link_host();
+        let (window, _) = open_hosted(&platform, 102, &host, None);
+        let window: Rc<dyn PlatformWindow> = window.into();
+        if window.debug_state()["frame_source"]["gesture_present"] != true {
+            return;
+        }
+        window.set_background_appearance(WindowBackgroundAppearance::LiquidGlass);
+        set_host_visible(&host, true);
+        let occluded_after_onset = Rc::new(Cell::new(None));
+        window.on_request_frame(Box::new({
+            let window = Rc::downgrade(&window);
+            let host = host.clone();
+            let occluded_after_onset = occluded_after_onset.clone();
+            move |options| {
+                if occluded_after_onset.get().is_some() || options.target_presented_at.is_none() {
+                    return;
+                }
+                let window = window.upgrade().unwrap();
+                let mut scene = Scene::default();
+                scene.insert_liquid_glass(region(1, scaled(40., 40., 400., 200.), None));
+                scene.finish();
+                let drew = window.draw(&scene);
+                let before_hide = window.debug_state();
+                set_host_visible(&host, false);
+                let after_hide = window.debug_state();
+                occluded_after_onset.set(Some((
+                    drew,
+                    before_hide["renderer"]["presents_with_transaction"] == true,
+                    after_hide["renderer"]["presents_with_transaction"] == false,
+                    after_hide["frame_source"]["gesture_mode"] == false,
+                )));
+            }
+        }));
+        window.frame_waker().unwrap()();
+        assert!(
+            run_main_queue_until(|| occluded_after_onset.get().is_some()),
+            "no display link update: {}",
+            window.debug_state()
+        );
+        assert_eq!(
+            occluded_after_onset.get(),
+            Some((true, true, true, true)),
+            "occluding during material onset must clear transactional presentation: {}",
+            window.debug_state()
+        );
+        set_host_visible(&host, true);
+        assert!(run_main_queue_until(|| {
+            let state = window.debug_state();
+            state["frame_source"]["attached"] == true
+                && state["renderer"]["presents_with_transaction"] == false
+        }));
+        set_host_visible(&host, false);
     }
 
     fn own_window_keeps_material_changes_for_the_frame_that_presents_them() {

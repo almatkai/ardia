@@ -127,6 +127,7 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("showBookmarks", "must be true or false"),
     ("bookmarksBar", "must be always, newTab or never"),
     ("bookmarksImportDismissed", "must be true or false"),
+    ("copyUrlHintsShown", "must be a whole number"),
     ("appearance", "must be auto, light or dark"),
     ("adaptiveDarkMode", "must be true or false"),
     ("adaptiveDarkModeSites", "must be an object"),
@@ -138,6 +139,10 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("addressBar", "must be toolbar or sidebar"),
     ("compactToolbar", "must be true or false"),
     ("addressBarButtons", "must be hover or always"),
+    (
+        "addressBarAction",
+        "must be copyLink, bookmark, share or findOnPage",
+    ),
     ("borderlessMode", "must be true or false"),
     ("tabCornerRadius", "must be a number from 0 to 20 or null"),
     ("minimalismMode", "must be true or false"),
@@ -145,6 +150,8 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("pageFrame", "must be a number from 0 to 12"),
     ("pageFrameZeroInFullScreen", "must be true or false"),
     ("pageFrameZeroWhenTabsHidden", "must be true or false"),
+    ("dragWindowFromAnySite", "must be true or false"),
+    ("slidingTabHighlight", "must be true or false"),
     (
         "commandBarPlacement",
         "must be field, centred or centredOnClick",
@@ -156,7 +163,9 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("shortcuts", "must be an object"),
     ("mouseShortcuts", "must be an object"),
     ("mouseGestures", "must be true or false"),
+    ("middleClickAutoscroll", "must be true or false"),
     ("openLinksInLittleArdia", "must be true or false"),
+    ("openLinksInApps", "must be true or false"),
     ("littleArdiaOpensNewTabLinks", "must be true or false"),
     ("littleArdiaShortcutFromAnyApp", "must be true or false"),
     ("littleArdiaSize", "must be a list of 2 numbers above 0"),
@@ -337,10 +346,9 @@ fn keep_link_keys_apart(out: &mut ConfigSettings, settings: &Settings) {
     ));
     out.values
         .retain(|(k, _)| k != "peekModifier" && k != "splitLinkModifier");
+    out.values.push(("peekModifier".into(), "alt".into()));
     out.values
-        .push(("peekModifier".into(), Value::String("alt".into())));
-    out.values
-        .push(("splitLinkModifier".into(), Value::String("altShift".into())));
+        .push(("splitLinkModifier".into(), "altShift".into()));
 }
 
 pub fn changed(values: &[(String, Value)], settings: &Settings) -> Vec<(String, Value)> {
@@ -789,15 +797,7 @@ impl crate::coordinator::AppCoordinator {
 }
 
 pub fn launch_load_options(config_dir: &Path) -> LoadOptions {
-    let settings =
-        crate::plugins::folders::read_regular_capped(&config_dir.join(CONFIG_FILE), 1 << 20)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .and_then(|mut doc| match doc.get_mut("settings")?.take() {
-                Value::Object(settings) => Some(settings),
-                _ => None,
-            })
-            .unwrap_or_default();
+    let settings = crate::plugins::folders::config_file_settings(config_dir);
     let flag = |key: &str| settings.get(key).and_then(Value::as_bool);
     LoadOptions {
         restore_session: flag("restoreSession"),

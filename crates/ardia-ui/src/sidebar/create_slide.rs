@@ -423,6 +423,7 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
     let sections = model::shared_sections_for(c.state, c.window.id.as_str(), Some(&draft.original));
     let look = c.look.of_profile(c.state, &draft.original);
     let c = &Chrome {
+        drag_source: Default::default(),
         sections: &sections,
         look: look.ink(),
         p: &look.ink().p,
@@ -433,6 +434,7 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
         let sections = model::shared_sections_for(c.state, c.window.id.as_str(), Some(profile));
         let look = c.look.of_profile(c.state, profile);
         let chrome = Chrome {
+            drag_source: Default::default(),
             sections: &sections,
             look: look.ink(),
             p: &look.ink().p,

@@ -16,6 +16,9 @@ use crate::primitives::theme_bridge::hsla;
 use crate::scale::px;
 use crate::window::chrome::Chrome;
 
+mod tile_corners;
+pub use tile_corners::*;
+
 pub const CONTAINER_TINT_ALPHA: f32 = 0.14;
 pub const CONTAINER_GLOSS_ALPHA: f32 = 0.26;
 pub const CONTAINER_LINE_WIDTH: f32 = 3.0;
@@ -28,11 +31,6 @@ pub const CLOSE_GLYPH: f32 = 13.0;
 pub const SPACE_XXS: f32 = 2.0;
 pub const SPACE_XS: f32 = 4.0;
 pub const SPACE_M: f32 = 8.0;
-pub const TILE_STATUS_SPEAKER: f32 = 9.5;
-pub const TILE_STATUS_PIP: f32 = 8.0;
-pub const TILE_STATUS_BOX: (f32, f32) = (14.0, 12.0);
-pub const TILE_STATUS_INSET: (f32, f32) = (5.0, 4.0);
-pub const TILE_STATUS_RADIUS: f32 = 4.0;
 pub const TILE_SELECTION_STROKE: f32 = 3.0;
 pub const SELECTED_ROW_SHADOW_Y: f32 = 0.5;
 
@@ -232,7 +230,7 @@ pub const FAVICON_CHIP_OUTSET: f32 = 1.0 / 8.0;
 pub const FAVICON_CHIP_ROUNDING: f32 = 0.25;
 pub const FAVICON_LIFTS_KEPT: usize = 1024;
 
-type LiftKey = (u64, [[u8; 4]; 2]);
+type LiftKey = (gpui::ImageId, [[u8; 4]; 2]);
 
 thread_local! {
     static FAVICON_LIFTS: std::cell::RefCell<
@@ -550,7 +548,6 @@ pub fn plain_tooltip(tab: &Tab) -> String {
 
 crate::window::forget::window_state! {
     static HOVERED: std::collections::HashMap<String, (String, crate::window::panes::Redraw)>;
-    static FADES: std::collections::HashMap<(String, String), crate::primitives::tokens::Tween>;
 }
 
 pub fn set_hovered(
@@ -582,42 +579,6 @@ pub fn set_hovered(
     if changed {
         redraw.run(window, cx);
     }
-}
-
-pub fn hover_fade(window_key: &str, item: &str) -> (f32, bool) {
-    let shown = is_hovered(window_key, item);
-    let now = crate::sidebar::motion_clock::now();
-    FADES.with(|cell| {
-        let mut fades = cell.borrow_mut();
-        let key = (window_key.to_owned(), item.to_owned());
-        let tween = fades
-            .entry(key.clone())
-            .or_insert_with(|| crate::primitives::tokens::Tween::at(0.0));
-        let target = if shown { 1.0 } else { 0.0 };
-        if (tween.to - target).abs() > f32::EPSILON {
-            crate::primitives::controls::hover_fill_tween(tween, shown, false, now);
-        }
-        let value = tween.value(now);
-        let running = tween.running(now);
-        if !shown && !running {
-            fades.remove(&key);
-        }
-        (value, running)
-    })
-}
-
-pub fn mix(rest: Option<Hsla>, hover: Hsla, level: f32) -> Hsla {
-    let from: Rgba = rest.unwrap_or(hover.opacity(0.0)).into();
-    let to: Rgba = hover.into();
-    let t = level.clamp(0.0, 1.0);
-    let lerp = |a: f32, b: f32| a + (b - a) * t;
-    Rgba {
-        r: lerp(from.r, to.r),
-        g: lerp(from.g, to.g),
-        b: lerp(from.b, to.b),
-        a: lerp(from.a, to.a),
-    }
-    .into()
 }
 
 pub fn clear_hovered(window_key: &str) {
@@ -747,14 +708,8 @@ mod tests {
         let state = crate::mock::fresh_state();
         let look = Look::new(&state, "missing", gpui::WindowAppearance::Dark);
         let pixels = image::RgbaImage::from_pixel(16, 16, image::Rgba([0x30, 0x30, 0x30, 255]));
-        let mut png = std::io::Cursor::new(Vec::new());
-        pixels
-            .write_to(&mut png, image::ImageFormat::Png)
-            .expect("a png");
-        let favicon = Favicon::Image(std::sync::Arc::new(gpui::Image::from_bytes(
-            gpui::ImageFormat::Png,
-            png.into_inner(),
-        )));
+        let image = crate::primitives::favicon::favicon_from_rgba(pixels);
+        let favicon = Favicon::Image(image);
         let grey_sidebar = [ardia_theme::RgbaColor::hex(0x606060); 2];
         assert_eq!(favicon_lift_on(&look, &favicon, grey_sidebar).chip, None);
         let pill = surfaces_under(&look, &[gpui::rgb(0x141617).into()]);

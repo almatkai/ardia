@@ -198,6 +198,11 @@ impl Manager {
     }
 
     #[cfg(test)]
+    pub(super) fn folder_watcher(&self) -> Option<Arc<crate::folder_watch::FolderWatcher>> {
+        self.folder_watch.lock().clone()
+    }
+
+    #[cfg(test)]
     pub fn settled(&self) -> bool {
         self.pending_work.load(Ordering::Acquire) == 0
     }
@@ -463,16 +468,17 @@ impl Manager {
         if self.refuses_in_safe_mode() {
             return Some(super::safe_mode::SAFE_MODE_ON);
         }
-        let Some(manifest) = self.manifest(id) else {
+        if self.manifest(id).is_none() {
             return Some("Couldn't load plugin.json. Check Settings › Plugins for details.");
-        };
-        let book = self.book.lock();
-        let Some(grants) = book.get(id).filter(|grants| !grants.approved.is_empty()) else {
-            return Some(
-                "Not approved. In Settings › Plugins, review What it gets and turn the plugin on.",
-            );
-        };
-        grants::needs_review(&manifest, Some(grants)).then_some(super::migrate::CHANGED_SINCE)
+        }
+        let approved = self
+            .book
+            .lock()
+            .get(id)
+            .is_some_and(|grants| !grants.approved.is_empty());
+        (!approved).then_some(
+            "Not approved. In Settings › Plugins, review What it gets and turn the plugin on.",
+        )
     }
 
     pub fn running(&self, id: &str) -> Option<Arc<PluginCtx>> {
@@ -546,6 +552,7 @@ impl Manager {
         if !effective.enabled {
             return Err("it's turned off or asks for new access".into());
         }
+        self.refresh_official_approval(id, &manifest, launch_pin.is_some());
         let storage_dir = host::storage::storage_dir(&self.config.data_dir, id);
         std::fs::create_dir_all(&storage_dir).map_err(|error| {
             format!("Couldn't create the plugin's storage folder. Check its permissions. {error}")
