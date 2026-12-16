@@ -130,7 +130,7 @@ fn every_floating_card_rests_one_even_inset_from_the_window_with_a_concentric_co
             near(gap.left, gap.top) && near(gap.top, gap.bottom),
             "{case}: {gap:?}"
         );
-        let want_radius = (input.window_radius.max(laid.frame.inset) - gap.left).max(0.0);
+        let want_radius = concentric_radius(input.window_radius, gap.left);
         assert!(
             near(gap.radius, want_radius),
             "{case}: the floating corner {} is not concentric (want {want_radius})",

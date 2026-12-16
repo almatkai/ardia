@@ -105,11 +105,14 @@ Measured materials (our own non-activating panels over solid backdrops; sRGB; ac
   sides, in Little Ardia below its bar, and to the floating sidebar (the peek), which sits `max(1, frame)` from the window's left, top and bottom, so it lines up with the card at every frame and keeps 1 pt off the edges at 0 (#3381);
   split panes and the extension side panel sit `max(frame, 2)` apart, so two panes still read as two edge to edge.
   Docked beside the sidebar the card starts at the sidebar's edge for any frame up to 9 (the sidebar's rows keep their
-  9 pt), and `frame - 9` past it above that. The page's corner is concentric with the window's (#7055): `max(0, R - frame)`, where R is the corner the window is
+  9 pt), and `frame - 9` past it above that. The page's corner is concentric with the window's (#7055) down to a 10 pt floor: `max(R - frame, min(10, R))`, where R is the corner the window is
   drawn with, read per window from AppKit's public `effectiveCornerRadii` (16 pt on macOS 27; 16 where it can't be
   read, before macOS 27 and on Linux and Windows), each window keeping its last windowed corner for full screen. The
-  frame-0 split focus ring follows the window's current shape instead, so it goes square in native full screen. 0 edge to edge, where the window's own corner rounds the square page; 15 / 12 / 7 / 4 pt at 1 / 4 / 9
-  / 12 on a 16 pt window. The peek's is `R - its side`, so its corners nest in the window's too. Native page masks,
+  frame-0 split focus ring follows the window's current shape instead, so it goes square in native full screen. 0 edge to edge, where the window's own corner rounds the square page; 15 / 12 / 10 / 10 pt at 1 / 4 / 9
+  / 12 on a 16 pt window. The floor (owner, 2026-12-16) keeps a wide frame from squaring the card off: strictly
+  concentric, a 12 pt frame left a 4 pt corner that read as sharp next to the window's 16 pt one, where Arc keeps about
+  10 pt. Past 6 pt the gap at the corner's diagonal grows a little wider than at the edges, which reads better than a
+  near-square card. The peek's is the same formula with its side as the gap, so its corners nest in the window's too. Native page masks,
   split panes and their focus ring, Little Ardia's bottom corners (its top corners keep at least 6 pt under the bar)
   and onboarding's mock window use the same formula (`PageFrame::concentric` in `crates/ardia-theme/src/layout.rs`). The traffic lights stay 21 pt below the
   card's top (y = frame + 21; the compact toolbar lifts them as before). The sidebar's header and its first row rise by
