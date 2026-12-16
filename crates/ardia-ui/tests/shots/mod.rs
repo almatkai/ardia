@@ -11,6 +11,7 @@ mod input;
 mod link_drop;
 mod little_ardia;
 mod media_pill;
+mod people_icons;
 mod pinned_fold;
 mod plugin_tabs;
 mod plugins;
@@ -528,6 +529,10 @@ pub fn main() {
         (
             "pinned-fold-hover",
             pinned_fold::shoot_the_hovered_divider_under_a_space_row,
+        ),
+        (
+            "people-icons",
+            people_icons::shoot_the_profile_icon_button_in_settings,
         ),
     ];
     if let Ok(only) = std::env::var("ARDIA_SHOT_ONLY") {
