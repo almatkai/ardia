@@ -2218,6 +2218,7 @@ pub fn floating_sidebar(
     keep_vibrancy_active: bool,
     window_controls: Vec<AnyElement>,
     painted_backdrop: Option<crate::window::backdrop_fallback::PanelFallback>,
+    window_art: Option<peek_backdrop::WindowArt>,
 ) -> AnyElement {
     drag::note_sidebar(c.window.id.as_str(), Some((rect.x, rect.w)));
     let radius = c.layout.frame.peek.radius;
@@ -2236,6 +2237,7 @@ pub fn floating_sidebar(
             radius,
             keep_active: keep_vibrancy_active,
             painted: painted_backdrop,
+            window_art,
         },
         sidebar_body(c),
     )

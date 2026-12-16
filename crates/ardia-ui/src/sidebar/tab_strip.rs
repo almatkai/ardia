@@ -4538,6 +4538,7 @@ pub fn peek_controls_room(count: usize, frame: crate::window::caption_buttons::W
 pub struct StripPeekSurface {
     pub keep_active: bool,
     pub painted: Option<crate::window::backdrop_fallback::PanelFallback>,
+    pub window_art: Option<crate::sidebar::peek_backdrop::WindowArt>,
     pub reduce_motion: bool,
 }
 
@@ -4655,6 +4656,7 @@ pub fn strip_peek(c: &Chrome, controls: Vec<AnyElement>, surface: StripPeekSurfa
                         radius,
                         keep_active: surface.keep_active,
                         painted: surface.painted,
+                        window_art: surface.window_art,
                     },
                     div()
                         .absolute()
