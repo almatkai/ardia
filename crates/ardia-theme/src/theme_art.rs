@@ -246,8 +246,6 @@ fn rgb([a, b, c]: [f64; 3]) -> [f64; 3] {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArtSidebar {
-    pub fraction: f64,
-    pub shade: crate::RgbaColor,
     pub tint: [crate::RgbaColor; 2],
     pub dark_ink: bool,
 }
@@ -273,12 +271,12 @@ impl ThemeArt {
                 ]);
             }
         }
-        let shade_for = |dark_ink: bool| {
-            let shade = if dark_ink { 1.0 } else { 0.0 };
+        let lift_needed = |dark_ink: bool| {
+            let lift = if dark_ink { 1.0 } else { 0.0 };
             let passes = |alpha: f64| {
                 samples.iter().all(|c| {
                     let l = crate::color::unit_relative_luminance(
-                        c.map(|v| v * (1.0 - alpha) + shade * alpha),
+                        c.map(|v| v * (1.0 - alpha) + lift * alpha),
                     );
                     if dark_ink {
                         (l + 0.05) / 0.05 >= 4.5
@@ -301,18 +299,15 @@ impl ThemeArt {
             }
             hi
         };
-        let light_shade = shade_for(true);
-        let dark_shade = shade_for(false);
+        let for_dark_ink = lift_needed(true);
+        let for_light_ink = lift_needed(false);
         let dark_ink = match previous_dark_ink {
-            Some(true) => light_shade <= dark_shade + 0.04,
-            Some(false) => light_shade + 0.04 < dark_shade,
-            None => light_shade < dark_shade,
+            Some(true) => for_dark_ink <= for_light_ink + 0.04,
+            Some(false) => for_dark_ink + 0.04 < for_light_ink,
+            None => for_dark_ink < for_light_ink,
         };
-        let alpha = if dark_ink { light_shade } else { dark_shade };
-        let shade = if dark_ink { 1.0 } else { 0.0 };
         let mut tint = [crate::RgbaColor::WHITE, crate::RgbaColor::BLACK];
         for c in samples {
-            let c = c.map(|v| v * (1.0 - alpha) + shade * alpha);
             let c = crate::RgbaColor::new(c[0] as f32, c[1] as f32, c[2] as f32, 1.0);
             if c.luminance() < tint[0].luminance() {
                 tint[0] = c;
@@ -321,11 +316,6 @@ impl ThemeArt {
                 tint[1] = c;
             }
         }
-        ArtSidebar {
-            fraction,
-            shade: crate::RgbaColor::new(shade as f32, shade as f32, shade as f32, alpha as f32),
-            tint,
-            dark_ink,
-        }
+        ArtSidebar { tint, dark_ink }
     }
 }

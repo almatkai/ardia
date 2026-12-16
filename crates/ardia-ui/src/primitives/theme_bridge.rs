@@ -122,10 +122,7 @@ pub(crate) fn backdrop_gradients_with_photo(
     };
     if let Some(art) = &custom.art {
         return BackdropGradients {
-            raster: Some(match &custom.sidebar {
-                Some(sidebar) => crate::theme_mesh::shaded(art, size, sidebar, path),
-                None => crate::theme_mesh::layers(art, size, path),
-            }),
+            raster: Some(crate::theme_mesh::layers(art, size, path)),
             base: Some(gpui::BackdropGradient::even(
                 &[gpui::Rgba::default()],
                 [0.0, 0.0],

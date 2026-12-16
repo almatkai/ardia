@@ -253,7 +253,6 @@ pub fn peek_backdrop(
 #[derive(Clone)]
 pub struct WindowArt {
     pub raster: Arc<BackdropRaster>,
-    pub shaded: bool,
 }
 
 fn art_cut(
@@ -262,15 +261,11 @@ fn art_cut(
     window: [f32; 2],
     panel: Rect,
 ) -> Option<Arc<BackdropRaster>> {
-    let custom = treatment
+    treatment
         .custom
         .as_ref()
         .filter(|custom| custom.art.is_some())?;
-    let cut = crate::theme_mesh::cropped(&art.raster, panel_span(window, panel))?;
-    Some(match custom.sidebar.as_ref().filter(|_| !art.shaded) {
-        Some(sidebar) => crate::theme_mesh::shaded_across(&cut, sidebar),
-        None => cut,
-    })
+    crate::theme_mesh::cropped(&art.raster, panel_span(window, panel))
 }
 
 pub fn panel_span([width, height]: [f32; 2], panel: Rect) -> [f32; 4] {
@@ -433,10 +428,8 @@ mod tests {
         WindowTreatment::custom(custom, true)
     }
 
-    fn white_shade(alpha: f32) -> ardia_theme::theme_art::ArtSidebar {
+    fn dark_ink_sidebar() -> ardia_theme::theme_art::ArtSidebar {
         ardia_theme::theme_art::ArtSidebar {
-            fraction: 0.1,
-            shade: ardia_theme::RgbaColor::new(1.0, 1.0, 1.0, alpha),
             tint: [ardia_theme::RgbaColor::WHITE, ardia_theme::RgbaColor::BLACK],
             dark_ink: true,
         }
@@ -469,7 +462,6 @@ mod tests {
         let raster = striped_window(200, 100);
         let art = WindowArt {
             raster: Arc::clone(&raster),
-            shaded: true,
         };
         let backdrop = peek_backdrop(&art_treatment(None), true, window, panel, Some(&art));
         let shown = backdrop.layers.gradients.raster.expect("the art raster");
@@ -480,33 +472,25 @@ mod tests {
     }
 
     #[test]
-    fn a_floating_panel_over_an_unshaded_window_shades_its_whole_width() {
+    fn a_floating_panel_shows_the_art_unshaded_under_sidebar_ink() {
         let window = [1000.0, 500.0];
         let panel = Rect::new(4.0, 4.0, 240.0, 492.0);
         let raster = striped_window(200, 100);
-        let plain = |shaded| {
-            peek_backdrop(
-                &art_treatment(Some(white_shade(0.5))),
-                true,
-                window,
-                panel,
-                Some(&WindowArt {
-                    raster: Arc::clone(&raster),
-                    shaded,
-                }),
-            )
-            .layers
-            .gradients
-            .raster
-            .expect("the art raster")
-        };
-        let over_shaded_window = plain(true);
-        let over_floating_window = plain(false);
-        let last = over_floating_window.width - 1;
-        let lifted = |row: &BackdropRaster, col| row.rgba[(50 * row.width + col) * 4 + 1];
-        assert_eq!(lifted(&over_shaded_window, last), 0);
-        assert!(lifted(&over_floating_window, 0) >= 127);
-        assert!(lifted(&over_floating_window, last) >= 127);
+        let shown = peek_backdrop(
+            &art_treatment(Some(dark_ink_sidebar())),
+            true,
+            window,
+            panel,
+            Some(&WindowArt {
+                raster: Arc::clone(&raster),
+            }),
+        )
+        .layers
+        .gradients
+        .raster
+        .expect("the art raster");
+        let cut = crate::theme_mesh::cropped(&raster, panel_span(window, panel)).expect("a cut");
+        assert_eq!(shown.rgba, cut.rgba);
     }
 
     #[test]

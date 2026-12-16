@@ -83,7 +83,6 @@ pub struct ThemeStyler {
     wheel_drag: bool,
     dirty: bool,
     shuffle: u64,
-    sidebar_dark_ink: Option<bool>,
     emit: Emit,
     p: Palette,
     focus: FocusHandle,
@@ -127,7 +126,6 @@ impl ThemeStyler {
             wheel_drag: false,
             dirty: false,
             shuffle: 0x9e3779b97f4a7c15,
-            sidebar_dark_ink: None,
             emit,
             p,
             focus,
@@ -1055,32 +1053,12 @@ impl ThemeStyler {
     }
 
     fn preview(&mut self, size: [f32; 2], scale: f32) -> Arc<gpui::Image> {
-        let dark = self
-            .theme
-            .shown(self.target.app_dark, self.target.source())
-            .dark;
-        let under = ardia_theme::profile_theme::backdrop_under_grey(
-            self.theme.look.underlay_alpha(dark),
-            dark,
-        );
-        let sidebar = self.art.sidebar(
-            self.aspect,
-            f64::from(self.sidebar / size[0].max(1.0)),
-            under,
-            self.sidebar_dark_ink,
-        );
-        self.sidebar_dark_ink = Some(sidebar.dark_ink);
         let path = self
             .art
             .photo
             .as_ref()
             .and_then(|photo| self.host.theme_photo_path(&photo.file));
-        let raster = crate::theme_mesh::shaded(
-            &self.art,
-            size.map(|v| v * scale),
-            &sidebar,
-            path.as_deref(),
-        );
+        let raster = crate::theme_mesh::layers(&self.art, size.map(|v| v * scale), path.as_deref());
         if let Some((key, image)) = &self.image
             && Arc::ptr_eq(key, &raster)
         {

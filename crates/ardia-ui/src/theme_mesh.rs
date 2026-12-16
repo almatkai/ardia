@@ -11,18 +11,12 @@ mod photo;
 use ardia_theme::theme_art::ThemeArt;
 use gpui::BackdropRaster;
 
-type ShadedEntry = (
-    Arc<BackdropRaster>,
-    ardia_theme::theme_art::ArtSidebar,
-    Arc<BackdropRaster>,
-);
 type ImageEntry = (Arc<BackdropRaster>, Arc<gpui::Image>);
 type RasterEntry = (ThemeArt, [usize; 2], Arc<BackdropRaster>);
 type LayerEntry = (ThemeArt, [usize; 2], Option<PathBuf>, Arc<BackdropRaster>);
 type CropEntry = (Arc<BackdropRaster>, [u32; 4], Arc<BackdropRaster>);
 
 thread_local! {
-    static SHADED: RefCell<Vec<ShadedEntry>> = const { RefCell::new(Vec::new()) };
     static IMAGES: RefCell<Vec<ImageEntry>> = const { RefCell::new(Vec::new()) };
     static CACHE: RefCell<Vec<RasterEntry>> = const { RefCell::new(Vec::new()) };
     static MESHES: RefCell<Vec<RasterEntry>> = const { RefCell::new(Vec::new()) };
@@ -273,65 +267,6 @@ pub fn image(raster: Arc<BackdropRaster>) -> Arc<gpui::Image> {
             crate::theme_editor::bmp(raster.width, raster.height, &bgra),
         ));
         remember(&mut images, (raster, Arc::clone(&image)), 4);
-        image
-    })
-}
-
-pub fn shaded(
-    art: &ThemeArt,
-    size: [f32; 2],
-    sidebar: &ardia_theme::theme_art::ArtSidebar,
-    path: Option<&Path>,
-) -> Arc<BackdropRaster> {
-    shade(layers(art, size, path), sidebar)
-}
-
-pub fn shaded_across(
-    base: &Arc<BackdropRaster>,
-    sidebar: &ardia_theme::theme_art::ArtSidebar,
-) -> Arc<BackdropRaster> {
-    shade(
-        Arc::clone(base),
-        &ardia_theme::theme_art::ArtSidebar {
-            fraction: 1.0,
-            ..sidebar.clone()
-        },
-    )
-}
-
-fn shade(
-    base: Arc<BackdropRaster>,
-    sidebar: &ardia_theme::theme_art::ArtSidebar,
-) -> Arc<BackdropRaster> {
-    if sidebar.shade.a == 0.0 {
-        return base;
-    }
-    SHADED.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if let Some((_, _, image)) = cache
-            .iter()
-            .find(|(key, shade, _)| Arc::ptr_eq(key, &base) && shade == sidebar)
-        {
-            return Arc::clone(image);
-        }
-        let mut image = (*base).clone();
-        let shade = sidebar.shade;
-        for row in 0..image.height {
-            for col in 0..image.width {
-                if (col as f64 + 0.5) / image.width as f64 > sidebar.fraction {
-                    continue;
-                }
-                let i = (row * image.width + col) * 4;
-                for (channel, value) in [shade.r, shade.g, shade.b, 1.0].into_iter().enumerate() {
-                    image.rgba[i + channel] = (f32::from(image.rgba[i + channel]) * (1.0 - shade.a)
-                        + value * shade.a * 255.0)
-                        .round()
-                        .clamp(0.0, 255.0) as u8;
-                }
-            }
-        }
-        let image = Arc::new(image);
-        remember(&mut cache, (base, sidebar.clone(), Arc::clone(&image)), 6);
         image
     })
 }
