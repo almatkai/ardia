@@ -266,21 +266,21 @@ fn art_keeps_its_colors_when_the_app_appearance_changes() {
 }
 
 #[test]
-fn sidebar_shading_guarantees_contrast_and_keeps_ink_near_a_tie() {
+fn the_sidebar_ink_reads_over_the_unshaded_art_and_keeps_ink_near_a_tie() {
     let art = art();
     let treatment = art.sidebar(1.5, 0.3, 0.16, None);
-    let ink = if treatment.dark_ink {
-        ardia_theme::RgbaColor::BLACK
-    } else {
-        ardia_theme::RgbaColor::WHITE
+    let [darkest, lightest] = treatment.tint;
+    assert!(darkest.luminance() <= lightest.luminance());
+    let worst = |ink: ardia_theme::RgbaColor| {
+        ink.contrast_ratio(darkest)
+            .min(ink.contrast_ratio(lightest))
     };
-    assert!(
-        treatment
-            .tint
-            .into_iter()
-            .all(|surface| ink.contrast_ratio(surface) >= 4.499)
-    );
-    assert!((0.0..=1.0).contains(&treatment.shade.a));
+    let (chosen, other) = if treatment.dark_ink {
+        (ardia_theme::RgbaColor::BLACK, ardia_theme::RgbaColor::WHITE)
+    } else {
+        (ardia_theme::RgbaColor::WHITE, ardia_theme::RgbaColor::BLACK)
+    };
+    assert!(worst(chosen) >= worst(other));
     let mut neutral = art;
     neutral.points.truncate(1);
     neutral.points[0].color = ThemeColor::new(0.46, 0.46, 0.46, 1.0);

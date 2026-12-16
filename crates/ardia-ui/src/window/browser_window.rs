@@ -736,7 +736,6 @@ impl BrowserWindowView {
     fn window_art(&self) -> Option<crate::sidebar::peek_backdrop::WindowArt> {
         Some(crate::sidebar::peek_backdrop::WindowArt {
             raster: self.backdrop.gradients().raster?,
-            shaded: self.look.shades_sidebar_column(),
         })
     }
 
