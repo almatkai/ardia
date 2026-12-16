@@ -73,7 +73,6 @@ fn person_item(
     )
     .verbatim()
     .checked(selected)
-    .icon(Icon::Person)
     .msg(Msg::Store(Action::SetSpacePerson {
         window: window.id.clone(),
         space: space.clone(),
