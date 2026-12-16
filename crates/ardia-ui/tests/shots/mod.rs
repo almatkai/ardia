@@ -11,6 +11,7 @@ mod input;
 mod link_drop;
 mod little_ardia;
 mod media_pill;
+mod pinned_fold;
 mod plugin_tabs;
 mod plugins;
 mod settings;
@@ -519,6 +520,10 @@ pub fn main() {
         (
             "classic-strip-peek",
             edge_reveal::film_the_classic_strip_peeking_from_the_top_edge,
+        ),
+        (
+            "pinned-fold-hover",
+            pinned_fold::shoot_the_hovered_divider_under_a_space_row,
         ),
     ];
     if let Ok(only) = std::env::var("ARDIA_SHOT_ONLY") {
