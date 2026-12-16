@@ -525,3 +525,92 @@ fn a_space_copy_saved_without_favorites_joins_them_on_load() {
     assert!(!back.profiles[&other].share_top_apps);
     check_invariants(&back);
 }
+
+fn tiles_of(w: &World, profile: &ProfileId) -> Vec<String> {
+    let mut urls: Vec<String> = w
+        .state
+        .tabs
+        .values()
+        .filter(|t| t.profile_id == *profile && t.pin.as_ref().is_some_and(TabPin::is_tile))
+        .map(|t| t.url.clone())
+        .collect();
+    urls.sort();
+    urls
+}
+
+fn pin_new(w: &mut World, win: &WindowId, url: &str, pin: TabPin) {
+    w.act(Action::NewTab {
+        window: win.clone(),
+        tab: NewTab {
+            url: Some(url.into()),
+            pin: Some(pin),
+            ..NewTab::default()
+        },
+    });
+}
+
+#[test]
+fn following_tabs_brings_pins_and_tabs_but_keeps_each_persons_favourites() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other,
+        other_person,
+    } = setup();
+    turn_on(&mut w, "spaceTabsFollowProfile");
+    w.act(Action::SwitchProfile {
+        window: win.clone(),
+        profile: other.clone(),
+    });
+    pin_new(&mut w, &win, "https://popcorn.test/", TabPin::TILE);
+    w.act(Action::SwitchProfile {
+        window: win.clone(),
+        profile: home.clone(),
+    });
+    pin_new(&mut w, &win, "https://video.test/", TabPin::TILE);
+    pin_new(&mut w, &win, "https://chat.test/", TabPin::TILE);
+    pin_new(&mut w, &win, "https://pinned.test/", TabPin::Row);
+    w.open_tab(&win, "https://reading.test/");
+    let home_favourites = tiles_of(&w, &home);
+    let max_favourites = tiles_of(&w, &other);
+    assert_eq!(max_favourites, vec!["https://popcorn.test/".to_owned()]);
+
+    let twin = switch_person(&mut w, &win, &home, &other_person);
+    assert_eq!(w.state.windows[&win].profile_id, twin);
+    assert_eq!(
+        tiles_of(&w, &twin),
+        max_favourites,
+        "the space shows its new person's favourites"
+    );
+    let twin_urls = urls_of(&w, &twin);
+    for url in ["https://pinned.test/", "https://reading.test/"] {
+        assert!(
+            twin_urls.contains(&url.to_owned()),
+            "{url} follows into {twin_urls:?}"
+        );
+    }
+    assert!(
+        w.state
+            .tabs
+            .values()
+            .any(|t| t.profile_id == twin && t.pin == Some(TabPin::Row)),
+        "the pinned row stays pinned"
+    );
+    assert_eq!(
+        tiles_of(&w, &other),
+        max_favourites,
+        "the person's other space keeps its favourites"
+    );
+    assert_eq!(
+        tiles_of(&w, &home),
+        home_favourites,
+        "the first person keeps theirs"
+    );
+
+    switch_person(&mut w, &win, &twin, "");
+    assert_eq!(w.state.windows[&win].profile_id, home);
+    assert_eq!(tiles_of(&w, &home), home_favourites);
+    assert_eq!(tiles_of(&w, &other), max_favourites);
+    check_invariants(&w.state);
+}

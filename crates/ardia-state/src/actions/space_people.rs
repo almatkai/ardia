@@ -1,4 +1,4 @@
-use super::pin_mirror::{Section, key_field, section_of};
+use super::pin_mirror::{Section, is_top_app_item, key_field, section_of, top_app_items};
 use super::*;
 use crate::ids::DEFAULT_PROFILE_ID;
 use crate::people::{self, PersonMeta};
@@ -244,9 +244,13 @@ impl Tx<'_> {
         if w.kind != WindowKind::Main {
             return;
         }
-        let pinned = section_of(self.s, &w, from);
-        self.adopt_matching_pages(&pinned, &section_of(self.s, &w, to));
-        self.conform(window, to, &pinned);
+        let mut pinned = section_of(self.s, &w, from);
+        pinned.items.retain(|item| !is_top_app_item(item));
+        let own = section_of(self.s, &w, to);
+        self.adopt_matching_pages(&pinned, &own);
+        let mut wanted = pinned.clone();
+        wanted.items.splice(0..0, top_app_items(&own));
+        self.conform(window, to, &wanted);
         self.follow_list(window, from, to);
         let active = w
             .active_tab_ids
