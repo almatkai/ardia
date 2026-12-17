@@ -429,7 +429,7 @@ settings! {
     developer_mode_sites: "developerModeSites" => IndexMap<String, bool> = IndexMap::new(), any, true;
     auto_picture_in_picture: "autoPictureInPicture" => bool = true, any, true;
     pip_close_pauses_video: "pipClosePausesVideo" => bool = false, any, true;
-    playing_now_across_profiles: "playingNowAcrossProfiles" => bool = false, any, true;
+    playing_now_across_profiles: "playingNowAcrossProfiles" => bool = true, any, true;
     sidebar_media_controls: "sidebarMediaControls" => bool = true, any, true;
     command_scroll_zoom: "commandScrollZoom" => bool = true, any, true;
     default_page_zoom: "defaultPageZoom" => f64 = 1.0, valid_default_page_zoom, false;

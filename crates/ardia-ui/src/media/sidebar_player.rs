@@ -1502,9 +1502,13 @@ fn forget_shown(c: &Chrome, profile: &ProfileId, motion_key: &str) {
     }
 }
 
+fn hides_card_while_creating(c: &Chrome) -> bool {
+    crate::sidebar::create_slide::active(c.window.id.as_str())
+}
+
 pub fn sidebar_player(c: &Chrome, profile: &ProfileId, docked: bool) -> Option<AnyElement> {
     let window = c.window.id.as_str();
-    if shares_card(c) {
+    if shares_card(c) || hides_card_while_creating(c) {
         return reserved_slot(c, profile, docked);
     }
     let key = format!("sidebar-player:{window}:{profile}");

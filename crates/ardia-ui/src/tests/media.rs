@@ -1,5 +1,5 @@
 use ardia_state::model::TabPin;
-use ardia_state::{Action, TabId};
+use ardia_state::{Action, ProfileId, TabId};
 use gpui::AppContext as _;
 use gpui::TestAppContext;
 
@@ -1243,4 +1243,205 @@ fn the_share_bar_offers_share_this_tab_instead_only_for_a_switchable_share(
         assert!(browser.bounds(cx, "share-bar").is_some());
         assert_eq!(browser.bounds(cx, "share-instead").is_some(), switchable);
     }
+}
+
+fn create_space_over_playing_music(cx: &mut TestAppContext, across_spaces: bool) {
+    let _clock = super::support::SteppedClock::start();
+    let browser = Browser::open(cx);
+    gpui::VisualTestContext::from_window(browser.handle.into(), cx).composite_mac_glass(true);
+    crate::look::note_liquid_glass_available(true);
+    browser.act(
+        cx,
+        Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new()
+                .set("interfaceStyle", "glass")
+                .set("playingNowAcrossProfiles", across_spaces),
+            from_sync: false,
+        },
+    );
+    let first = browser.active();
+    let music = browser.new_tab(cx, "https://music.example.com/play");
+    browser.act(cx, Action::ActivateTab { tab: music.clone() });
+    browser
+        .host
+        .set_now_playing(&music, Some(playing()), crate::media::mini_player::now_ms());
+    browser.act(cx, Action::ActivateTab { tab: first });
+    if across_spaces {
+        browser.act(
+            cx,
+            Action::CreateProfile {
+                name: "Work".into(),
+                color: Some(ardia_theme::ProfileColor::Green),
+                icon: None,
+            },
+        );
+        super::support::share_spaces(&browser.host);
+    }
+    browser.redraw(cx);
+    browser.settle_rows(cx);
+    let resting = browser.bounds(cx, "sidebar-player").expect("the player");
+    let person =
+        ardia_state::people::person_of(&browser.state(), &super::support::profile_of(&browser))
+            .expect("a person")
+            .key;
+    super::support::send_and_park(
+        &browser,
+        cx,
+        crate::msg::Msg::People(crate::profiles::layer::PeopleMsg::CreateSpace(person)),
+    );
+    let mut frames = 0;
+    while crate::sidebar::create_slide::frame(
+        browser.window.as_str(),
+        browser.state().sidebar_width(None),
+    )
+    .is_some_and(|draft| draft.progress < 1.0)
+    {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(16));
+        browser.redraw(cx);
+        assert_eq!(
+            browser.bounds(cx, "sidebar-player"),
+            None,
+            "the player hides from the first frame of the slide"
+        );
+        assert!(
+            glass_over(&browser, cx, resting).is_empty(),
+            "no glass is left where the player was on frame {frames}"
+        );
+        frames += 1;
+        assert!(frames < 200, "the create slide settles");
+    }
+    let pages = browser.bounds(cx, "sidebar-pages").expect("the pages");
+    let cancel = browser
+        .bounds(cx, "create-cancel")
+        .expect("the cancel button");
+    assert!(
+        f32::from(pages.bottom() - cancel.bottom()) < 1.0,
+        "the buttons sit at the bottom of the form: {cancel:?} in {pages:?}"
+    );
+    browser.keys(cx, "escape");
+    for _ in 0..80 {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(16));
+        browser.redraw(cx);
+    }
+    assert!(!crate::sidebar::create_slide::active(
+        browser.window.as_str()
+    ));
+    assert_eq!(
+        browser.bounds(cx, "sidebar-player"),
+        Some(resting),
+        "the player comes back in its place after Cancel"
+    );
+}
+
+fn glass_over(
+    browser: &Browser,
+    cx: &mut TestAppContext,
+    area: gpui::Bounds<gpui::Pixels>,
+) -> Vec<u64> {
+    use gpui::AppContext as _;
+    cx.update_window(browser.handle.into(), |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        let scale = window.scale_factor();
+        window
+            .rendered_scene()
+            .liquid_glass_regions
+            .iter()
+            .filter(|region| {
+                let top = region.bounds.origin.y.0 / scale;
+                let bottom = top + region.bounds.size.height.0 / scale;
+                top < f32::from(area.bottom()) && bottom > f32::from(area.top())
+            })
+            .map(|region| region.id)
+            .collect()
+    })
+    .expect("open")
+}
+
+#[gpui::test]
+fn creating_a_space_hides_a_spaces_player_without_a_trace(cx: &mut TestAppContext) {
+    create_space_over_playing_music(cx, false);
+}
+
+#[gpui::test]
+fn creating_a_space_hides_the_shared_player_without_a_trace(cx: &mut TestAppContext) {
+    create_space_over_playing_music(cx, true);
+}
+
+#[test]
+fn the_player_follows_every_space_by_default() {
+    assert!(ardia_state::settings::Settings::default().playing_now_across_profiles);
+}
+
+fn switch_space(cx: &mut TestAppContext, browser: &Browser, profile: &ProfileId) {
+    browser.act(
+        cx,
+        Action::SwitchProfile {
+            window: browser.window.clone(),
+            profile: profile.clone(),
+        },
+    );
+    for _ in 0..40 {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(20));
+        browser.redraw(cx);
+    }
+}
+
+fn player_stays_across_spaces(cx: &mut TestAppContext, new_person: bool) {
+    let _clock = super::support::SteppedClock::start();
+    let browser = Browser::open(cx);
+    let first = browser.active();
+    let home = super::support::profile_of(&browser);
+    let music = browser.new_tab(cx, "https://music.example.com/play");
+    browser.act(cx, Action::ActivateTab { tab: music.clone() });
+    browser
+        .host
+        .set_now_playing(&music, Some(playing()), crate::media::mini_player::now_ms());
+    browser.act(cx, Action::ActivateTab { tab: first });
+    if new_person {
+        browser.act(
+            cx,
+            Action::CreateProfile {
+                name: "Work".into(),
+                color: Some(ardia_theme::ProfileColor::Green),
+                icon: None,
+            },
+        );
+    } else {
+        let person = ardia_state::people::person_of(&browser.state(), &home)
+            .unwrap()
+            .key;
+        browser.act(
+            cx,
+            Action::CreateSpace {
+                person,
+                name: "Second".into(),
+            },
+        );
+    }
+    browser.redraw(cx);
+    browser.settle_rows(cx);
+    let other = browser
+        .state()
+        .profile_order
+        .iter()
+        .find(|p| **p != home)
+        .cloned()
+        .unwrap();
+    switch_space(cx, &browser, &other);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+    switch_space(cx, &browser, &home);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+    switch_space(cx, &browser, &other);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+}
+
+#[gpui::test]
+fn the_player_stays_when_switching_to_another_space(cx: &mut TestAppContext) {
+    player_stays_across_spaces(cx, false);
+}
+
+#[gpui::test]
+fn the_player_stays_when_switching_to_another_persons_space(cx: &mut TestAppContext) {
+    player_stays_across_spaces(cx, true);
 }
