@@ -450,6 +450,7 @@ pub fn migrate_session(doc: &mut Map<String, Value>, from: u64) -> bool {
             11 => {
                 profile_containers(doc);
                 container_indicator(doc);
+                without_untouched_setting(doc, "playingNowAcrossProfiles", Value::Bool(false));
             }
             _ => return false,
         }
@@ -602,5 +603,20 @@ mod tests {
             kept["settings"]["littleArdiaOpensNewTabLinks"],
             json!(false)
         );
+    }
+
+    #[test]
+    fn an_untouched_per_profile_player_follows_every_space_but_a_chosen_one_stays() {
+        let doc = migrated(
+            json!({"version": 11, "settings": {"playingNowAcrossProfiles": false}, "settingsMeta": {"chosen": ["theme"], "inferred": []}}),
+            11,
+        );
+        assert!(doc["settings"].get("playingNowAcrossProfiles").is_none());
+        assert_eq!(doc["settingsMeta"]["chosen"], json!(["theme"]));
+        let kept = migrated(
+            json!({"version": 11, "settings": {"playingNowAcrossProfiles": false}, "settingsMeta": {"chosen": ["playingNowAcrossProfiles"], "inferred": []}}),
+            11,
+        );
+        assert_eq!(kept["settings"]["playingNowAcrossProfiles"], json!(false));
     }
 }

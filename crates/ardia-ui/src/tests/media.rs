@@ -1,5 +1,5 @@
 use ardia_state::model::TabPin;
-use ardia_state::{Action, TabId};
+use ardia_state::{Action, ProfileId, TabId};
 use gpui::TestAppContext;
 
 use super::support::leak;
@@ -1258,4 +1258,77 @@ fn creating_a_space_hides_the_shared_player_without_a_trace(cx: &mut TestAppCont
 #[test]
 fn the_player_follows_every_space_by_default() {
     assert!(ardia_state::settings::Settings::default().playing_now_across_profiles);
+}
+
+fn switch_space(cx: &mut TestAppContext, browser: &Browser, profile: &ProfileId) {
+    browser.act(
+        cx,
+        Action::SwitchProfile {
+            window: browser.window.clone(),
+            profile: profile.clone(),
+        },
+    );
+    for _ in 0..40 {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(20));
+        browser.redraw(cx);
+    }
+}
+
+fn player_stays_across_spaces(cx: &mut TestAppContext, new_person: bool) {
+    let _clock = super::support::SteppedClock::start();
+    let browser = Browser::open(cx);
+    let first = browser.active();
+    let home = super::support::profile_of(&browser);
+    let music = browser.new_tab(cx, "https://music.example.com/play");
+    browser.act(cx, Action::ActivateTab { tab: music.clone() });
+    browser
+        .host
+        .set_now_playing(&music, Some(playing()), crate::media::mini_player::now_ms());
+    browser.act(cx, Action::ActivateTab { tab: first });
+    if new_person {
+        browser.act(
+            cx,
+            Action::CreateProfile {
+                name: "Work".into(),
+                color: Some(ardia_theme::ProfileColor::Green),
+                icon: None,
+            },
+        );
+    } else {
+        let person = ardia_state::people::person_of(&browser.state(), &home)
+            .unwrap()
+            .key;
+        browser.act(
+            cx,
+            Action::CreateSpace {
+                person,
+                name: "Second".into(),
+            },
+        );
+    }
+    browser.redraw(cx);
+    browser.settle_rows(cx);
+    let other = browser
+        .state()
+        .profile_order
+        .iter()
+        .find(|p| **p != home)
+        .cloned()
+        .unwrap();
+    switch_space(cx, &browser, &other);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+    switch_space(cx, &browser, &home);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+    switch_space(cx, &browser, &other);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+}
+
+#[gpui::test]
+fn the_player_stays_when_switching_to_another_space(cx: &mut TestAppContext) {
+    player_stays_across_spaces(cx, false);
+}
+
+#[gpui::test]
+fn the_player_stays_when_switching_to_another_persons_space(cx: &mut TestAppContext) {
+    player_stays_across_spaces(cx, true);
 }
