@@ -2,6 +2,7 @@ mod boost_panel;
 mod command_bar;
 mod containers;
 mod copy_url;
+mod create_space;
 mod drag_and_drop;
 mod edge_reveal;
 mod favicons;
@@ -475,6 +476,10 @@ pub fn main() {
             sidebar::shoot_a_scrolled_arc_sidebar_with_its_field_hidden,
         ),
         ("sidebar-media-card", sidebar::shoot_the_sidebar_media_card),
+        (
+            "create-space-player",
+            create_space::shoot_the_player_under_the_create_space_form,
+        ),
         (
             "media-pill",
             media_pill::film_the_media_players_volume_pill_pip_and_artwork_corners,

@@ -1502,9 +1502,13 @@ fn forget_shown(c: &Chrome, profile: &ProfileId, motion_key: &str) {
     }
 }
 
+fn holds_card_still(c: &Chrome) -> bool {
+    shares_card(c) || crate::sidebar::create_slide::active(c.window.id.as_str())
+}
+
 pub fn sidebar_player(c: &Chrome, profile: &ProfileId, docked: bool) -> Option<AnyElement> {
     let window = c.window.id.as_str();
-    if shares_card(c) {
+    if holds_card_still(c) {
         return reserved_slot(c, profile, docked);
     }
     let key = format!("sidebar-player:{window}:{profile}");
@@ -1572,6 +1576,38 @@ pub fn shared_card(
     }
     let docked = docked_of(profile);
     let at = stationary_at(c, profile, slot, position);
+    let slide = (slot as f32 - position) * c.layout.sidebar_width;
+    let body = card(c, &key, key.clone(), docked, profile, players, at.visible);
+    Some(placed_card(c, profile, docked, slide, at, body))
+}
+
+pub fn create_card(c: &Chrome, profile: &ProfileId, docked: bool) -> Option<AnyElement> {
+    let key = motion_key(c.window.id.as_str(), profile, true);
+    let players = shown_players(c, profile);
+    if players.is_empty() {
+        end_seek(&format!("{key}:seek"));
+        crate::media::volume::end_drag(&key);
+        prune_pills(&key, |_| false);
+        return None;
+    }
+    let body = card(c, &key, key.clone(), docked, profile, players, true);
+    let still = Stationary {
+        visible: true,
+        dx: 0.0,
+        dy: 0.0,
+    };
+    Some(placed_card(c, profile, docked, 0.0, still, body))
+}
+
+fn placed_card(
+    c: &Chrome,
+    profile: &ProfileId,
+    docked: bool,
+    slide: f32,
+    at: Stationary,
+    body: AnyElement,
+) -> AnyElement {
+    let window = c.window.id.as_str();
     let width = c.layout.sidebar_width;
     let inset = ardia_theme::layout::sidebar::INSET;
     let below = if docked {
@@ -1579,11 +1615,10 @@ pub fn shared_card(
     } else {
         0.0
     };
-    let body = card(c, &key, key.clone(), docked, profile, players, at.visible);
     let placed = div()
         .id("sidebar-shared-player")
         .absolute()
-        .left(px(inset + (slot as f32 - position) * width + at.dx))
+        .left(px(inset + slide + at.dx))
         .w(px((width - 2.0 * inset).max(0.0)))
         .bottom(px(below))
         .pt(px(SLOT_PAD))
@@ -1596,20 +1631,22 @@ pub fn shared_card(
                 .child(body),
         )
         .into_any_element();
-    Some(
-        OnSlot {
-            slot: (window.to_owned(), profile.clone()),
-            card: placed,
-        }
-        .into_any_element(),
-    )
+    OnSlot {
+        slot: (window.to_owned(), profile.clone()),
+        card: placed,
+    }
+    .into_any_element()
 }
 
 pub fn step_shared_motion(c: &Chrome) {
     if !shares_card(c) {
         return;
     }
-    let key = motion_key(c.window.id.as_str(), &c.window.profile_id, true);
+    step_still_motion(c, &c.window.profile_id);
+}
+
+pub fn step_still_motion(c: &Chrome, profile: &ProfileId) {
+    let key = motion_key(c.window.id.as_str(), profile, true);
     stepped(&key, &key, crate::sidebar::motion_clock::now());
 }
 
