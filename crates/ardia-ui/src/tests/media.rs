@@ -1248,10 +1248,13 @@ fn the_share_bar_offers_share_this_tab_instead_only_for_a_switchable_share(
 fn create_space_over_playing_music(cx: &mut TestAppContext, across_spaces: bool) {
     let _clock = super::support::SteppedClock::start();
     let browser = Browser::open(cx);
+    gpui::VisualTestContext::from_window(browser.handle.into(), cx).composite_mac_glass(true);
+    crate::look::note_liquid_glass_available(true);
     browser.act(
         cx,
         Action::UpdateSettings {
             patch: ardia_state::settings::SettingsPatch::new()
+                .set("interfaceStyle", "glass")
                 .set("playingNowAcrossProfiles", across_spaces),
             from_sync: false,
         },
@@ -1297,32 +1300,75 @@ fn create_space_over_playing_music(cx: &mut TestAppContext, across_spaces: bool)
         browser.redraw(cx);
         assert_eq!(
             browser.bounds(cx, "sidebar-player"),
-            Some(resting),
-            "the player holds still while the form slides in"
+            None,
+            "the player hides from the first frame of the slide"
+        );
+        assert!(
+            glass_over(&browser, cx, resting).is_empty(),
+            "no glass is left where the player was on frame {frames}"
         );
         frames += 1;
         assert!(frames < 200, "the create slide settles");
     }
-    let card = browser.bounds(cx, "sidebar-player").expect("the player");
-    assert_eq!(card, resting, "the player keeps its place under the form");
+    let pages = browser.bounds(cx, "sidebar-pages").expect("the pages");
     let cancel = browser
         .bounds(cx, "create-cancel")
         .expect("the cancel button");
-    let confirm = browser
-        .bounds(cx, "create-confirm")
-        .expect("the confirm button");
     assert!(
-        cancel.bottom() <= card.top() && confirm.bottom() <= cancel.top(),
-        "the buttons {confirm:?} {cancel:?} sit above the player {card:?}"
+        f32::from(pages.bottom() - cancel.bottom()) < 1.0,
+        "the buttons sit at the bottom of the form: {cancel:?} in {pages:?}"
+    );
+    browser.keys(cx, "escape");
+    for _ in 0..80 {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(16));
+        browser.redraw(cx);
+    }
+    assert!(!crate::sidebar::create_slide::active(
+        browser.window.as_str()
+    ));
+    assert_eq!(
+        browser.bounds(cx, "sidebar-player"),
+        Some(resting),
+        "the player comes back in its place after Cancel"
     );
 }
 
+fn glass_over(
+    browser: &Browser,
+    cx: &mut TestAppContext,
+    area: gpui::Bounds<gpui::Pixels>,
+) -> Vec<u64> {
+    use gpui::AppContext as _;
+    cx.update_window(browser.handle.into(), |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        let scale = window.scale_factor();
+        window
+            .rendered_scene()
+            .liquid_glass_regions
+            .iter()
+            .filter(|region| {
+                let top = region.bounds.origin.y.0 / scale;
+                let bottom = top + region.bounds.size.height.0 / scale;
+                top < f32::from(area.bottom()) && bottom > f32::from(area.top())
+            })
+            .map(|region| region.id)
+            .collect()
+    })
+    .expect("open")
+}
+
 #[gpui::test]
-fn creating_a_space_keeps_a_spaces_player_below_the_buttons(cx: &mut TestAppContext) {
+fn creating_a_space_hides_a_spaces_player_without_a_trace(cx: &mut TestAppContext) {
     create_space_over_playing_music(cx, false);
 }
 
 #[gpui::test]
-fn creating_a_space_keeps_the_shared_player_below_the_buttons(cx: &mut TestAppContext) {
+fn creating_a_space_hides_the_shared_player_without_a_trace(cx: &mut TestAppContext) {
     create_space_over_playing_music(cx, true);
+}
+
+#[test]
+fn the_player_follows_every_space_by_default() {
+    assert!(ardia_state::settings::Settings::default().playing_now_across_profiles);
 }
