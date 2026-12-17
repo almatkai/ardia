@@ -460,26 +460,6 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
     } else {
         0.0
     };
-    let card_profile = draft.committed.as_ref().unwrap_or(&draft.original);
-    let card_docked = match &draft.committed {
-        Some(profile) => super::docked_for(&format!("{}:{profile}", c.window.id)),
-        None => docked,
-    };
-    crate::media::sidebar_player::step_still_motion(c, card_profile);
-    let form_player_room = draft.committed.is_none().then(|| {
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .children(crate::media::sidebar_player::sidebar_player(
-                c,
-                &draft.original,
-                docked,
-            ))
-            .when(docked && player > 0.0, |this| {
-                this.child(div().flex_none().h(px(super::docked_footer())))
-            })
-    });
     PAGE_SNAPSHOTS
         .with(|m| crate::window::forget::forget_in(&mut *m.borrow_mut(), c.window.id.as_str()));
     div()
@@ -518,16 +498,7 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
                 .left(px((1.0 - draft.progress) * width))
                 .w(px(width))
                 .px(px(sidebar::INSET))
-                .flex()
-                .flex_col()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .relative()
-                        .child(div().absolute().inset_0().child(incoming)),
-                )
-                .children(form_player_room),
+                .child(incoming),
         )
         .when(anchored, |this| {
             this.child(
@@ -543,11 +514,6 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
                     )),
             )
         })
-        .children(crate::media::sidebar_player::create_card(
-            c,
-            card_profile,
-            card_docked,
-        ))
         .into_any_element()
 }
 
