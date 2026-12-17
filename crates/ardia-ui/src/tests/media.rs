@@ -1131,3 +1131,85 @@ fn the_share_bar_offers_share_this_tab_instead_only_for_a_switchable_share(
         assert_eq!(browser.bounds(cx, "share-instead").is_some(), switchable);
     }
 }
+
+fn create_space_over_playing_music(cx: &mut TestAppContext, across_spaces: bool) {
+    let _clock = super::support::SteppedClock::start();
+    let browser = Browser::open(cx);
+    browser.act(
+        cx,
+        Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new()
+                .set("playingNowAcrossProfiles", across_spaces),
+            from_sync: false,
+        },
+    );
+    let first = browser.active();
+    let music = browser.new_tab(cx, "https://music.example.com/play");
+    browser.act(cx, Action::ActivateTab { tab: music.clone() });
+    browser
+        .host
+        .set_now_playing(&music, Some(playing()), crate::media::mini_player::now_ms());
+    browser.act(cx, Action::ActivateTab { tab: first });
+    if across_spaces {
+        browser.act(
+            cx,
+            Action::CreateProfile {
+                name: "Work".into(),
+                color: Some(ardia_theme::ProfileColor::Green),
+                icon: None,
+            },
+        );
+        super::support::share_spaces(&browser.host);
+    }
+    browser.redraw(cx);
+    browser.settle_rows(cx);
+    let resting = browser.bounds(cx, "sidebar-player").expect("the player");
+    let person =
+        ardia_state::people::person_of(&browser.state(), &super::support::profile_of(&browser))
+            .expect("a person")
+            .key;
+    super::support::send_and_park(
+        &browser,
+        cx,
+        crate::msg::Msg::People(crate::profiles::layer::PeopleMsg::CreateSpace(person)),
+    );
+    let mut frames = 0;
+    while crate::sidebar::create_slide::frame(
+        browser.window.as_str(),
+        browser.state().sidebar_width(None),
+    )
+    .is_some_and(|draft| draft.progress < 1.0)
+    {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(16));
+        browser.redraw(cx);
+        assert_eq!(
+            browser.bounds(cx, "sidebar-player"),
+            Some(resting),
+            "the player holds still while the form slides in"
+        );
+        frames += 1;
+        assert!(frames < 200, "the create slide settles");
+    }
+    let card = browser.bounds(cx, "sidebar-player").expect("the player");
+    assert_eq!(card, resting, "the player keeps its place under the form");
+    let cancel = browser
+        .bounds(cx, "create-cancel")
+        .expect("the cancel button");
+    let confirm = browser
+        .bounds(cx, "create-confirm")
+        .expect("the confirm button");
+    assert!(
+        cancel.bottom() <= card.top() && confirm.bottom() <= cancel.top(),
+        "the buttons {confirm:?} {cancel:?} sit above the player {card:?}"
+    );
+}
+
+#[gpui::test]
+fn creating_a_space_keeps_a_spaces_player_below_the_buttons(cx: &mut TestAppContext) {
+    create_space_over_playing_music(cx, false);
+}
+
+#[gpui::test]
+fn creating_a_space_keeps_the_shared_player_below_the_buttons(cx: &mut TestAppContext) {
+    create_space_over_playing_music(cx, true);
+}
