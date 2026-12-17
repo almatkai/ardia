@@ -1,0 +1,73 @@
+{
+ "version": 1,
+ "generatedAt": "2026-12-17T23:54:13.494Z",
+ "defaultBranch": "main",
+ "mainSha": "cbba76a8ced000522955cca6a54a800ece04a4d2",
+ "autoMergeAllowed": false,
+ "prs": [
+  {
+   "number": 2,
+   "title": "Arc features: theme art, spaces with profiles, boosts",
+   "url": "https://github.com/almatkai/ardia/pull/2",
+   "author": "almatkai",
+   "branch": "test/arc-features",
+   "head": "2887b523cf26e159530e2e362cf4b10d3f046786",
+   "base": "main",
+   "draft": true,
+   "updatedAt": "2026-12-17T10:20:45Z",
+   "gate": "failure",
+   "gateReasons": [
+    "Closes no issue: open one first, then put `Closes #<issue>` in the PR description (CONTRIBUTING.md, Pull requests)",
+    "Missing before/after visual proof for UI changes (attach a before/after video or screenshots in the PR body): it changes `crates/ardia-theme/src/layout.rs`, `crates/ardia-theme/src/lib.rs`, `crates/ardia-theme/src/profile_theme.rs` and more",
+    "Not in the merge queue: its author adds the `land` label (`scripts/agent/land <pr>`) once it's done",
+    "Failed: CLA didn't start (run 50030300192: a workflow file error or an Actions policy stops a run before its jobs), Checks / repository, vouch and stale tests, Conventions / conventions across the repository, Stale pull requests didn't start (run 50030305460: a workflow file error or an Actions policy stops a run before its jobs), Vouch didn't start (run 50030298094: a workflow file error or an Actions policy stops a run before its jobs)",
+    "Draft: mark it ready for review",
+    "Running: GPUI / GPUI Linux (x64), GPUI / GPUI Windows (x64) build, GPUI / GPUI lint (Linux), GPUI / GPUI lint (Windows), Linux / Linux GPUI (x64), Windows / Windows GPUI (x64)",
+    "Greptile hasn't reviewed this head (add `greptile-waived` to land without it)"
+   ],
+   "threads": 0,
+   "mergeable": "MERGEABLE",
+   "autoMerge": false,
+   "labels": [
+    "vouch:trusted",
+    "incomplete"
+   ],
+   "stalled": []
+  },
+  {
+   "number": 1,
+   "title": "fix(window): keep the page and floating sidebar corners at least 10 pt round",
+   "url": "https://github.com/almatkai/ardia/pull/1",
+   "author": "almatkai",
+   "branch": "fix/page-corner-radius-floor",
+   "head": "f1da80862f31870a06aa39a6cb00517a8a791937",
+   "base": "main",
+   "draft": true,
+   "updatedAt": "2026-12-16T17:27:23Z",
+   "gate": "failure",
+   "gateReasons": [
+    "Closes no issue: open one first, then put `Closes #<issue>` in the PR description (CONTRIBUTING.md, Pull requests)",
+    "Missing before/after visual proof for UI changes (attach a before/after video or screenshots in the PR body): it changes `crates/ardia-theme/src/layout.rs`, `crates/ardia-ui/src/onboarding/mock.rs`, `crates/ardia-ui/src/window/layout.rs`",
+    "Not in the merge queue: its author adds the `land` label (`scripts/agent/land <pr>`) once it's done",
+    "Failed: CLA didn't start (run 49839023091: a workflow file error or an Actions policy stops a run before its jobs), GPUI / GPUI Linux (x64), GPUI / GPUI Linux shards, GPUI / GPUI crates, GPUI / GPUI lint (Linux), Vouch didn't start (run 49839031663: a workflow file error or an Actions policy stops a run before its jobs)",
+    "Draft: mark it ready for review",
+    "Greptile hasn't reviewed this head (add `greptile-waived` to land without it)"
+   ],
+   "threads": 0,
+   "mergeable": "MERGEABLE",
+   "autoMerge": false,
+   "labels": [
+    "vouch:trusted",
+    "incomplete"
+   ],
+   "stalled": []
+  }
+ ],
+ "actions": [],
+ "state": {
+  "stalled": {},
+  "jsonTried": {},
+  "visualByHead": {},
+  "examinedRuns": []
+ }
+}
