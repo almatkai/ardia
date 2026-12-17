@@ -898,7 +898,7 @@
   "peekLinksToOtherSites": false,
   "peekModifier": "shift",
   "pinnedTabsReopenAtPinnedUrl": true,
-  "playingNowAcrossProfiles": false,
+  "playingNowAcrossProfiles": true,
   "popupsOpenAsTabs": false,
   "pressMotion": "still",
   "protectedVideoInWebKit": true,

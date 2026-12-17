@@ -105,6 +105,7 @@ fn a_profile_swipe_on_the_sidebar_goes_through_the_new_tab_bar(cx: &mut TestAppC
             icon: None,
         },
     );
+    super::support::share_spaces(&browser.host);
     let work: ProfileId = browser
         .state()
         .profile_order

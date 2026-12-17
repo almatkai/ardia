@@ -82,6 +82,7 @@ fn two_profile_browser(cx: &mut TestAppContext) -> (Browser, TabId, ProfileId, P
             icon: None,
         },
     );
+    super::support::share_spaces(&browser.host);
     let work = browser
         .state()
         .profile_order
@@ -638,10 +639,9 @@ fn unit_interruptibility_of_group_box_selected_pill_scroll_edge_profile_pager_pl
     let home = state.profile_order[0].clone();
     state
         .apply(
-            Action::CreateProfile {
+            Action::CreateSpace {
+                person: ardia_state::people::person_of(&state, &home).unwrap().key,
                 name: "Work".into(),
-                color: None,
-                icon: None,
             },
             1,
             &ids,

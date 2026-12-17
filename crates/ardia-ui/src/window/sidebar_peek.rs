@@ -172,7 +172,7 @@ impl BrowserWindowView {
         let popover = chrome.and_then(|c| c.popover.as_ref());
         let field_in_sidebar = self.state.effective_layout(id) == EffectiveLayout::ArcSidebar;
         PeekHolders {
-            menu: self.ui.menu.is_some(),
+            menu: self.ui.menu.is_some() || crate::sidebar::create_slide::active(id),
             rename: self.ui.rename.is_some(),
             icon_picker: crate::sidebar::icon_picker::is_open(id),
             resize: self.ui.sidebar_drag.is_some(),

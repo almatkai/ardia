@@ -79,7 +79,7 @@ impl BrowserWindowView {
 
     fn profile_step(&self, delta: i32) -> Option<ProfileId> {
         let current = &self.state.window(self.window_id.as_str())?.profile_id;
-        let order = &self.state.profile_order;
+        let order = ardia_state::people::space_order(&self.state, current);
         if order.len() < 2 {
             return None;
         }
@@ -309,7 +309,8 @@ impl BrowserWindowView {
         match command {
             Command::SetBookmarksBar
             | Command::ToggleBookmarksBar
-            | Command::ToggleAdaptiveDarkModeForSite => incognito,
+            | Command::ToggleAdaptiveDarkModeForSite
+            | Command::EditBoost => incognito,
             Command::ToggleCompactToolbar => {
                 settings.minimalism_mode
                     || (self.state.tab_layout(self.window_id.as_str()) == TabLayout::Sidebar
@@ -638,6 +639,37 @@ impl BrowserWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(msg) = self
+            .state
+            .window(self.window_id.as_str())
+            .and_then(|browser| crate::sidebar::profile_menu::run(&self.state, browser, id))
+        {
+            self.handle(msg, window, cx);
+            return;
+        }
+        if id == crate::theme_styler::CLOSE {
+            self.theme_styler = None;
+            self.return_focus_to_page(window, cx);
+            cx.notify();
+            return;
+        }
+        if id == crate::boost_panel::CLOSE {
+            self.close_boost_panel(window, cx);
+            return;
+        }
+        if let Some(space) = id
+            .strip_prefix(crate::theme_styler::COMMAND)
+            .and_then(|rest| rest.strip_prefix(':'))
+        {
+            self.open_theme_styler(ardia_state::ProfileId::new(space), window, cx);
+            return;
+        }
+        if id == crate::theme_styler::COMMAND {
+            if let Some(browser) = self.state.window(self.window_id.as_str()) {
+                self.open_theme_styler(browser.profile_id.clone(), window, cx);
+            }
+            return;
+        }
         if id == crate::sidebar::strip_modes::STRIP_LIST_COMMAND {
             ardia_telemetry::counts::count("tab_strip_list_opens_from_count");
             crate::sidebar::search_tabs::open(self, window, cx);
@@ -1234,7 +1266,15 @@ impl BrowserWindowView {
             }
             Command::Downloads => self.handle(Msg::TogglePopover(Popover::Downloads), window, cx),
             Command::SwitchProfile => {
-                if let Some(profile) = arg.map(ProfileId::new) {
+                let profile = match ardia_state::shortcuts::space_shortcut_index(id) {
+                    Some(index) => self.window_profile().and_then(|current| {
+                        ardia_state::people::space_order(&self.state, &current)
+                            .get(index)
+                            .cloned()
+                    }),
+                    None => arg.map(ProfileId::new),
+                };
+                if let Some(profile) = profile {
                     self.switch_profile(profile, window, cx);
                 }
             }
@@ -1249,7 +1289,7 @@ impl BrowserWindowView {
                 }
             }
             Command::NewProfile => self.handle(
-                Msg::People(crate::profiles::layer::PeopleMsg::CreateProfile),
+                Msg::People(crate::profiles::layer::PeopleMsg::CreatePerson),
                 window,
                 cx,
             ),
@@ -1590,6 +1630,7 @@ impl BrowserWindowView {
                     );
                 }
             }
+            Command::EditBoost => self.open_boost_panel(window, cx),
             Command::TogglePageEngine => {
                 if let Some(tab) = arg
                     .map(ardia_state::TabId::new)

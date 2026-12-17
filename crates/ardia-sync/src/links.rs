@@ -53,7 +53,7 @@ pub fn profile_record(value: Option<&Value>) -> Option<ProfileRecord> {
     }
     let th = match v.get("th") {
         None | Some(Value::Null) => None,
-        Some(t @ Value::Object(_)) => Some(t.clone()),
+        Some(t @ Value::Object(_)) => Some(without_photos(t)),
         Some(_) => return None,
     };
     Some(ProfileRecord { n, c, i, d, th })
@@ -563,8 +563,18 @@ pub fn fresh_scope_after(before: Option<ScopeState>, device: &str) -> ScopeState
     }
 }
 
-pub fn without_angles(theme: &Value) -> Value {
+fn without_photos(theme: &Value) -> Value {
     let mut theme = theme.clone();
+    for path in ["/art", "/dark/art"] {
+        if let Some(Value::Object(art)) = theme.pointer_mut(path) {
+            art.shift_remove("photo");
+        }
+    }
+    theme
+}
+
+pub fn without_angles(theme: &Value) -> Value {
+    let mut theme = without_photos(theme);
     if let Value::Object(map) = &mut theme {
         map.shift_remove("angle");
         if let Some(Value::Object(dark)) = map.get_mut("dark") {
@@ -612,7 +622,7 @@ pub fn theme_value_from_record(record: Option<&Value>, angles: Option<&Value>) -
     let raw = record.get("t")?;
     ProfileTheme::sanitize(raw)?;
     let Some(angles) = angles.and_then(Value::as_object) else {
-        return Some(raw.clone());
+        return Some(without_photos(raw));
     };
     let mut look = without_angles(raw);
     if let Value::Object(map) = &mut look {
@@ -654,27 +664,7 @@ fn note_theme_adoption(app: Option<&ScopeState>, link: &mut ProfileLink) {
 }
 
 pub fn theme_from_record(record: Option<&Value>, angles: Option<&Value>) -> Option<ThemeChoice> {
-    let record = record?.as_object()?;
-    if record.get("preset") == Some(&Value::Bool(true)) {
-        return Some(ThemeChoice::Preset);
-    }
-    let raw = record.get("t")?;
-    ProfileTheme::sanitize(raw)?;
-    let Some(angles) = angles.and_then(Value::as_object) else {
-        return ProfileTheme::sanitize(raw).map(|t| ThemeChoice::Custom(Arc::new(t)));
-    };
-    let mut look = without_angles(raw);
-    if let Value::Object(map) = &mut look {
-        if let Some(a) = angles.get("a") {
-            map.insert("angle".into(), a.clone());
-        }
-        if let Some(Value::Object(dark)) = map.get_mut("dark")
-            && let Some(d) = angles.get("d")
-        {
-            dark.insert("angle".into(), d.clone());
-        }
-    }
-    ProfileTheme::sanitize(&look).map(|t| ThemeChoice::Custom(Arc::new(t)))
+    theme_from_value(&theme_value_from_record(record, angles)?)
 }
 
 pub fn legacy_theme_of(record: &ProfileRecord) -> Option<ThemeChoice> {

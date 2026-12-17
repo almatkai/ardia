@@ -1316,6 +1316,7 @@ impl Setup {
                     icon: None,
                 };
                 b.act(cx, act);
+                super::support::share_spaces(&b.host);
                 let st = b.state();
                 let p = &st.profile_order;
                 let work = p.iter().find(|x| **x != home).cloned().expect("work");

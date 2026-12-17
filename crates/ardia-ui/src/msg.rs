@@ -18,6 +18,7 @@ pub enum MenuTarget {
     StripFolder(GroupId),
     Profile,
     NewTab,
+    Create,
     CastSource(TabId),
     Extensions,
     Extension(String),
@@ -25,6 +26,8 @@ pub enum MenuTarget {
     Download(String),
     DownloadsButton,
     ProfileItem(ProfileId),
+    Space(ProfileId),
+    SpacePerson(ProfileId),
     LiveFolder(String),
     LiveItem {
         folder: String,

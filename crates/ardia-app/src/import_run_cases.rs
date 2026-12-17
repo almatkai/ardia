@@ -1032,7 +1032,33 @@ fn arc_full_multi_space_import_reuses_single_main_window_and_skips_private_or_sm
         .values()
         .filter(|t| t.url.ends_with(".example/"))
         .collect();
-    assert_eq!(imported_tabs.len(), 20);
+    assert_eq!(imported_tabs.len(), 24);
+    for profile in state.profiles.values() {
+        assert!(profile.share_top_apps);
+        let favorites: Vec<_> = imported_tabs
+            .iter()
+            .filter(|tab| tab.profile_id == profile.id)
+            .filter(|tab| {
+                tab.pin
+                    .as_ref()
+                    .is_some_and(ardia_state::model::TabPin::is_tile)
+            })
+            .map(|tab| tab.url.as_str())
+            .collect();
+        assert_eq!(
+            favorites,
+            [
+                if profile.name.ends_with('0')
+                    || profile.name.ends_with('1')
+                    || profile.name.ends_with('2')
+                {
+                    "https://fav-default.example/"
+                } else {
+                    "https://fav-work.example/"
+                }
+            ]
+        );
+    }
     assert!(
         imported_tabs
             .iter()

@@ -11,6 +11,29 @@ thread_local! {
     static REORDER_ON: Cell<bool> = const { Cell::new(true) };
     static PERFORMER: Cell<Option<fn()>> = const { Cell::new(None) };
     static TICKS: Cell<usize> = const { Cell::new(0) };
+    static WALL_PERFORMER: Cell<Option<fn(Wall)>> = const { Cell::new(None) };
+    static WALLS: std::cell::RefCell<Vec<Wall>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wall {
+    Tap,
+    Break,
+}
+
+pub fn install_wall_performer(perform: fn(Wall)) {
+    WALL_PERFORMER.with(|cell| cell.set(Some(perform)));
+}
+
+pub fn wall(kind: Wall) {
+    WALLS.with_borrow_mut(|walls| walls.push(kind));
+    if let Some(perform) = WALL_PERFORMER.with(Cell::get) {
+        perform(kind);
+    }
+}
+
+pub fn take_walls() -> Vec<Wall> {
+    WALLS.with_borrow_mut(std::mem::take)
 }
 
 pub fn install_performer(perform: fn()) {

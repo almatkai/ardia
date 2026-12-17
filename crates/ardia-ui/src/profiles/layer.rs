@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::Arc;
 
 use ardia_state::{Action, ProfileId, ProfilePatch, WindowId};
@@ -14,13 +15,13 @@ use crate::icon_picker::{
     tokens as picker,
 };
 use crate::look::{Look, Palette};
-use crate::primitives::controls::{ButtonKind, PushButton, Toggle};
+use crate::primitives::controls::{ButtonKind, PushButton};
 use crate::primitives::text_input::{InputEvent, TextInput, focus_input};
 use crate::profiles::create::{
     self, CreateForm, SHEET_WIDTH, SUBTITLE, SWATCH_GAP, TITLE, chosen_name, selected_group,
-    share_description, share_title,
 };
-use crate::profiles::{PROFILE_SYMBOLS, tokens, unused_profile_color};
+use crate::profiles::create_page;
+use crate::profiles::{PROFILE_SYMBOLS, unused_profile_color};
 use crate::scale::px;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,8 +33,13 @@ pub enum ProfilePlace {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PeopleMsg {
     CreateProfile,
+    CreatePerson,
+    CreatePersonIn(ProfileId),
+    CreateSpace(String),
     CreateProfileMovingTabs(Vec<ardia_state::TabId>),
     Rename(ProfileId),
+    RenamePerson(String),
+    DeleteSpace(ProfileId),
     OpenIconPicker {
         profile: ProfileId,
         place: ProfilePlace,
@@ -43,15 +49,26 @@ pub enum PeopleMsg {
     OpenLiveIconPicker(String),
 }
 
+enum CreateKind {
+    Legacy,
+    Person,
+    PersonIn(ProfileId),
+    Space(String),
+}
+
 struct CreateSheet {
+    kind: CreateKind,
     input: Entity<TextInput>,
     form: CreateForm,
     moving: Vec<ardia_state::TabId>,
+    person_expanded: bool,
     _input: Subscription,
+    _typing: Option<Subscription>,
 }
 
 struct RenameSheet {
     profile: ProfileId,
+    person: Option<String>,
     live_folder: Option<String>,
     input: Entity<TextInput>,
     _input: Subscription,
@@ -60,6 +77,7 @@ struct RenameSheet {
 struct Picker {
     profile: ProfileId,
     live_folder: Option<String>,
+    form: bool,
     view: Entity<IconPickerView>,
     _events: Subscription,
 }
@@ -139,8 +157,30 @@ impl PeopleLayer {
     pub fn handle(&mut self, msg: PeopleMsg, window: &mut Window, cx: &mut Context<Self>) {
         match msg {
             PeopleMsg::CreateProfile => self.open_create(Vec::new(), window, cx),
+            PeopleMsg::CreatePerson => self.open_named(CreateKind::Person, window, cx),
+            PeopleMsg::CreatePersonIn(space) => {
+                self.open_named(CreateKind::PersonIn(space), window, cx)
+            }
+            PeopleMsg::CreateSpace(person) => {
+                self.open_named(CreateKind::Space(person), window, cx)
+            }
             PeopleMsg::CreateProfileMovingTabs(tabs) => self.open_create(tabs, window, cx),
             PeopleMsg::Rename(profile) => self.open_rename(profile, window, cx),
+            PeopleMsg::RenamePerson(key) => {
+                let person = ardia_state::people::people(&self.host.store().snapshot())
+                    .into_iter()
+                    .find(|person| person.key == key);
+                if let Some(person) = person {
+                    self.open_rename(person.spaces[0].clone(), window, cx);
+                    if let Some(sheet) = self.rename.as_mut() {
+                        sheet.person = Some(key);
+                        sheet
+                            .input
+                            .update(cx, |input, cx| input.set_text(person.name, true, cx));
+                    }
+                }
+            }
+            PeopleMsg::DeleteSpace(space) => self.delete_space(space, window, cx),
             PeopleMsg::OpenIconPicker { profile, place } => {
                 self.open_picker(profile, place, window, cx)
             }
@@ -152,10 +192,75 @@ impl PeopleLayer {
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        if crate::sidebar::create_slide::cancel(self.window_id.as_str(), None, cx.reduce_motion()) {
+            self.picker = None;
+            cx.notify();
+            return;
+        }
         self.create = None;
         self.rename = None;
         self.picker = None;
         cx.notify();
+    }
+
+    pub(crate) fn finish_sidebar(
+        &mut self,
+        destination: Option<ProfileId>,
+        cx: &mut Context<Self>,
+    ) {
+        self.create = None;
+        self.picker = None;
+        if let Some(profile) = destination {
+            let state = self.host.store().snapshot();
+            let order = ardia_state::people::space_order(&state, &profile);
+            let index = order.iter().position(|id| *id == profile).unwrap_or(0);
+            crate::sidebar::create_slide::land(self.window_id.as_str(), &profile, index);
+            self.host.dispatch(Action::SwitchProfile {
+                window: self.window_id.clone(),
+                profile,
+            });
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn render_sidebar(
+        &mut self,
+        width: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(sheet) = self.create.as_ref() else {
+            return div().into_any_element();
+        };
+        let kind = if matches!(sheet.kind, CreateKind::Space(_)) {
+            create_page::PageKind::Space
+        } else {
+            create_page::PageKind::Person
+        };
+        let state = self.host.store().snapshot();
+        let draft = crate::sidebar::create_slide::draft_state(
+            &state,
+            self.window_id.as_str(),
+            sheet.form.draft(),
+        );
+        let look = Look::new(&draft, self.window_id.as_str(), window.appearance());
+        let p = &look.ink().p;
+        sheet.input.update(cx, |input, cx| {
+            input.set_style(crate::primitives::text_input::InputStyle::palette(p), cx)
+        });
+        create_page::render(
+            kind,
+            &sheet.form,
+            sheet.person_expanded,
+            &sheet.input,
+            self.host.as_ref(),
+            &state,
+            self.window_id.as_str(),
+            width,
+            p,
+            true,
+            cx,
+        )
     }
 
     fn open_create(
@@ -183,14 +288,216 @@ impl PeopleLayer {
             .map(|w| w.profile_id.clone())
             .or_else(|| Some(ProfileId::from(state.settings.default_profile_id.clone())));
         self.create = Some(CreateSheet {
+            kind: CreateKind::Legacy,
             input,
             form: CreateForm {
                 color: unused_profile_color(&state),
                 share: false,
                 share_with: current,
+                icon: None,
+                person: None,
+                preset: None,
+                theme: None,
             },
             moving,
+            person_expanded: false,
             _input: subscription,
+            _typing: None,
+        });
+    }
+
+    fn open_named(&mut self, kind: CreateKind, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.host.store().snapshot();
+        if state.window(self.window_id.as_str()).map_or(
+            self.window_id.as_str() != crate::settings::SETTINGS_PEOPLE_WINDOW,
+            |window| window.kind == ardia_state::windows::WindowKind::Incognito,
+        ) {
+            return;
+        }
+        if crate::sidebar::create_slide::filling_in(self.window_id.as_str())
+            && let Some(sheet) = self.create.as_ref()
+            && std::mem::discriminant(&sheet.kind) == std::mem::discriminant(&kind)
+        {
+            focus_input(&sheet.input, window, cx);
+            return;
+        }
+        self.open_create(Vec::new(), window, cx);
+        if let Some(sheet) = self.create.as_mut() {
+            let (page, person) = match &kind {
+                CreateKind::Space(person) => (create_page::PageKind::Space, Some(person.clone())),
+                _ => (create_page::PageKind::Person, None),
+            };
+            sheet.form.person =
+                person.or_else(|| create_page::default_person(&state, self.window_id.as_str()));
+            let placeholder = create_page::copy(page).placeholder;
+            sheet
+                .input
+                .update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+            sheet.kind = kind;
+        }
+        if let Some(sheet) = self.create.as_mut() {
+            sheet._typing = Some(cx.observe(&sheet.input, |_, _, cx| cx.notify()));
+        }
+        if let Some(sheet) = &self.create
+            && let Some(browser) = state.window(self.window_id.as_str())
+        {
+            crate::sidebar::create_slide::open(
+                self.window_id.as_str(),
+                browser.profile_id.clone(),
+                matches!(sheet.kind, CreateKind::Person | CreateKind::PersonIn(_)),
+                sheet.form.color,
+                ardia_state::people::space_order(&state, &browser.profile_id),
+                cx,
+            );
+        }
+    }
+
+    fn delete_space(&mut self, space: ProfileId, window: &mut Window, cx: &mut Context<Self>) {
+        let state = self.host.store().snapshot();
+        let shared = ardia_state::people::person_of(&state, &space)
+            .is_some_and(|person| person.spaces.len() > 1);
+        let Some(found) = state.profile(space.as_str()).filter(|_| shared) else {
+            return;
+        };
+        let answer = self.host.confirm_attached(
+            window,
+            cx,
+            crate::host::Confirmation {
+                title: crate::i18n::tf("Delete “{name}”?", &[("name", &found.name)]),
+                message: crate::i18n::t(
+                    "This deletes this space and its tabs. The profile's logins and Favorites stay.",
+                )
+                .to_owned(),
+                confirm: crate::i18n::t("Delete Space").to_owned(),
+                destructive: true,
+            },
+        );
+        let host = Arc::clone(&self.host);
+        cx.spawn(async move |_, _| {
+            if answer.await.unwrap_or(false) {
+                let state = host.store().snapshot();
+                if ardia_state::people::person_of(&state, &space)
+                    .is_some_and(|person| person.spaces.len() > 1)
+                {
+                    host.dispatch(Action::DeleteProfile { profile: space });
+                }
+            }
+        })
+        .detach();
+    }
+
+    pub fn toggle_person_chooser(&mut self, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.create.as_mut() {
+            sheet.person_expanded = !sheet.person_expanded;
+            cx.notify();
+        }
+    }
+
+    pub fn select_person(&mut self, person: String, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(sheet) = self.create.as_mut() {
+            sheet.form.person = Some(person);
+            sheet.person_expanded = false;
+            focus_input(&sheet.input, window, cx);
+            cx.notify();
+        }
+    }
+
+    pub fn edit_form(&mut self, edit: impl FnOnce(&mut CreateForm), cx: &mut Context<Self>) {
+        if let Some(sheet) = self.create.as_mut() {
+            edit(&mut sheet.form);
+            crate::sidebar::create_slide::edit(
+                self.window_id.as_str(),
+                sheet.form.draft(),
+                sheet.form.icon.clone(),
+            );
+            cx.notify();
+        }
+    }
+
+    pub fn customize_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.create.as_ref() else {
+            return;
+        };
+        let state = self.host.store().snapshot();
+        let Some(profile) = state
+            .window(self.window_id.as_str())
+            .map(|w| w.profile_id.clone())
+        else {
+            return;
+        };
+        let Some(mut target) = crate::settings::theme_section::ThemeTarget::from_state(
+            &state,
+            &profile,
+            crate::look::system_dark(window.appearance()),
+        ) else {
+            return;
+        };
+        let typed = sheet.input.read(cx).text().trim().to_owned();
+        target.name = if typed.is_empty() {
+            crate::i18n::t("New Space").to_string()
+        } else {
+            typed
+        };
+        target.preset = sheet.form.color;
+        target.original = ardia_theme::ProfileTheme::starting(sheet.form.color.spec().swatch);
+        target.stored = sheet.form.draft().theme();
+        let layer = cx.entity().downgrade();
+        let sink: crate::theme_styler::DraftSink = Rc::new(move |theme, _, cx| {
+            let _ = layer.update(cx, |layer, cx| {
+                layer.edit_form(
+                    |form| {
+                        form.theme = theme.map(Arc::new);
+                        form.preset = None;
+                    },
+                    cx,
+                )
+            });
+        });
+        let window_id = self.window_id.clone();
+        cx.defer(move |cx| crate::theme_styler::open_draft(&window_id, target, sink, cx));
+    }
+
+    pub fn open_form_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(current) = self.create.as_ref().map(|sheet| sheet.form.icon.clone()) else {
+            return;
+        };
+        let p = self.look(window).p;
+        let viewport = window.viewport_size();
+        let room = Room {
+            width: crate::scale::points(viewport.width),
+            height: crate::scale::points(viewport.height),
+        };
+        let actions = picker_actions(ProfilePlace::Sidebar, current.as_deref());
+        let place_at = near_anchor(self.anchor.take(), picker::height(true), room);
+        let host = Arc::clone(&self.host);
+        let view = cx.new(|cx| {
+            IconPickerView::new(
+                host,
+                PickerSetup {
+                    current,
+                    symbols: PROFILE_SYMBOLS,
+                    actions,
+                    place: place_at,
+                    p,
+                },
+                window,
+                cx,
+            )
+        });
+        let events = cx.subscribe(&view, |layer, _, event, cx| {
+            if let IconPickerEvent::Choose(icon) = event {
+                let icon = icon.clone();
+                layer.edit_form(|form| form.icon = icon, cx);
+            }
+            layer.picker = None;
+            cx.notify();
+        });
+        self.picker = Some(Picker {
+            profile: ProfileId::default_profile(),
+            live_folder: None,
+            form: true,
+            view,
+            _events: events,
         });
     }
 
@@ -207,12 +514,44 @@ impl PeopleLayer {
         };
         let typed = sheet.input.read(cx).text().to_owned();
         let state = self.host.store().snapshot();
-        let name = chosen_name(&typed, state.profile_order.len());
-        self.host.dispatch(Action::CreateProfile {
-            name,
-            color: Some(sheet.form.color),
-            icon: None,
-        });
+        let action = match &sheet.kind {
+            CreateKind::Legacy => Action::CreateProfile {
+                name: chosen_name(&typed, state.profile_order.len()),
+                color: Some(sheet.form.color),
+                icon: None,
+            },
+            CreateKind::Person | CreateKind::PersonIn(_) | CreateKind::Space(_)
+                if typed.trim().is_empty() =>
+            {
+                self.create = Some(sheet);
+                return;
+            }
+            CreateKind::Person => Action::CreatePerson {
+                name: typed.trim().to_owned(),
+            },
+            CreateKind::PersonIn(space) => Action::CreatePersonInSpace {
+                window: self.window_id.clone(),
+                space: space.clone(),
+                name: typed.trim().to_owned(),
+            },
+            CreateKind::Space(_) => {
+                let owner = sheet.form.person.as_ref().filter(|key| {
+                    ardia_state::people::people(&state)
+                        .iter()
+                        .any(|person| &person.key == *key)
+                });
+                let Some(person) = owner.cloned() else {
+                    self.create = Some(sheet);
+                    return;
+                };
+                Action::CreateSpace {
+                    person,
+                    name: typed.trim().to_owned(),
+                }
+            }
+        };
+        let on_page = crate::sidebar::create_slide::active(self.window_id.as_str());
+        self.host.dispatch(action);
         let after = self.host.store().snapshot();
         if let Some(created) = after
             .profile_order
@@ -220,7 +559,29 @@ impl PeopleLayer {
             .find(|id| !state.profile_order.contains(id))
             .cloned()
         {
-            if sheet.form.share {
+            if !matches!(sheet.kind, CreateKind::Legacy | CreateKind::PersonIn(_)) {
+                self.host.dispatch(Action::UpdateProfile {
+                    profile: created.clone(),
+                    patch: ProfilePatch {
+                        color: Some(sheet.form.color),
+                        icon: matches!(sheet.kind, CreateKind::Space(_))
+                            .then(|| sheet.form.icon.clone()),
+                        theme: sheet.form.draft().theme().map(Some),
+                        ..ProfilePatch::default()
+                    },
+                });
+            }
+            if matches!(sheet.kind, CreateKind::Person | CreateKind::PersonIn(_))
+                && let Some(person) = ardia_state::people::person_of(&after, &created)
+            {
+                self.host.dispatch(Action::UpdatePerson {
+                    person: person.key,
+                    name: None,
+                    icon: Some(sheet.form.icon.clone()),
+                    color: Some(ardia_state::profiles::ColorChoice::Preset(sheet.form.color)),
+                });
+            }
+            if matches!(sheet.kind, CreateKind::Legacy) && sheet.form.share {
                 let groups = create::groups(&state);
                 if let Some(with) = selected_group(&groups, sheet.form.share_with.as_ref())
                     .and_then(|g| g.profile_ids.first().cloned())
@@ -239,6 +600,12 @@ impl PeopleLayer {
                     background: false,
                 });
             } else if after.window(self.window_id.as_str()).is_some() {
+                if on_page {
+                    crate::sidebar::create_slide::commit(self.window_id.as_str(), &created);
+                    let order = ardia_state::people::space_order(&after, &created);
+                    let index = order.iter().position(|id| *id == created).unwrap_or(0);
+                    crate::sidebar::create_slide::land(self.window_id.as_str(), &created, index);
+                }
                 self.host.dispatch(Action::SwitchProfile {
                     window: self.window_id.clone(),
                     profile: created,
@@ -270,6 +637,7 @@ impl PeopleLayer {
         focus_input(&input, window, cx);
         self.rename = Some(RenameSheet {
             profile,
+            person: None,
             live_folder: None,
             input,
             _input: subscription,
@@ -285,6 +653,18 @@ impl PeopleLayer {
             if !name.is_empty() {
                 self.host
                     .live_command(ardia_state::live::LiveCommand::Rename { folder, name });
+            }
+            cx.notify();
+            return;
+        }
+        if let Some(person) = sheet.person {
+            if !name.is_empty() {
+                self.host.dispatch(Action::UpdatePerson {
+                    person,
+                    name: Some(name),
+                    icon: None,
+                    color: None,
+                });
             }
             cx.notify();
             return;
@@ -352,6 +732,7 @@ impl PeopleLayer {
         self.picker = Some(Picker {
             profile,
             live_folder: None,
+            form: false,
             view,
             _events: events,
         });
@@ -380,6 +761,7 @@ impl PeopleLayer {
         focus_input(&input, window, cx);
         self.rename = Some(RenameSheet {
             profile: ProfileId::default_profile(),
+            person: None,
             live_folder: Some(folder),
             input,
             _input: subscription,
@@ -441,6 +823,7 @@ impl PeopleLayer {
         self.picker = Some(Picker {
             profile: ProfileId::default_profile(),
             live_folder: Some(folder),
+            form: false,
             view,
             _events: events,
         });
@@ -469,11 +852,28 @@ impl PeopleLayer {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let state = self.host.store().snapshot();
-        let groups = create::groups(&state);
-        let single = groups.len() == 1;
+        if !matches!(sheet.kind, CreateKind::Legacy) {
+            let kind = match sheet.kind {
+                CreateKind::Space(_) => create_page::PageKind::Space,
+                _ => create_page::PageKind::Person,
+            };
+            let state = self.host.store().snapshot();
+            let sidebar = state.sidebar_width(None);
+            return create_page::render(
+                kind,
+                &sheet.form,
+                sheet.person_expanded,
+                &sheet.input,
+                self.host.as_ref(),
+                &state,
+                self.window_id.as_str(),
+                sidebar,
+                p,
+                false,
+                cx,
+            );
+        }
         let form = sheet.form.clone();
-        let selected = selected_group(&groups, form.share_with.as_ref()).map(|g| g.data_id.clone());
         let swatches = div().flex().flex_wrap().gap(px(SWATCH_GAP)).children(
             ProfileColor::ALL.into_iter().map(|color| {
                 create::swatch(color, form.color == color)
@@ -487,100 +887,6 @@ impl PeopleLayer {
                     }))
             }),
         );
-        let toggle = Toggle::new("create-share", form.share, p).on_toggle({
-            let weak = cx.entity().downgrade();
-            move |on, _, cx| {
-                let _ = weak.update(cx, |layer, cx| {
-                    if let Some(sheet) = layer.create.as_mut() {
-                        sheet.form.share = on;
-                        cx.notify();
-                    }
-                });
-            }
-        });
-        let share_row = div()
-            .min_h(px(40.))
-            .px(px(space::L))
-            .py(px(space::M))
-            .flex()
-            .items_center()
-            .gap(px(space::L))
-            .child(
-                div()
-                    .flex_1()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .text_size(px(crate::primitives::tokens::type_size::body()))
-                            .text_color(p.text)
-                            .child(share_title(single)),
-                    )
-                    .when(form.share, |this| {
-                        this.child(
-                            div()
-                                .mt(px(space::XXS))
-                                .text_size(px(crate::primitives::tokens::type_size::caption()))
-                                .line_height(px(crate::primitives::tokens::line_height::caption()))
-                                .text_color(p.text_secondary)
-                                .child(share_description(single)),
-                        )
-                    }),
-            )
-            .child(toggle);
-        let group_list = (form.share && !single).then(|| {
-            div().p(px(space::L)).child(
-                div()
-                    .rounded(px(radius::tile()))
-                    .bg(p.field)
-                    .border(px(1.))
-                    .border_color(p.field_border)
-                    .overflow_hidden()
-                    .children(groups.iter().enumerate().map(|(i, group)| {
-                        let first = group.profile_ids.first().cloned();
-                        let on = selected.as_deref() == Some(group.data_id.as_str());
-                        div()
-                            .id(SharedString::from(format!(
-                                "create-share:{}",
-                                group.data_id
-                            )))
-                            .when(i > 0, |this| this.border_t(px(1.)).border_color(p.divider))
-                            .h(px(tokens::SHARE_ROW_HEIGHT))
-                            .px(px(space::ML))
-                            .flex()
-                            .items_center()
-                            .gap(px(space::ML))
-                            .on_click(cx.listener(move |layer, _, _, cx| {
-                                if let Some(sheet) = layer.create.as_mut() {
-                                    sheet.form.share_with = first.clone();
-                                    cx.notify();
-                                }
-                            }))
-                            .child(create::radio(on, p))
-                            .child(create::color_stack(
-                                &create::group_swatches(&state, group),
-                                p.dark,
-                            ))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(crate::primitives::tokens::type_size::body()))
-                                    .text_color(p.text)
-                                    .child(create::group_label(&state, group)),
-                            )
-                    })),
-            )
-        });
-        let group = div()
-            .rounded(px(radius::panel()))
-            .bg(p.group_box)
-            .border(px(1.))
-            .border_color(p.group_stroke)
-            .overflow_hidden()
-            .child(share_row)
-            .children(group_list);
         sheet_frame(
             "create-profile",
             p,
@@ -599,7 +905,6 @@ impl PeopleLayer {
                             .child(create::field(&sheet.input, p))
                             .child(swatches),
                     )
-                    .child(group)
                     .into_any_element(),
                 actions(
                     p,
@@ -630,8 +935,10 @@ impl PeopleLayer {
                     .child(create::title_block(
                         if sheet.live_folder.is_some() {
                             "Rename Live Folder"
-                        } else {
+                        } else if sheet.person.is_some() {
                             "Rename Profile"
+                        } else {
+                            "Rename Space"
                         },
                         None,
                         p,
@@ -667,11 +974,17 @@ fn actions(
         .items_center()
         .gap(px(space::M))
         .child(div().flex_1())
-        .child(PushButton::new(cancel.0, cancel.1, p).on_click(on_cancel))
         .child(
-            PushButton::new(confirm.0, confirm.1, p)
-                .kind(ButtonKind::Primary)
-                .on_click(on_confirm),
+            div()
+                .debug_selector(move || cancel.0.into())
+                .child(PushButton::new(cancel.0, cancel.1, p).on_click(on_cancel)),
+        )
+        .child(
+            div().debug_selector(move || confirm.0.into()).child(
+                PushButton::new(confirm.0, confirm.1, p)
+                    .kind(ButtonKind::Primary)
+                    .on_click(on_confirm),
+            ),
         )
         .into_any_element()
 }
@@ -737,6 +1050,7 @@ impl Render for PeopleLayer {
         let state = self.host.store().snapshot();
         if let Some(picker) = &self.picker
             && picker.live_folder.is_none()
+            && !picker.form
             && state.profile(picker.profile.as_str()).is_none()
         {
             self.picker = None;
@@ -748,7 +1062,9 @@ impl Render for PeopleLayer {
             self.rename = None;
         }
         let p = self.look(window).p;
-        if let Some(sheet) = &self.create {
+        if let Some(sheet) = &self.create
+            && !crate::sidebar::create_slide::active(self.window_id.as_str())
+        {
             sheet.input.update(cx, |input, cx| {
                 input.set_style(crate::primitives::text_input::InputStyle::palette(&p), cx)
             });
@@ -764,6 +1080,7 @@ impl Render for PeopleLayer {
         let create = self
             .create
             .as_ref()
+            .filter(|_| !crate::sidebar::create_slide::active(self.window_id.as_str()))
             .map(|sheet| self.render_create(sheet, &p, cx));
         let rename = self
             .rename

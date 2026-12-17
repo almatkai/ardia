@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use ardia_state::{BrowserState, ProfileId};
 use ardia_theme::motion::rubber_band;
-use gpui::{BackdropLayerSpec, TouchPhase, WindowAppearance};
+use gpui::{BackdropLayerSpec, TouchPhase, Window};
 
 use crate::look::Look;
 use crate::window::motion::{Curve, Motion};
@@ -35,7 +35,7 @@ pub fn neighbours(
     state: &BrowserState,
     current: &ProfileId,
 ) -> (Option<ProfileId>, Option<ProfileId>) {
-    let order = &state.profile_order;
+    let order = ardia_state::people::space_order(state, current);
     let Some(at) = order.iter().position(|id| id == current) else {
         return (None, None);
     };
@@ -60,10 +60,10 @@ pub fn neighbour_backdrop(
     state: &BrowserState,
     window: &str,
     profile: &ProfileId,
-    appearance: WindowAppearance,
+    view: &Window,
     active: bool,
     frame: [f32; 4],
-    viewport: [f32; 2],
+    host: &dyn crate::UiHost,
 ) -> Option<(BackdropLayerSpec, gpui::BackdropGradients)> {
     let mut shown = state.clone();
     let mut windows = (*shown.windows).clone();
@@ -72,11 +72,11 @@ pub fn neighbour_backdrop(
     moved.profile_id = profile.clone();
     *listed = Arc::new(moved);
     shown.windows = Arc::new(windows);
-    let look = Look::new(&shown, window, appearance);
+    let look = Look::new(&shown, window, view.appearance());
     let [width, height, x, y] = frame;
     Some((
         look.backdrop_in(active, [width, height], [x, y]),
-        look.backdrop_gradients(viewport),
+        look.backdrop_gradients(view, host),
     ))
 }
 
@@ -113,7 +113,7 @@ impl ProfilePager {
         self.page_looks
             .iter()
             .find(|(id, _, _)| id == profile)
-            .map(|(_, spec, gradients)| (*spec, *gradients))
+            .map(|(_, spec, gradients)| (*spec, gradients.clone()))
     }
 
     pub fn keep_page_look(

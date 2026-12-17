@@ -290,6 +290,15 @@ impl Manager {
         self.upgrade_legacy_officials();
     }
 
+    pub fn built_in_page_assets(
+        &self,
+        id: &str,
+        name: &str,
+        scripts: super::scripts::ScriptSet,
+    ) -> Arc<Pillars> {
+        Pillars::built_in(id, name, scripts, &self.pillar_shared)
+    }
+
     pub fn profiles_changed(&self) {
         self.pillar_shared.profiles_changed();
     }

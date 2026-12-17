@@ -465,6 +465,32 @@ pub enum Action {
     RemoveEmptySplitPane {
         tab: TabId,
     },
+    CreatePerson {
+        name: String,
+    },
+    CreateSpace {
+        person: String,
+        name: String,
+    },
+    UpdatePerson {
+        person: String,
+        name: Option<String>,
+        icon: Option<Option<String>>,
+        color: Option<ColorChoice>,
+    },
+    DeletePerson {
+        person: String,
+    },
+    SetSpacePerson {
+        window: WindowId,
+        space: ProfileId,
+        person: String,
+    },
+    CreatePersonInSpace {
+        window: WindowId,
+        space: ProfileId,
+        name: String,
+    },
     CreateProfile {
         name: String,
         color: Option<ProfileColor>,

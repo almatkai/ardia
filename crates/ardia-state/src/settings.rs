@@ -429,7 +429,7 @@ settings! {
     developer_mode_sites: "developerModeSites" => IndexMap<String, bool> = IndexMap::new(), any, true;
     auto_picture_in_picture: "autoPictureInPicture" => bool = true, any, true;
     pip_close_pauses_video: "pipClosePausesVideo" => bool = false, any, true;
-    playing_now_across_profiles: "playingNowAcrossProfiles" => bool = false, any, true;
+    playing_now_across_profiles: "playingNowAcrossProfiles" => bool = true, any, true;
     sidebar_media_controls: "sidebarMediaControls" => bool = true, any, true;
     command_scroll_zoom: "commandScrollZoom" => bool = true, any, true;
     default_page_zoom: "defaultPageZoom" => f64 = 1.0, valid_default_page_zoom, false;
@@ -474,6 +474,10 @@ settings! {
     appearance: "appearance" => Appearance = Appearance::Auto, any, true;
     adaptive_dark_mode: "adaptiveDarkMode" => bool = false, any, true;
     adaptive_dark_mode_sites: "adaptiveDarkModeSites" => IndexMap<String, bool> = IndexMap::new(), any, true;
+    people: "people" => IndexMap<String, crate::people::PersonMeta> = IndexMap::new(), any, true;
+    people_favorites_shared: "peopleFavoritesShared" => bool = false, any, false;
+    space_tabs_follow_profile: "spaceTabsFollowProfile" => bool = false, any, true;
+    space_look_follows_profile: "spaceLookFollowsProfile" => bool = false, any, true;
     page_scroll_bars: "pageScrollBars" => PageScrollBars = PageScrollBars::System, any, true;
     address_bar: "addressBar" => AddressBar = AddressBar::Toolbar, any, true;
     compact_toolbar: "compactToolbar" => bool = false, any, true;
@@ -925,7 +929,7 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 146);
+        assert_eq!(SETTINGS.len(), 150);
         assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 18);
     }
 

@@ -197,6 +197,8 @@ pub mod shell;
 pub mod shutdown_watchdog;
 pub mod sidebar_edge;
 pub mod site;
+pub mod site_boosts;
+pub mod site_zaps;
 #[cfg(test)]
 pub(crate) use ardia_fs::sparse_files;
 pub mod spawn;
@@ -217,6 +219,7 @@ pub mod telemetry;
 pub mod telemetry_events;
 pub mod telemetry_snapshot;
 pub mod text_services;
+mod theme_photo;
 pub mod theme_preset_counts;
 pub mod translate;
 pub mod typed_redirects;

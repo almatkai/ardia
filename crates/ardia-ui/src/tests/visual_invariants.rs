@@ -644,6 +644,7 @@ fn chrome_surfaces_and_narrow_sidebar_never_overflow_or_clip(cx: &mut TestAppCon
                         icon: Some("🏠".into()),
                     });
                 }
+                super::support::share_spaces(host);
                 seed_downloads_for_all_profiles(host);
             });
             let visual = VisualTestContext::from_window(browser.handle.into(), cx);
@@ -712,7 +713,13 @@ fn chrome_surfaces_and_narrow_sidebar_never_overflow_or_clip(cx: &mut TestAppCon
                 } else {
                     ardia_theme::layout::sidebar::INSET
                 };
-                let room = sidebar_w - 2.0 * side_room;
+                let spaces = inactive_widths.len() + 1;
+                let room = if crate::sidebar::footer::create_fits(sidebar_w, side_room, spaces, 1.0)
+                {
+                    sidebar_w - side_room - crate::sidebar::footer::side_room_beside_downloads()
+                } else {
+                    sidebar_w - 2.0 * side_room
+                };
                 if let Err(err) = check_active_switcher_icon(
                     f32::from(active_bounds.size.width),
                     &inactive_widths,
@@ -791,25 +798,32 @@ fn chrome_surfaces_and_narrow_sidebar_never_overflow_or_clip(cx: &mut TestAppCon
                         violations.push(err);
                     }
                 } else {
-                    let (indicator_sel, indicator) = browser
-                        .bounds(cx, "profile-indicator")
-                        .map(|b| ("profile-indicator", b))
-                        .or_else(|| {
-                            browser
-                                .bounds(cx, "profile-indicator-icon")
-                                .map(|b| ("profile-indicator-icon", b))
-                        })
-                        .unwrap_or_else(|| {
-                            panic!("profile indicator missing at {sidebar_w}pt/{placement}")
-                        });
-                    if let Err(err) = check_horizontal_containment(
-                        &format!("sidebar-{sidebar_w}-{placement}/{indicator_sel}"),
-                        indicator,
-                        sidebar,
-                    ) {
-                        violations.push(err);
+                    assert!(
+                        browser.bounds(cx, "profile-indicator").is_none()
+                            && browser.bounds(cx, "profile-indicator-icon").is_none(),
+                        "the vertical header shows a person chip at {sidebar_w}pt/{placement}"
+                    );
+                    if let Some(person) = browser
+                        .bounds(cx, "sidebar-space-person")
+                        .filter(|person| person.left() < sidebar.right())
+                    {
+                        if let Err(err) = check_horizontal_containment(
+                            &format!("sidebar-{sidebar_w}-{placement}/sidebar-space-person"),
+                            person,
+                            sidebar,
+                        ) {
+                            violations.push(err);
+                        }
+                        if let Some(name) = browser.bounds(cx, "sidebar-space-name")
+                            && let Err(err) = check_non_overlapping_row(&[
+                                ("sidebar-space-name", name),
+                                ("sidebar-space-person", person),
+                            ])
+                        {
+                            violations
+                                .push(format!("sidebar-{sidebar_w}-{placement}/space-row: {err}"));
+                        }
                     }
-                    header_items.push((indicator_sel, indicator));
                     header_items.push(("downloads-button", dl));
 
                     let toolbar = browser

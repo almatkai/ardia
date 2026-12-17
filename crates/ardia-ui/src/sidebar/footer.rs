@@ -364,18 +364,36 @@ fn mark(
     }
 }
 
+pub fn create_fits(width: f32, left_room: f32, spaces: usize, pixel: f32) -> bool {
+    spaces as f32 * on_pixel_grid(switcher_cell(false), pixel)
+        <= width - left_room.max(sidebar::INSET) - side_room_beside_downloads()
+}
+
+pub fn create_shown(c: &Chrome) -> bool {
+    crate::sidebar::create_menu::shown(c)
+        && (!dots_shown(c)
+            || create_fits(
+                c.layout.sidebar_width,
+                footer_side_room(c),
+                ardia_state::people::space_order(c.state, &c.window.profile_id).len(),
+                1.0 / crate::scale::current(),
+            ))
+}
+
 pub fn dots_shown(c: &Chrome) -> bool {
     c.state.settings.show_profile_dots
         && !crate::sidebar::header::minimal_parts_hidden(c)
         && !ardia_theme::theme_look::hides("profile")
-        && c.state.profile_order.len() > 1
+        && (ardia_state::people::space_order(c.state, &c.window.profile_id).len() > 1
+            || super::create_slide::active(c.window.id.as_str()))
         && c.window.kind != WindowKind::Incognito
 }
 
 pub fn footer_update_fit(c: &Chrome) -> crate::sidebar::update_button::Fit {
     use crate::sidebar::update_button::Fit;
     let dots = if dots_shown(c) {
-        c.state.profile_order.len() as f32 * switcher_cell(false)
+        ardia_state::people::space_order(c.state, &c.window.profile_id).len() as f32
+            * switcher_cell(false)
     } else {
         0.0
     };
@@ -410,9 +428,13 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
     let p = *c.p;
     let window_id = c.window.id.clone();
     let key = window_id.as_str().to_owned();
-    let ids = c.state.profile_order.clone();
+    let draft = super::create_slide::frame(&key, c.layout.sidebar_width);
+    let ids = draft.as_ref().map_or_else(
+        || ardia_state::people::space_order(c.state, &c.window.profile_id),
+        |draft| draft.order.clone(),
+    );
     let width = c.layout.sidebar_width;
-    let saved: Vec<Option<String>> = ids
+    let mut saved: Vec<Option<String>> = ids
         .iter()
         .map(|id| {
             c.state
@@ -420,10 +442,29 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                 .and_then(|profile| profile.switcher_icon().map(str::to_owned))
         })
         .collect();
+    if let Some(draft) = &draft {
+        saved.push(draft.icon.clone());
+    }
     let pixel = 1.0 / crate::scale::current();
-    let active = ids.iter().position(|id| *id == c.window.profile_id);
-    let icons = switcher_icons(saved, active, width - 2.0 * side_room, pixel);
-    let Some(widths) = fitted_cells(&icons, dots_row_room(width, side_room), pixel) else {
+    let active = if draft.is_some() {
+        Some(ids.len())
+    } else {
+        ids.iter().position(|id| *id == c.window.profile_id)
+    };
+    let plus = if create_shown(c) {
+        side_room_beside_downloads()
+    } else {
+        0.0
+    };
+    let left_block = side_room.max(sidebar::INSET);
+    let (icon_room, cell_room) = if plus > 0.0 {
+        let room = width - left_block - plus;
+        (room, room)
+    } else {
+        (width - 2.0 * side_room, dots_row_room(width, side_room))
+    };
+    let icons = switcher_icons(saved, active, icon_room, pixel);
+    let Some(widths) = fitted_cells(&icons, cell_room, pixel) else {
         with_footer(&key, |s| s.reorder = None);
         crate::sidebar::drag::with_drag(&key, |s| {
             s.profiles.dot = None;
@@ -457,15 +498,22 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
             .map(|(j, offset)| within_row(&widths, j, offset))
             .collect()
     });
-    let left = if side_room > sidebar::INSET {
-        dots_row_left_inset(width, row, side_room)
+    let (left, right) = if plus > 0.0 {
+        if row <= width - 2.0 * left_block.max(plus) {
+            (0.0, 0.0)
+        } else {
+            (left_block, plus)
+        }
+    } else if side_room > sidebar::INSET {
+        (dots_row_left_inset(width, row, side_room), 0.0)
     } else {
-        0.0
+        (0.0, 0.0)
     };
     let commit = {
         let emit = c.emit.clone();
         let key = key.clone();
         let ids = ids.clone();
+        let order = c.state.profile_order.clone();
         let widths = widths.clone();
         move |window: &mut gpui::Window, cx: &mut gpui::App| {
             let done = with_footer(&key, |s| s.reorder.take());
@@ -480,13 +528,19 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
             if from != to {
                 with_footer(&key, |s| s.tweens.clear());
                 ardia_telemetry::counts::count("profile_dot_reorders");
-                emit.send(
-                    Msg::Store(Action::ReorderProfiles {
-                        order: moved_order(&ids, from, to),
-                    }),
-                    window,
-                    cx,
-                );
+                let moved = moved_order(&ids, from, to);
+                let mut spaces = moved.into_iter();
+                let order = order
+                    .iter()
+                    .map(|id| {
+                        if ids.contains(id) {
+                            spaces.next().unwrap_or_else(|| id.clone())
+                        } else {
+                            id.clone()
+                        }
+                    })
+                    .collect();
+                emit.send(Msg::Store(Action::ReorderProfiles { order }), window, cx);
             }
             window.refresh();
         }
@@ -529,7 +583,16 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
         } else {
             levels.idle
         };
-        let opacity = levels.at(index as f32 - position, rest);
+        let opacity = if let Some(draft) = &draft {
+            let selected = if *id == draft.original {
+                1.0 - draft.progress
+            } else {
+                0.0
+            };
+            rest + (levels.selected - rest) * selected
+        } else {
+            levels.at(index as f32 - position, rest)
+        };
         let cell = widths.get(index).copied().unwrap_or(0.0);
         let name = SharedString::from(profile.name.clone());
         let lifted = reorder.as_ref().is_some_and(|r| r.started && r.id == *id);
@@ -667,6 +730,7 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
         .flex_col()
         .items_center()
         .pl(px(left))
+        .pr(px(right))
         .child(
             div()
                 .mt(px(switcher_band_top()))
@@ -678,7 +742,32 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                     commit_up(window, cx)
                 })
                 .on_mouse_up_out(MouseButton::Left, move |_, window, cx| commit(window, cx))
-                .children(cells),
+                .children(cells)
+                .children(draft.as_ref().map(|draft| {
+                    let cell = widths.last().copied().unwrap_or(sidebar::SWITCHER_ITEM);
+                    let icon = icons.last().cloned().flatten();
+                    let levels = switcher_levels(icon.is_some());
+                    div()
+                        .id("create-dot")
+                        .debug_selector(|| "create-dot".into())
+                        .flex_none()
+                        .w(px(cell))
+                        .h(px(sidebar::SWITCHER_BAND_HEIGHT))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .debug_selector(|| "create-dot-mark".into())
+                                .child(mark(
+                                    c.host.as_ref(),
+                                    icon.as_deref(),
+                                    cell,
+                                    p.mark,
+                                    levels.idle + (levels.selected - levels.idle) * draft.progress,
+                                )),
+                        )
+                })),
         )
         .into_any_element()
 }
@@ -691,6 +780,14 @@ pub fn page_to_profile(
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) {
+    if super::create_slide::cancel(
+        window_id.as_str(),
+        Some(profile.clone()),
+        cx.reduce_motion(),
+    ) {
+        window.refresh();
+        return;
+    }
     crate::sidebar::hover_card::interrupt(window_id.as_str(), window, cx);
     crate::sidebar::strip_hover::interrupt(window_id.as_str(), window);
     crate::sidebar::row_look::clear_hovered(window_id.as_str());
@@ -727,7 +824,11 @@ fn bottom_field_band(c: &Chrome) -> f32 {
 }
 
 fn dots_band(c: &Chrome) -> f32 {
-    if dots_shown(c) || (has_downloads(c) && downloads_in_footer(c)) || in_footer_update(c) {
+    if dots_shown(c)
+        || (has_downloads(c) && downloads_in_footer(c))
+        || in_footer_update(c)
+        || create_shown(c)
+    {
         sidebar::FOOTER_HEIGHT
     } else {
         0.0
@@ -820,6 +921,15 @@ fn stock_footer(c: &Chrome, position: f32) -> Option<AnyElement> {
                         .right_0()
                         .bottom_0()
                         .child(dots(c, side_room, position)),
+                )
+            })
+            .when(create_shown(c), |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .right(px(footer_downloads_inset()))
+                        .bottom(px(footer_downloads_inset()))
+                        .child(crate::sidebar::create_menu::button(c)),
                 )
             })
             .when(footer_downloads || footer_update, |this| {

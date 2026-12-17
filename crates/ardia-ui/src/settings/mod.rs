@@ -13,6 +13,7 @@ pub mod keyword_phrases;
 pub(crate) mod memo;
 pub mod mini_window;
 pub mod panes;
+pub(crate) mod people;
 pub mod profiles;
 pub mod rows;
 mod search_field;
@@ -107,10 +108,10 @@ fn listed_shortcut(state: &ardia_state::BrowserState, id: &str) -> Option<(Share
                 )
             })
             .or_else(|| {
-                let at = keybindings::profile_shortcut_index(state, id)?;
+                keybindings::profile_shortcut_index(state, id)?;
                 Some((
                     SharedString::from(id.to_owned()),
-                    at < ardia_state::shortcuts::PROFILE_SHORTCUTS,
+                    ardia_state::shortcuts::space_shortcut_index(id).is_some(),
                 ))
             }),
     }
@@ -943,22 +944,9 @@ impl SettingsWindowView {
         let Some(profile) = panes::selected_profile(self) else {
             return;
         };
-        let Some(name) = self.state.profile(profile.as_str()).map(|p| p.name.clone()) else {
-            return;
-        };
-        if self.state.profile_order.len() <= 1 {
-            return;
+        if let Some(person) = ardia_state::people::person_of(&self.state, &profile) {
+            people::confirm_delete_person(self, &person.key, window, cx);
         }
-        let answer = self
-            .host
-            .confirm_attached(window, cx, delete_profile_question(&name));
-        let host = self.host.clone();
-        cx.spawn(async move |_, _| {
-            if answer.await.unwrap_or(false) {
-                host.dispatch(Action::DeleteProfile { profile });
-            }
-        })
-        .detach();
     }
 
     fn download_targets(&self, every: bool) -> Vec<ardia_state::ProfileId> {
@@ -1813,6 +1801,9 @@ impl SettingsWindowView {
     }
 
     fn run_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if people::command(self, id, window, cx) {
+            return;
+        }
         match id {
             other if other.starts_with(sync_sheets::PREFIX) => {
                 sync_sheets::run(self, other, window, cx)

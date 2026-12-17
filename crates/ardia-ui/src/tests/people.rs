@@ -1,7 +1,7 @@
 use ardia_state::ProfileId;
 use gpui::{AppContext as _, TestAppContext};
 
-use super::support::{Browser, send_and_park as send};
+use super::support::{Browser, SteppedClock, send_and_park as send};
 use crate::msg::Msg;
 use crate::profiles::layer::{PeopleMsg, ProfilePlace};
 
@@ -27,7 +27,11 @@ fn new_profile_opens_the_sheet_and_creates_and_switches(cx: &mut TestAppContext)
     let created = state.profile_order.last().cloned().expect("a new profile");
     assert_eq!(
         state.profile(created.as_str()).map(|p| p.name.as_str()),
-        Some("Work")
+        Some("Space")
+    );
+    assert_eq!(
+        ardia_state::people::person_of(&state, &created).map(|person| person.name),
+        Some("Work".to_owned())
     );
     assert_eq!(
         state
@@ -40,9 +44,14 @@ fn new_profile_opens_the_sheet_and_creates_and_switches(cx: &mut TestAppContext)
 
 #[gpui::test]
 fn escape_cancels_the_create_sheet(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
     let browser = Browser::open(cx);
     send(&browser, cx, Msg::command("newProfile"));
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(50));
+    browser.redraw(cx);
     browser.keys(cx, "escape");
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(800));
+    browser.redraw(cx);
     assert!(!people(&browser, cx, |layer| layer.is_open()));
     assert_eq!(browser.state().profile_order.len(), 1);
 }
@@ -120,7 +129,7 @@ fn app_menu_commands_reach_the_window(cx: &mut TestAppContext) {
 #[gpui::test]
 fn sharing_links_the_new_profile_to_the_chosen_data(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
-    send(&browser, cx, Msg::command("newProfile"));
+    send(&browser, cx, Msg::People(PeopleMsg::CreateProfile));
     let layer = browser.view(cx, |view| view.people.clone());
     layer.update(cx, |layer, cx| layer.set_share(true, cx));
     browser.typed(cx, "Shared");
@@ -191,6 +200,7 @@ fn the_active_profile_keeps_its_icon_when_the_others_fall_back_to_dots(cx: &mut 
             },
         );
     }
+    super::support::share_spaces(&browser.host);
     let order = browser.state().profile_order.clone();
     assert!(
         order.len() >= 8,
@@ -232,6 +242,7 @@ fn a_pressed_profile_dot_shrinks_on_the_press_like_the_old_switcher(cx: &mut Tes
             icon: None,
         },
     );
+    super::support::share_spaces(&browser.host);
     browser.redraw(cx);
     let mark = browser
         .bounds(cx, "profile-dot-mark")

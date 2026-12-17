@@ -43,6 +43,8 @@ mod bridge_tests;
 #[cfg(test)]
 mod bridge_wire_tests;
 #[cfg(test)]
+mod built_in_tests;
+#[cfg(test)]
 mod commands_tests;
 #[cfg(test)]
 mod confine_tests;

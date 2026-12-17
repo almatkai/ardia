@@ -749,6 +749,32 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
+    fn import_theme_photo(&self, _source: &std::path::Path) -> anyhow::Result<String> {
+        anyhow::bail!("Theme photo storage is not available")
+    }
+
+    fn theme_photo_path(&self, _file: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
+        Arc::default()
+    }
+
+    fn keep_boost(&self, _site: &str, _boost: Option<ardia_state::boosts::Boost>) {}
+
+    fn set_site_style(&self, _id: &str, _matches: Vec<String>, _css: String) {}
+
+    fn clear_site_style(&self, _id: &str) {}
+
+    fn set_site_script(&self, _id: &str, _matches: Vec<String>, _code: String) {}
+
+    fn clear_site_script(&self, _id: &str) {}
+
+    fn zap_elements(&self, _tab: &TabId, _site: &str) -> Option<ZapSession> {
+        None
+    }
+
     fn arc_themes(&self) -> futures::channel::oneshot::Receiver<Vec<ArcThemeChoice>> {
         let (answer, reply) = futures::channel::oneshot::channel();
         let _ = answer.send(Vec::new());
@@ -1550,6 +1576,27 @@ pub fn prompt_confirmation(
 pub enum ThemePresetEvent {
     Edited,
     Reset,
+}
+
+pub struct ZapSession {
+    picks: futures::channel::mpsc::UnboundedReceiver<String>,
+    _stops_when_dropped: oneshot::Sender<()>,
+}
+
+impl ZapSession {
+    pub fn new(
+        picks: futures::channel::mpsc::UnboundedReceiver<String>,
+        stop: oneshot::Sender<()>,
+    ) -> ZapSession {
+        ZapSession {
+            picks,
+            _stops_when_dropped: stop,
+        }
+    }
+
+    pub async fn next(&mut self) -> Option<String> {
+        futures::StreamExt::next(&mut self.picks).await
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

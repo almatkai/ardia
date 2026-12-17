@@ -123,6 +123,56 @@ impl Pillars {
         }))
     }
 
+    pub fn built_in(
+        id: &str,
+        name: &str,
+        scripts: ScriptSet,
+        shared: &Arc<Shared>,
+    ) -> Arc<Pillars> {
+        shared.claim(id);
+        Arc::new(Pillars {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            dir: PathBuf::new(),
+            ui_overrides: false,
+            allow_private: false,
+            webkit_client: Mutex::new(None),
+            manifest: ManifestV3 {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                version: super::scripts::SCRIPTS_VERSION.to_owned(),
+                api_version: super::manifest::HOST_API_VERSION,
+                description: String::new(),
+                main: None,
+                capabilities: super::capabilities::Capabilities {
+                    scripts: Some(Vec::new()),
+                    ..Default::default()
+                },
+                docks: Vec::new(),
+                slots: Vec::new(),
+                shortcuts: Vec::new(),
+                commands: Vec::new(),
+                contributions: Default::default(),
+                official: false,
+                always_on: false,
+                telemetry: None,
+            },
+            shared: Arc::clone(shared),
+            bridge: None,
+            scripts: Mutex::new(scripts),
+            problems: Mutex::new(Vec::new()),
+            queued: AtomicBool::new(false),
+            force: AtomicBool::new(false),
+            forced: Mutex::new(BTreeSet::new()),
+            retired: AtomicBool::new(false),
+            waits: AtomicU32::new(0),
+            generation: next_generation(),
+            watch: Mutex::new(None),
+            profiles_seen: Mutex::new(None),
+            ctx: Weak::new(),
+        })
+    }
+
     pub fn owner(&self) -> String {
         super::host::owner_of(&self.id)
     }
@@ -270,7 +320,7 @@ impl Pillars {
         }))
     }
 
-    fn publish_webkit(&self) {
+    pub fn publish_webkit(&self) {
         let owner = self.owner();
         if self.is_retired() {
             return self

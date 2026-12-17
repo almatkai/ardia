@@ -15,6 +15,8 @@ use super::*;
 enum MenuIcon {
     Glyph(Icon),
     Image(Arc<gpui::Image>),
+    Symbol(SharedString),
+    Emoji(SharedString),
 }
 
 #[derive(IntoElement)]
@@ -93,6 +95,16 @@ impl MenuRow {
 
     pub fn image(mut self, image: Arc<gpui::Image>) -> Self {
         self.glyph = Some(MenuIcon::Image(image));
+        self
+    }
+
+    pub fn symbol(mut self, name: SharedString) -> Self {
+        self.glyph = Some(MenuIcon::Symbol(name));
+        self
+    }
+
+    pub fn emoji(mut self, text: SharedString) -> Self {
+        self.glyph = Some(MenuIcon::Emoji(text));
         self
     }
 
@@ -264,6 +276,17 @@ impl RenderOnce for MenuRow {
                                                     p.icon
                                                 },
                                             )),
+                                            MenuIcon::Symbol(name) => {
+                                                this.child(crate::primitives::icons::symbol_icon(
+                                                    name,
+                                                    Icon::Person,
+                                                    panel::ICON_SIZE,
+                                                    p.icon,
+                                                ))
+                                            }
+                                            MenuIcon::Emoji(text) => this.child(
+                                                div().text_size(px(panel::ICON_SIZE)).child(text),
+                                            ),
                                             MenuIcon::Image(image) => this.child(
                                                 gpui::img(image)
                                                     .debug_selector(move || {

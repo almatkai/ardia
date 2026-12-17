@@ -904,11 +904,14 @@ impl LittleArdiaWindowView {
                 }
             }
             "nextProfile" | "previousProfile" => {
-                let order = self.state.profile_order.clone();
                 let current = self
                     .state
                     .window(self.window_id.as_str())
                     .map(|w| w.profile_id.clone());
+                let order = current
+                    .as_ref()
+                    .map(|current| ardia_state::people::space_order(&self.state, current))
+                    .unwrap_or_default();
                 if let Some(at) = current.and_then(|c| order.iter().position(|p| *p == c))
                     && order.len() > 1
                 {
@@ -922,10 +925,27 @@ impl LittleArdiaWindowView {
             }
             other => {
                 if let Some(profile) = other.strip_prefix("switchProfile:") {
-                    self.host.dispatch(Action::SwitchProfile {
-                        window: self.window_id.clone(),
-                        profile: ardia_state::ProfileId::new(profile),
-                    });
+                    let target = match ardia_state::shortcuts::space_shortcut_index(other) {
+                        Some(index) => {
+                            self.state
+                                .window(self.window_id.as_str())
+                                .and_then(|window| {
+                                    ardia_state::people::space_order(
+                                        &self.state,
+                                        &window.profile_id,
+                                    )
+                                    .get(index)
+                                    .cloned()
+                                })
+                        }
+                        None => Some(ardia_state::ProfileId::new(profile)),
+                    };
+                    if let Some(profile) = target {
+                        self.host.dispatch(Action::SwitchProfile {
+                            window: self.window_id.clone(),
+                            profile,
+                        });
+                    }
                 } else if let Some(target) = ardia_state::commands::Command::parse_id(other)
                     .and_then(|(cmd, arg)| {
                         let profile = self
@@ -1277,7 +1297,7 @@ impl LittleArdiaWindowView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        self.backdrop.fit(&self.look, window);
+        self.backdrop.fit(&self.look, window, self.host.as_ref());
         if self.backdrop.apply(window, motion_clock::now()) {
             window.request_animation_frame();
         }
@@ -1362,7 +1382,7 @@ impl LittleArdiaWindowView {
         self.backdrop
             .override_gradients((swipe_alpha < 1.0).then(|| {
                 let gradients = self.backdrop.gradients();
-                gradients.opacity(gradients.opacity * swipe_alpha)
+                gradients.clone().opacity(gradients.opacity * swipe_alpha)
             }));
         let headroom = LITTLE_ARDIA_BAR_HEIGHT.min(window_radius);
         let corner = gestures::zoomed_corner(zoom, width, height, inset, radius, window_radius)
@@ -1798,7 +1818,7 @@ pub fn profile_button_shown(
     window: &ardia_state::windows::BrowserWindow,
 ) -> bool {
     state.settings.show_profile_dots
-        && state.profile_order.len() > 1
+        && ardia_state::people::spaces(state).len() > 1
         && window.kind != ardia_state::windows::WindowKind::Incognito
 }
 

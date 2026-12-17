@@ -36,6 +36,7 @@ fn three_profiles(cx: &mut TestAppContext) -> (Browser, Vec<ProfileId>) {
             },
         );
     }
+    super::support::share_spaces(&browser.host);
     let order = browser.state().profile_order.to_vec();
     motion_clock::step_by_hand();
     browser.redraw(cx);
@@ -189,7 +190,12 @@ fn pages_seen(
 }
 
 fn profile_switch_keys(browser: &Browser, profile: &ProfileId) -> String {
-    let command = format!("switchProfile:{profile}");
+    let index =
+        ardia_state::people::space_order(&browser.state(), &super::support::profile_of(browser))
+            .iter()
+            .position(|id| id == profile)
+            .unwrap();
+    let command = format!("switchProfile:space-{}", index + 1);
     let shortcut = browser
         .state()
         .shortcut_map(ardia_state::shortcuts::Platform::current())

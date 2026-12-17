@@ -1,4 +1,5 @@
 pub mod create;
+pub mod create_page;
 pub mod layer;
 pub mod menu;
 
@@ -218,6 +219,42 @@ impl RenderOnce for BadgeInitial {
             gpui::white(),
         )
     }
+}
+
+pub fn space_mark(host: &dyn UiHost, profile: &Profile, size: f32) -> AnyElement {
+    let swatch = hsla(ardia_theme::profile_accent(profile.look()));
+    let body = match (
+        icon_symbol(profile.icon.as_deref()),
+        profile.icon.as_deref(),
+    ) {
+        (Some(name), _) => symbol(
+            host,
+            name,
+            size * 0.82,
+            size,
+            SymbolWeight::Semibold,
+            swatch,
+        ),
+        (None, Some(emoji)) => div()
+            .text_size(px(size * 0.9))
+            .line_height(px(size))
+            .child(SharedString::from(emoji.to_owned()))
+            .into_any_element(),
+        (None, None) => div()
+            .text_size(px(size * 0.78))
+            .font_weight(FontWeight::BOLD)
+            .text_color(swatch)
+            .child(SharedString::from(badge_initial(&profile.name)))
+            .into_any_element(),
+    };
+    div()
+        .flex_none()
+        .size(px(size))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(body)
+        .into_any_element()
 }
 
 pub fn profile_badge(host: &dyn UiHost, profile: &Profile, size: f32) -> AnyElement {

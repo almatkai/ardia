@@ -195,6 +195,15 @@ impl Tx<'_> {
         id
     }
 
+    pub(super) fn follow_list(&mut self, window: &WindowId, from: &ProfileId, to: &ProfileId) {
+        let Some(w) = self.s.windows.get(window).cloned() else {
+            return;
+        };
+        let spec = list_section(self.s, &w, from);
+        self.adopt_matching_pages(&spec, &list_section(self.s, &w, to));
+        self.conform_list(window, to, &spec, Leaving::Close, None);
+    }
+
     pub(super) fn keep_shown_profile(&mut self, window: &WindowId, gone: &[TabId]) {
         let Some(w) = self.s.windows.get(window).cloned() else {
             return;

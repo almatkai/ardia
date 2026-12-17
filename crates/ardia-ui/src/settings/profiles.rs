@@ -130,13 +130,14 @@ pub fn description(view: &SettingsWindowView, id: &str) -> Option<String> {
         } else {
             "History, cookies, site data and cached files for this profile.".to_owned()
         }),
-        "profiles.deleteProfile" => Some(if state.profile_order.len() <= 1 {
-            "You can't delete your only profile.".to_owned()
-        } else if sharing {
-            "Removes its tabs. The data it shares stays.".to_owned()
-        } else {
-            "Removes its tabs, history, bookmarks and site data.".to_owned()
-        }),
+        "profiles.deleteProfile" => Some(
+            crate::i18n::t(if ardia_state::people::people(state).len() <= 1 {
+                "You can't delete your only profile."
+            } else {
+                "Removes this profile, all its spaces and their tabs."
+            })
+            .to_owned(),
+        ),
         "profiles.shareTopApps" => Some(
             if profile_circles::data_sharing_profile_ids(state).is_empty() {
                 "For profiles that share data with another. None do yet.".to_owned()
@@ -175,7 +176,7 @@ fn color_stack(colors: &[Hsla], dark: bool) -> AnyElement {
         .into_any_element()
 }
 
-fn extra_row(
+pub(super) fn extra_row(
     p: &Palette,
     id: String,
     leading: Option<AnyElement>,
@@ -878,9 +879,7 @@ pub struct ProfileTray {
 
 pub fn profile_bar(view: &SettingsWindowView) -> AnyElement {
     let p = view.look.p;
-    let profiles: Vec<Arc<Profile>> = view
-        .state
-        .profile_order
+    let profiles: Vec<Arc<Profile>> = ardia_state::people::spaces(&view.state)
         .iter()
         .filter_map(|id| view.state.profile(id.as_str()).cloned())
         .collect();
@@ -896,7 +895,7 @@ pub fn profile_bar(view: &SettingsWindowView) -> AnyElement {
         .glyph(PILL_PLUS_GLYPH)
         .tooltip("Create Profile", &p)
         .on_click({
-            let create = view.emit.click(Msg::People(PeopleMsg::CreateProfile));
+            let create = view.emit.click(Msg::People(PeopleMsg::CreatePerson));
             move |event, window, cx| {
                 ardia_telemetry::counts::count("settings_create_profile_asks");
                 ardia_telemetry::counts::count("settings_create_profile_sheets");

@@ -286,7 +286,7 @@ fn pinned_tiles_are_one_native_glass_group_at_the_old_apps_strength(cx: &mut Tes
 }
 
 #[gpui::test]
-fn sliding_profiles_keep_distinct_glass_groups_and_stationary_viewport_clips(
+fn independent_profiles_keep_distinct_glass_groups_while_swiping_between_them(
     cx: &mut TestAppContext,
 ) {
     let browser = pinned_tiles(cx, 1);
@@ -376,8 +376,11 @@ fn sliding_profiles_keep_distinct_glass_groups_and_stationary_viewport_clips(
             .iter()
             .filter(|r| r.group_id == Some(work_group))
             .collect();
-        assert_eq!(home_tiles.len(), 1, "home tile visible mid-swipe");
-        assert!(!work_tiles.is_empty(), "work tile visible mid-swipe");
+        assert_eq!(home_tiles.len(), 1, "the current profile keeps its tile");
+        assert!(
+            !work_tiles.is_empty(),
+            "a swipe brings in the other person's space with its own tiles"
+        );
         for tile in home_tiles.into_iter().chain(work_tiles) {
             assert_eq!(tile.content_mask, expected_mask);
         }

@@ -961,6 +961,16 @@ mod chromium {
         }
         crate::symbols::register_icon_symbols();
         ardia_ui::primitives::haptics::install_performer(crate::profile_sync::haptic_alignment);
+        ardia_ui::primitives::haptics::install_wall_performer(|kind| {
+            crate::page_swipe::haptic(match kind {
+                ardia_ui::primitives::haptics::Wall::Tap => {
+                    ardia_ui::window::swipe_overlay::SwipeHaptic::Alignment
+                }
+                ardia_ui::primitives::haptics::Wall::Break => {
+                    ardia_ui::window::swipe_overlay::SwipeHaptic::LevelChange
+                }
+            })
+        });
         crate::window_frames::use_defaults_dir(config.scratch.then_some(config.data_dir.as_path()));
         let hooks = install_hosted_window_hooks(GpuiInputRoutes)?;
         platform::install_app_events(true, true)?;

@@ -44,6 +44,7 @@ fn any_look() -> impl Strategy<Value = ThemeLook> {
     )
         .prop_map(
             |(stops, intensity, grain, texture, translucency, angle)| ThemeLook {
+                art: None,
                 stops,
                 intensity,
                 grain,
@@ -77,6 +78,7 @@ proptest! {
     ) {
         let profile_color = ProfileColor::ALL[color_idx % ProfileColor::ALL.len()];
         let look = ThemeLook {
+            art: None,
             stops: vec![ThemeStop {
                 color: ThemeColor::new(r, g, b, 1.0),
                 x: 0.5,
@@ -169,6 +171,7 @@ proptest! {
         let stock = Theme::preset(ThemeFamily::Preset(ProfileColor::Neutral), app_dark);
         let custom = Arc::new(ProfileTheme {
             look: ThemeLook {
+                art: None,
                 stops: vec![ThemeStop {
                     color: ThemeColor::new(r, g, b, 1.0),
                     x: 0.5,

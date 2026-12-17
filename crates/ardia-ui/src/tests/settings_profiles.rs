@@ -845,6 +845,17 @@ fn profile_icon_picker_shared_top_apps_and_new_tab_url(cx: &mut TestAppContext) 
 
     assert!(v.debug_bounds("profile-shared-data").is_some());
     scroll_card(&mut v, -4000.);
+    assert!(
+        snap()
+            .profile(id.as_str())
+            .is_some_and(|p| p.share_top_apps)
+    );
+    click(&mut v, &format!("toggle:shareTopApps:{id}"));
+    assert!(
+        snap()
+            .profile(id.as_str())
+            .is_some_and(|p| !p.share_top_apps)
+    );
     click(&mut v, &format!("toggle:shareTopApps:{id}"));
     assert!(
         snap()

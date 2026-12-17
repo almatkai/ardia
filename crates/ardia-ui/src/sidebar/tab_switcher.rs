@@ -1922,7 +1922,7 @@ impl Element for SwitcherThemeBackdrop {
                 state: gpui::VisualEffectState::Active,
                 emphasized: true,
                 appearance: self.backdrop.appearance,
-                layers: Some(std::sync::Arc::new(self.backdrop.layers)),
+                layers: Some(std::sync::Arc::new(self.backdrop.layers.clone())),
                 triangle: None,
             });
         } else {
@@ -2016,7 +2016,7 @@ fn switcher_panel(
             && hit.window_active == window_active
             && hit.include_mean_grain == include_mean_grain
         {
-            return (hit.backdrop, hit.fill.clone());
+            return (hit.backdrop.clone(), hit.fill.clone());
         }
         let fill = if include_mean_grain {
             crate::primitives::theme_bridge::themed_fill(
@@ -2036,6 +2036,7 @@ fn switcher_panel(
             window_active,
             [panel_width, panel_height],
             crate::window::layout::Rect::new(0.0, 0.0, panel_width, panel_height),
+            None,
         );
         *cache = Some(CachedThemePanel {
             treatment: c.look.treatment.clone(),
@@ -2044,7 +2045,7 @@ fn switcher_panel(
             height_bits,
             window_active,
             include_mean_grain,
-            backdrop,
+            backdrop: backdrop.clone(),
             fill: fill.clone(),
         });
         (backdrop, fill)

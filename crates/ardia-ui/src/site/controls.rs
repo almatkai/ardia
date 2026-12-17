@@ -633,6 +633,20 @@ pub fn site_controls_panel(
             ),
         ));
     }
+    let boosted = !tab.profile_id.is_incognito() && ardia_state::boosts::site_of(url).is_some();
+    if boosted {
+        tiles.push(action_tile(
+            c,
+            "site-boost",
+            "wand.and.stars",
+            "Boost",
+            c.host.boosts().active_on(url),
+            close_then(
+                c,
+                vec![Msg::command(crate::sidebar::create_menu::NEW_BOOST)],
+            ),
+        ));
+    }
     let columns = grid_columns(tiles.len());
     let mut body: Vec<AnyElement> = vec![tile_row(tiles)];
     body.extend(site_extensions(c, tab, columns));

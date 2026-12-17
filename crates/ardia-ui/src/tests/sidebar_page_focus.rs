@@ -216,6 +216,7 @@ fn clicking_a_profile_dot_keeps_keyboard_focus_on_the_shown_page(cx: &mut TestAp
             icon: None,
         },
     );
+    super::support::share_spaces(&browser.host);
     let work = browser
         .state()
         .profile_order

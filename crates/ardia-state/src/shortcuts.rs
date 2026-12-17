@@ -429,6 +429,14 @@ fn platform_keys(id: &str, mac: &'static [&'static str], platform: Platform) -> 
 
 pub const PROFILE_SHORTCUTS: usize = 9;
 
+pub fn space_shortcut_index(id: &str) -> Option<usize> {
+    id.strip_prefix("switchProfile:space-")?
+        .parse::<usize>()
+        .ok()?
+        .checked_sub(1)
+        .filter(|index| *index < PROFILE_SHORTCUTS)
+}
+
 pub fn default_sources(platform: Platform, profiles: &[ProfileId]) -> Vec<ShortcutSource> {
     let mut sources = Vec::with_capacity(COMMANDS.len() + profiles.len() * 2);
     for spec in COMMANDS {
@@ -448,8 +456,8 @@ pub fn default_sources(platform: Platform, profiles: &[ProfileId]) -> Vec<Shortc
             });
         }
     }
-    for (i, profile) in profiles.iter().enumerate() {
-        let keys = if i < PROFILE_SHORTCUTS {
+    for i in 0..PROFILE_SHORTCUTS {
+        let keys = {
             let digit = char::from_digit((i + 1) as u32, 10).unwrap_or('1');
             let modifiers = if platform.is_mac() {
                 Modifiers {
@@ -463,12 +471,17 @@ pub fn default_sources(platform: Platform, profiles: &[ProfileId]) -> Vec<Shortc
                 }
             };
             vec![Shortcut::new(Key::Char(digit), modifiers)]
-        } else {
-            Vec::new()
         };
         sources.push(ShortcutSource {
-            id: format!("{}:{profile}", Command::SwitchProfile.id()),
+            id: format!("{}:space-{}", Command::SwitchProfile.id(), i + 1),
             keys,
+            fixed: false,
+        });
+    }
+    for profile in profiles {
+        sources.push(ShortcutSource {
+            id: format!("{}:{profile}", Command::SwitchProfile.id()),
+            keys: Vec::new(),
             fixed: false,
         });
         sources.push(ShortcutSource {
@@ -883,7 +896,7 @@ mod tests {
         assert_eq!(defaults.command_for(&glyph("⌘T")), Some("newTab"));
         assert_eq!(
             defaults.command_for(&glyph("⌃2")),
-            Some("switchProfile:p-2")
+            Some("switchProfile:space-2")
         );
         assert_eq!(
             defaults.hint("reopenClosedTab", Platform::Mac).as_deref(),
@@ -1099,7 +1112,7 @@ mod tests {
             Some("std:toggleFullScreen:")
         );
         assert_eq!(
-            map.hint("switchProfile:default", Platform::Linux)
+            map.hint("switchProfile:space-1", Platform::Linux)
                 .as_deref(),
             Some("Alt+1")
         );

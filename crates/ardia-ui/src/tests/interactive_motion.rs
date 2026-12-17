@@ -20,6 +20,7 @@ fn with_work_profile(cx: &mut TestAppContext) -> (Browser, ProfileId, ProfileId)
             icon: None,
         },
     );
+    super::support::share_spaces(&browser.host);
     let work = browser
         .state()
         .profile_order

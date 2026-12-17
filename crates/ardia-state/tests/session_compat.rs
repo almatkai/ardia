@@ -37,6 +37,16 @@ fn launch_stamped(doc: &Value, state: &ardia_state::state::BrowserState) -> Valu
     let mut out = doc.clone();
     out["version"] = json!(WRITTEN_SESSION_VERSION);
     if let Some(settings) = out.get_mut("settings").and_then(Value::as_object_mut) {
+        settings.entry("people").or_insert_with(|| json!({}));
+        settings
+            .entry("peopleFavoritesShared")
+            .or_insert_with(|| json!(true));
+        settings
+            .entry("spaceTabsFollowProfile")
+            .or_insert_with(|| json!(false));
+        settings
+            .entry("spaceLookFollowsProfile")
+            .or_insert_with(|| json!(false));
         settings
             .entry("tabStripMode")
             .or_insert_with(|| json!("classic"));

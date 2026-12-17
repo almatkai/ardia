@@ -409,7 +409,7 @@ pub fn stationary_player(
 }
 
 pub fn shares_card(c: &Chrome) -> bool {
-    let order = &c.state.profile_order;
+    let order = ardia_state::people::spaces(c.state);
     c.state.settings.playing_now_across_profiles
         && c.window.kind != ardia_state::windows::WindowKind::Incognito
         && order.len() > 1
@@ -418,7 +418,7 @@ pub fn shares_card(c: &Chrome) -> bool {
 
 fn stationary_at(c: &Chrome, profile: &ProfileId, slot: usize, position: f32) -> Stationary {
     let window = c.window.id.as_str();
-    let order = &c.state.profile_order;
+    let order = ardia_state::people::space_order(c.state, &c.window.profile_id);
     let before = slot.checked_sub(1).and_then(|at| order.get(at));
     let after = order.get(slot + 1);
     let shift = |other: Option<&ProfileId>| {
@@ -1502,9 +1502,13 @@ fn forget_shown(c: &Chrome, profile: &ProfileId, motion_key: &str) {
     }
 }
 
+fn hides_card_while_creating(c: &Chrome) -> bool {
+    crate::sidebar::create_slide::active(c.window.id.as_str())
+}
+
 pub fn sidebar_player(c: &Chrome, profile: &ProfileId, docked: bool) -> Option<AnyElement> {
     let window = c.window.id.as_str();
-    if shares_card(c) {
+    if shares_card(c) || hides_card_while_creating(c) {
         return reserved_slot(c, profile, docked);
     }
     let key = format!("sidebar-player:{window}:{profile}");
@@ -1559,7 +1563,7 @@ pub fn shared_card(
         return None;
     }
     let window = c.window.id.as_str();
-    let order = &c.state.profile_order;
+    let order = ardia_state::people::space_order(c.state, &c.window.profile_id);
     let slot = lead_slot(position, order.len());
     let profile = order.get(slot)?;
     let key = motion_key(window, profile, true);

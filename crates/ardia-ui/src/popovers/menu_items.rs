@@ -170,8 +170,7 @@ fn profile_items(
     current: impl Fn(&ardia_state::ProfileId) -> bool,
     msgs: impl Fn(&ardia_state::ProfileId) -> Vec<Msg>,
 ) -> Vec<MenuEntry> {
-    state
-        .profile_order
+    ardia_state::people::spaces(state)
         .iter()
         .filter_map(|id| state.profile(id.as_str()).map(|p| (id, p)))
         .map(|(id, profile)| {
@@ -1711,26 +1710,7 @@ pub fn group_menu_with(
 }
 
 pub fn profile_menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
-    let mut out = profile_switch_items(state, window, true);
-    if out.is_empty() {
-        return out;
-    }
-    out.push(MenuEntry::Separator);
-    out.push(
-        MenuItem::new("new", "New Profile…")
-            .icon(Icon::Plus)
-            .msg(Msg::command("newProfile"))
-            .entry(),
-    );
-    out.push(
-        MenuItem::new("edit", "Manage Profiles…")
-            .icon(Icon::Gear)
-            .msg(Msg::SettingsTo(
-                crate::settings::SettingsDestination::profile(window.profile_id.clone()),
-            ))
-            .entry(),
-    );
-    out
+    crate::sidebar::profile_menu::menu(state, window)
 }
 
 pub fn profile_switch_items(
@@ -1741,8 +1721,7 @@ pub fn profile_switch_items(
     if window.kind == WindowKind::Incognito {
         return Vec::new();
     }
-    state
-        .profile_order
+    ardia_state::people::space_order(state, &window.profile_id)
         .iter()
         .filter_map(|id| state.profile(id.as_str()).map(|p| (id, p)))
         .map(|(id, profile)| {

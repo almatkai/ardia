@@ -684,6 +684,7 @@ pub struct AppCoordinator {
     theme_bell: Arc<crate::plugins::v3::ThemeBell>,
     pub(crate) plugin_ui: Arc<crate::plugins::v3::ui::ChannelSink>,
     pub(crate) user_scripts: Mutex<Option<Arc<crate::user_scripts::UserScripts>>>,
+    pub(crate) site_boosts: crate::site_boosts::SiteBoosts,
     #[cfg(any(unix, windows))]
     control_socket: Mutex<ControlSocketSlot>,
     #[cfg(any(unix, windows))]
@@ -806,6 +807,7 @@ impl AppCoordinator {
             theme_bell: Arc::default(),
             plugin_ui: Arc::default(),
             user_scripts: Mutex::new(None),
+            site_boosts: Default::default(),
             #[cfg(any(unix, windows))]
             control_socket: Mutex::new(ControlSocketSlot::default()),
             #[cfg(any(unix, windows))]
@@ -955,6 +957,7 @@ impl AppCoordinator {
     }
 
     pub fn stop_extras(&self) {
+        self.save_site_boosts();
         crate::config_theme::stop();
         let scripts = self.user_scripts.lock().take();
         if let Some(scripts) = scripts {
@@ -1315,6 +1318,7 @@ impl AppCoordinator {
         if let Some(previous) = previous {
             previous.shutdown();
         }
+        self.start_site_boosts(&manager);
         let safe_mode = crate::plugins::v3::launch_safe_mode(self, &manager, data_dir);
         crate::plugins::v3::start_in_background(&manager, safe_mode);
     }
@@ -5850,6 +5854,45 @@ impl UiHost for AppCoordinator {
         prompt: ardia_ui::TextPrompt,
     ) -> Option<futures::channel::oneshot::Receiver<Option<String>>> {
         Some(self.prompt_in(&window, prompt))
+    }
+
+    fn import_theme_photo(&self, source: &std::path::Path) -> anyhow::Result<String> {
+        let Some(dir) = self.config.data_dir.as_deref() else {
+            anyhow::bail!("Theme photo storage is not available");
+        };
+        crate::theme_photo::import(dir, source)
+    }
+
+    fn theme_photo_path(&self, file: &str) -> Option<std::path::PathBuf> {
+        crate::theme_photo::path(self.config.data_dir.as_deref()?, file)
+    }
+
+    fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
+        self.kept_boosts()
+    }
+
+    fn keep_boost(&self, site: &str, boost: Option<ardia_state::boosts::Boost>) {
+        self.keep_site_boost(site, boost);
+    }
+
+    fn set_site_style(&self, id: &str, matches: Vec<String>, css: String) {
+        self.put_site_style(id, matches, css);
+    }
+
+    fn clear_site_style(&self, id: &str) {
+        self.drop_site_style(id);
+    }
+
+    fn set_site_script(&self, id: &str, matches: Vec<String>, code: String) {
+        self.put_site_script(id, matches, code);
+    }
+
+    fn clear_site_script(&self, id: &str) {
+        self.drop_site_script(id);
+    }
+
+    fn zap_elements(&self, tab: &TabId, site: &str) -> Option<ardia_ui::host::ZapSession> {
+        self.zap_in(tab, site)
     }
 
     fn arc_themes(&self) -> futures::channel::oneshot::Receiver<Vec<ardia_ui::ArcThemeChoice>> {

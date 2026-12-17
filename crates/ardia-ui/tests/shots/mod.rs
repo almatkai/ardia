@@ -1,3 +1,4 @@
+mod boost_panel;
 mod command_bar;
 mod containers;
 mod copy_url;
@@ -16,11 +17,13 @@ mod settings;
 mod sidebar;
 mod sidebar_text;
 mod site_controls;
+mod space_title;
 mod splits;
 mod tab_hover;
 mod tab_motion;
 mod tab_status;
 mod theme_ink;
+mod theme_styler;
 mod top_apps;
 
 use fixtures::*;
@@ -440,6 +443,21 @@ pub fn main() {
         (
             "theme-menu-hover",
             theme_ink::film_menu_hover_under_a_theme_file,
+        ),
+        ("space-title", space_title::shoot_the_space_title_icons),
+        ("space-owner", space_title::shoot_the_space_owner),
+        ("space-person", space_title::shoot_the_space_person),
+        (
+            "boost-panel",
+            boost_panel::shoot_the_boost_panel_in_light_and_dark,
+        ),
+        (
+            "boost-panel-zaps-and-code",
+            boost_panel::shoot_the_boost_panel_with_zaps_and_code,
+        ),
+        (
+            "theme-styler",
+            theme_styler::shoot_the_theme_styler_in_light_and_dark,
         ),
         (
             "theme-find",

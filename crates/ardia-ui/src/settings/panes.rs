@@ -2124,16 +2124,20 @@ pub struct ShortcutEntry {
 pub(crate) fn profile_shortcut_rows(
     state: &ardia_state::BrowserState,
 ) -> Vec<(SharedString, SharedString)> {
-    state
-        .profile_order
-        .iter()
-        .filter_map(|profile| {
+    (1..=ardia_state::shortcuts::PROFILE_SHORTCUTS)
+        .map(|number| {
+            (
+                SharedString::from(format!("{}:space-{number}", Command::SwitchProfile.id())),
+                SharedString::from(format!("Space {number} in Current Profile")),
+            )
+        })
+        .chain(state.profile_order.iter().filter_map(|profile| {
             let name = &state.profiles.get(profile)?.name;
             Some((
                 SharedString::from(format!("{}:{profile}", Command::SwitchProfile.id())),
                 SharedString::from(name.clone()),
             ))
-        })
+        }))
         .collect()
 }
 
@@ -2145,7 +2149,7 @@ fn conflict_names(conflicts: &[SharedString]) -> String {
         .join(", ")
 }
 
-const PROFILE_ROW_KEYWORDS: &str = "switch to profile";
+const PROFILE_ROW_KEYWORDS: &str = "switch to profile space";
 
 fn fallback_path(id: &str) -> Vec<String> {
     if menu_path_id(id) == id {
@@ -3415,6 +3419,7 @@ fn custom_control(view: &SettingsWindowView, row: &'static Row, which: Custom) -
         Custom::SyncSection
         | Custom::SyncSectionPart
         | Custom::ProfileBar
+        | Custom::People
         | Custom::ProfileColour
         | Custom::Containers
         | Custom::TabIndicator
@@ -3670,7 +3675,7 @@ fn inline_row(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
         }
         Control::Button(label, action) => {
             let destructive = matches!(action, Act::DeleteProfile);
-            let disabled = destructive && view.state.profile_order.len() <= 1;
+            let disabled = destructive && ardia_state::people::people(&view.state).len() <= 1;
             let primary = row.id == "general.defaultBrowser";
             let button = div()
                 .debug_selector(move || format!("button:{}", row.id))
@@ -3742,6 +3747,7 @@ fn standalone(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
             .child(sync_section(view))
             .into_any_element(),
         Control::Custom(Custom::ProfileBar) => profile_bar(view),
+        Control::Custom(Custom::People) => crate::settings::people::list(view),
         Control::Custom(Custom::ProfileColour) => profile_colour(view, row),
         Control::Custom(Custom::Containers) => crate::settings::containers::section(view, row),
         Control::Custom(Custom::TabIndicator) => tab_indicator(view, row),

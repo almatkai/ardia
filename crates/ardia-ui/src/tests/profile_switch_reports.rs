@@ -63,6 +63,7 @@ fn only_a_change_of_the_windows_profile_is_reported_and_each_names_its_input(
             icon: None,
         },
     );
+    super::support::share_spaces(&browser.host);
     let home = shown_profile(&browser);
     let work = browser
         .state()

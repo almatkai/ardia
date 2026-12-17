@@ -252,6 +252,7 @@ fn the_update_button_shares_a_narrow_sidebar_with_downloads(cx: &mut TestAppCont
             },
         );
     }
+    super::support::share_spaces(&browser.host);
     for address in ADDRESS_BARS {
         for width in [160.0, 190.0, 240.0] {
             settings(

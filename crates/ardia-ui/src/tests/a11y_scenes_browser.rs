@@ -261,6 +261,7 @@ pub fn profile_dots(cx: &mut TestAppContext) -> Vec<Node> {
             icon: None,
         },
     );
+    super::support::share_spaces(&browser.host);
     browser.redraw(cx);
     frames(&browser, cx, 200);
     tree(cx, browser.handle.into())

@@ -313,6 +313,9 @@ fn window_actions(state: &BrowserState, window: Option<&str>) -> Vec<CommandActi
         }
     }
     rows.extend(mute_actions(state, window));
+    if let Some(browser) = state.window(window) {
+        rows.extend(crate::sidebar::profile_menu::commands(state, browser));
+    }
     rows
 }
 

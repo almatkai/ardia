@@ -21,7 +21,7 @@ use objc2_app_kit::{
 };
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGBitmapContextGetBytesPerRow,
-    CGBitmapContextGetData, CGColor, CGColorSpace, CGImageAlphaInfo,
+    CGBitmapContextGetData, CGColor, CGColorSpace, CGImage, CGImageAlphaInfo,
     kCGColorSpaceExtendedDisplayP3, kCGColorSpaceExtendedSRGB, kCGColorSpaceSRGB,
 };
 use objc2_foundation::{NSArray, NSPoint, NSRect, NSSize, NSString};
@@ -116,12 +116,15 @@ pub(super) struct LayerStack {
     pub(super) overlay_gradient: Retained<AnyObject>,
     pub(super) gradient_group: Retained<AnyObject>,
     pub(super) grain: Retained<AnyObject>,
+    raster: Retained<AnyObject>,
+    raster_key: Option<std::sync::Arc<gpui::BackdropRaster>>,
     grain_key: Option<(GrainTexture, u32, u64, bool)>,
     backing_fill: Cell<Option<Rgba>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct LayerContent {
+    pub(super) raster: Option<std::sync::Arc<gpui::BackdropRaster>>,
     pub(super) tint: Option<Rgba>,
     pub(super) base: Option<BackdropGradient>,
     pub(super) overlay: Option<BackdropGradient>,
@@ -133,13 +136,14 @@ pub(super) struct LayerContent {
 
 impl LayerContent {
     pub(super) fn for_effect(layers: &VisualEffectLayers, appearance: BackdropAppearance) -> Self {
-        let gradients = layers.gradients.sanitized();
+        let gradients = layers.gradients.clone().sanitized();
         let grain = layers.grain.unwrap_or(GrainLayer {
             texture: GrainTexture::Film,
             intensity: 0.,
             seed: DEFAULT_GRAIN_SEED,
         });
         Self {
+            raster: gradients.raster,
             tint: layers.tint,
             base: gradients.base,
             overlay: gradients.overlay,
@@ -200,7 +204,7 @@ impl Backdrop {
                 let overlay = self
                     .overlay
                     .get_or_insert_with(|| Overlay::new(host, &self.blur));
-                overlay.gradients = *gradients;
+                overlay.gradients = gradients.clone();
                 overlay.apply(spec.copied(), host.bounds().size, scale_factor, is_key);
                 self.sync_backing(is_key);
             }
@@ -344,6 +348,7 @@ impl Overlay {
         });
         self.layers.set_content(
             &LayerContent {
+                raster: self.gradients.raster.clone(),
                 tint: Some(spec.base_tint),
                 base: Some(base),
                 overlay: self.gradients.overlay,
@@ -383,7 +388,8 @@ impl LayerStack {
             unsafe { msg_send![class!(CAGradientLayer), layer] };
         let gradient_group = unsafe { new_layer() };
         let grain = unsafe { new_layer() };
-        for sublayer in [&gradient, &overlay_gradient] {
+        let raster = unsafe { new_layer() };
+        for sublayer in [&gradient, &overlay_gradient, &raster] {
             unsafe {
                 let _: () = msg_send![&**sublayer, setAutoresizingMask: SIZABLE_LAYER];
                 let _: () = msg_send![&*gradient_group, addSublayer: &**sublayer];
@@ -412,6 +418,8 @@ impl LayerStack {
             overlay_gradient,
             gradient_group,
             grain,
+            raster,
+            raster_key: None,
             grain_key: None,
             backing_fill: Cell::new(None),
         }
@@ -456,11 +464,43 @@ impl LayerStack {
             &self.gradient,
             &self.overlay_gradient,
             &self.grain,
+            &self.raster,
         ] {
             unsafe {
                 let _: () = msg_send![&**sublayer, setFrame: bounds];
             }
         }
+    }
+
+    fn set_raster(&mut self, raster: Option<&std::sync::Arc<gpui::BackdropRaster>>) {
+        if self.raster_key.as_ref() == raster {
+            return;
+        }
+        unsafe {
+            if let Some(raster) = raster {
+                let space = CGColorSpace::with_name(Some(kCGColorSpaceSRGB));
+                if let Some(space) = space {
+                    let mut pixels = raster.rgba.clone();
+                    if let Some(context) = CGBitmapContextCreate(
+                        pixels.as_mut_ptr().cast(),
+                        raster.width,
+                        raster.height,
+                        8,
+                        raster.width * 4,
+                        Some(&space),
+                        CGImageAlphaInfo::PremultipliedLast.0,
+                    ) {
+                        if let Some(image) = CGBitmapContextCreateImage(Some(&context)) {
+                            let contents: *const AnyObject = (&*image as *const CGImage).cast();
+                            let _: () = msg_send![&*self.raster, setContents: contents];
+                        }
+                    }
+                }
+            } else {
+                let _: () = msg_send![&*self.raster, setContents: std::ptr::null::<AnyObject>()];
+            }
+        }
+        self.raster_key = raster.cloned();
     }
 
     pub(super) fn set_content(&mut self, content: &LayerContent, scale_factor: f64) {
@@ -477,6 +517,7 @@ impl LayerStack {
                 content.display_p3,
             );
         }
+        self.set_raster(content.raster.as_ref());
         let grain = content.grain;
         let grain_key = (
             grain.texture,

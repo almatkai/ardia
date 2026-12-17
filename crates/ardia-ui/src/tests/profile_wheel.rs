@@ -38,6 +38,7 @@ fn each_notch_of_a_horizontal_mouse_wheel_turns_one_profile_page(cx: &mut TestAp
             },
         );
     }
+    super::support::share_spaces(&browser.host);
     browser.redraw(cx);
     let over = browser.bounds(cx, "sidebar").expect("the sidebar").center();
     let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);

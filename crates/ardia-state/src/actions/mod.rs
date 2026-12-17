@@ -37,6 +37,7 @@ mod layout_restore;
 mod library;
 mod move_tabs;
 mod peek;
+mod people_ops;
 mod pin_homes;
 mod pin_mirror;
 mod placement;
@@ -45,6 +46,7 @@ mod profile_ops;
 mod rearrange;
 mod reopen;
 mod shared_ungroup;
+mod space_people;
 mod split_ops;
 mod sync_mark;
 mod tab_mirror;
@@ -78,6 +80,8 @@ pub enum ActionError {
     NoSplit(String),
     #[error("there is no container {0}")]
     NoContainer(String),
+    #[error("the last space can't be deleted; use Delete Profile instead")]
+    LastSpace,
     #[error("{0}")]
     Invalid(&'static str),
     #[error("{at}: {why}")]
@@ -795,6 +799,25 @@ impl<'a> Tx<'a> {
             Action::ReplaceSplitPane { pane, tab } => self.replace_split_pane(&pane, &tab),
             Action::PutTabInPane { pane, tab } => self.put_tab_in_pane(&pane, &tab),
             Action::RemoveEmptySplitPane { tab } => self.remove_empty_split_pane(&tab),
+            Action::CreatePerson { name } => self.create_person(&name),
+            Action::CreateSpace { person, name } => self.create_space(&person, &name),
+            Action::UpdatePerson {
+                person,
+                name,
+                icon,
+                color,
+            } => self.update_person(&person, name, icon, color),
+            Action::DeletePerson { person } => self.delete_person(&person),
+            Action::SetSpacePerson {
+                window,
+                space,
+                person,
+            } => self.set_space_person(&window, &space, &person),
+            Action::CreatePersonInSpace {
+                window,
+                space,
+                name,
+            } => self.create_person_in_space(&window, &space, &name),
             Action::CreateProfile { name, color, icon } => {
                 self.create_profile(&name, color, icon, None).map(|_| ())
             }
@@ -824,7 +847,7 @@ impl<'a> Tx<'a> {
             }
             Action::UpdateProfile { profile, patch } => self.update_profile(&profile, patch),
             Action::ShareProfileData { profile, with } => self.share_profile_data(&profile, &with),
-            Action::DeleteProfile { profile } => self.delete_profile(&profile),
+            Action::DeleteProfile { profile } => self.delete_space(&profile),
             Action::CreateContainer {
                 profile,
                 name,
@@ -1009,6 +1032,7 @@ impl BrowserState {
                 tx.adopt_parked_pins(window, profile);
             }
         }
+        tx.share_people_favorites_at_load();
         tx.window_restore = Some(WindowRestore::Session);
         tx.settle_pins(&empty, &HashSet::new());
         match tx.s.settings.on_launch() {

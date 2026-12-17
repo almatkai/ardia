@@ -187,7 +187,7 @@ pub fn focused_window(state: &BrowserState) -> Option<WindowId> {
 }
 
 fn profile_neighbor(state: &BrowserState, current: &ProfileId, step: isize) -> Option<ProfileId> {
-    let order = &state.profile_order;
+    let order = ardia_state::people::space_order(state, current);
     let at = order.iter().position(|p| p == current)? as isize;
     let len = order.len() as isize;
     (len > 1).then(|| order[(at + step).rem_euclid(len) as usize].clone())
@@ -1229,8 +1229,7 @@ pub mod native {
         let in_private = focused_window.is_some_and(|w| w.kind == WindowKind::Incognito);
         MenuContext {
             app_name: "Ardia".into(),
-            profiles: state
-                .profile_order
+            profiles: ardia_state::people::spaces(state)
                 .iter()
                 .filter_map(|id| state.profile(id.as_str()))
                 .map(|profile| MenuEntry {

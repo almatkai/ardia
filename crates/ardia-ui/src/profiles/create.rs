@@ -30,6 +30,20 @@ pub struct CreateForm {
     pub color: ProfileColor,
     pub share: bool,
     pub share_with: Option<ProfileId>,
+    pub icon: Option<String>,
+    pub person: Option<String>,
+    pub preset: Option<usize>,
+    pub theme: Option<std::sync::Arc<ardia_theme::ProfileTheme>>,
+}
+
+impl CreateForm {
+    pub fn draft(&self) -> crate::sidebar::create_slide::DraftLook {
+        crate::sidebar::create_slide::DraftLook {
+            color: self.color,
+            preset: self.preset,
+            theme: self.theme.clone(),
+        }
+    }
 }
 
 pub fn share_title(single: bool) -> &'static str {
@@ -90,7 +104,7 @@ pub fn title_block(title: &'static str, subtitle: Option<&'static str>, p: &Pale
                 .line_height(px(crate::primitives::tokens::line_height::title()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
-                .child(title),
+                .child(crate::i18n::t(title)),
         )
         .when_some(subtitle, |this, subtitle| {
             this.child(
@@ -99,7 +113,7 @@ pub fn title_block(title: &'static str, subtitle: Option<&'static str>, p: &Pale
                     .text_size(px(crate::primitives::tokens::type_size::small()))
                     .line_height(px(crate::primitives::tokens::line_height::body()))
                     .text_color(p.text_secondary)
-                    .child(subtitle),
+                    .child(crate::i18n::t(subtitle)),
             )
         })
         .into_any_element()

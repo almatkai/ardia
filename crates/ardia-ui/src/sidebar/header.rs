@@ -12,7 +12,7 @@ use crate::content::find_bar::with_shortcut;
 use crate::content::nav_buttons::{HistoryButton, NavPlace, ReloadButton, back_msgs, history_of};
 use crate::keybindings::hint;
 use crate::msg::{MenuTarget, Msg};
-use crate::primitives::a11y::Accessible;
+use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{IconButton, progress_ring, tooltip};
 use crate::primitives::icons::{Icon, icon};
 use crate::window::chrome::Chrome;
@@ -31,6 +31,8 @@ pub const INDICATOR_PAD: f32 = 9.0;
 pub const INDICATOR_ICON_WIDTH: f32 = 32.0;
 pub const INDICATOR_ICON_MIN_WIDTH: f32 = 26.0;
 pub const INDICATOR_RADIUS: f32 = 10.0;
+pub const PERSON_BADGE: f32 = 16.0;
+pub const PERSON_BADGE_GAP: f32 = 6.0;
 pub fn indicator_font() -> f32 {
     crate::primitives::tokens::type_size::body()
 }
@@ -291,6 +293,7 @@ pub fn frame_drag_strips(
 struct ByFit {
     text: SharedString,
     room: f32,
+    lead: f32,
     wanted: bool,
     name: Option<AnyElement>,
     glyph: Option<AnyElement>,
@@ -327,7 +330,7 @@ impl Element for ByFit {
             )
             .width;
         let width = crate::scale::points(measured).ceil();
-        let mut chosen = match indicator_shape(self.room, width, self.wanted) {
+        let mut chosen = match indicator_shape(self.room, width + self.lead, self.wanted) {
             IndicatorShape::Hidden => None,
             IndicatorShape::Name(_) => self.name.take(),
             IndicatorShape::Icon => self.glyph.take(),
@@ -387,9 +390,19 @@ fn indicator_plate(c: &Chrome, id: &'static str, incognito: bool) -> gpui::State
                 .on_mouse_down(MouseButton::Middle, |_, _, cx| cx.stop_propagation())
         })
         .when(!incognito, |this| {
-            this.hover(move |style| style.bg(p.tab_hover))
+            let name = ardia_state::people::person_of(c.state, &c.window.profile_id)
+                .map_or_else(String::new, |person| person.name);
+            let label = SharedString::from(format!("{} {name}", crate::i18n::t("Profile")));
+            this.a11y_raw(Role::Button, label.clone())
+                .tab_index(0)
+                .on_key_down(|event: &gpui::KeyDownEvent, _, cx| {
+                    if crate::primitives::controls::presses_focused_button(&event.keystroke) {
+                        cx.stop_propagation();
+                    }
+                })
+                .hover(move |style| style.bg(p.tab_hover))
                 .active(move |style| style.bg(p.tab_pressed))
-                .tooltip(tooltip("Switch between profiles".into(), c.p))
+                .tooltip(crate::primitives::controls::tooltip_raw(label, c.p))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, {
                     let emit = c.emit.clone();
@@ -421,7 +434,15 @@ pub fn indicator_wanted(c: &Chrome) -> bool {
         crate::content::toolbar::incognito_cue_placement(c),
         crate::content::toolbar::IncognitoCuePlacement::SidebarHeader
             | crate::content::toolbar::IncognitoCuePlacement::TabStrip
-    ) || (c.window.kind != WindowKind::Incognito && c.state.profile_order.len() >= 2)
+    ) || person_shown(c)
+}
+
+pub fn person_shown(c: &Chrome) -> bool {
+    c.window.kind != WindowKind::Incognito
+        && c.layout.strip.is_some()
+        && !c.state.profile_order.is_empty()
+        && !minimal_parts_hidden(c)
+        && !ardia_theme::theme_look::hides("profile")
 }
 
 pub fn profile_indicator(c: &Chrome, room: f32) -> AnyElement {
@@ -432,16 +453,26 @@ pub fn profile_indicator(c: &Chrome, room: f32) -> AnyElement {
         SharedString::new_static("Incognito")
     } else {
         SharedString::from(
-            c.state
-                .profile(c.window.profile_id.as_str())
-                .map_or_else(String::new, |profile| profile.name.clone()),
+            ardia_state::people::person_of(c.state, &c.window.profile_id)
+                .map_or_else(String::new, |person| person.name),
         )
     };
     let color = if incognito { p.text } else { p.profile_name };
+    let badge = (!incognito)
+        .then(|| crate::sidebar::profile_menu::person_badge(c, PERSON_BADGE))
+        .flatten();
+    let lead = if badge.is_some() {
+        PERSON_BADGE + PERSON_BADGE_GAP
+    } else {
+        0.0
+    };
     let named = indicator_plate(c, "profile-indicator", incognito)
         .debug_selector(|| "profile-indicator".into())
         .max_w(px(room.max(0.0)))
         .px(px(INDICATOR_PAD))
+        .gap(px(PERSON_BADGE_GAP))
+        .when(!incognito, |this| this.bg(p.tab_hover.opacity(0.6)))
+        .children(badge)
         .child(
             div()
                 .min_w_0()
@@ -456,19 +487,29 @@ pub fn profile_indicator(c: &Chrome, room: f32) -> AnyElement {
     let glyph = indicator_plate(c, "profile-indicator-icon", incognito)
         .debug_selector(|| "profile-indicator-icon".into())
         .w(px(INDICATOR_ICON_WIDTH.min(room)))
-        .child(icon(
-            if incognito {
-                Icon::Incognito
-            } else {
-                Icon::Person
-            },
-            14.,
-            color,
-        ))
+        .when(!incognito, |this| this.bg(p.tab_hover.opacity(0.6)))
+        .child(
+            (!incognito)
+                .then(|| crate::sidebar::profile_menu::person_badge(c, PERSON_BADGE + 2.0))
+                .flatten()
+                .unwrap_or_else(|| {
+                    icon(
+                        if incognito {
+                            Icon::Incognito
+                        } else {
+                            Icon::Person
+                        },
+                        14.,
+                        color,
+                    )
+                    .into_any_element()
+                }),
+        )
         .into_any_element();
     ByFit {
         text: name,
         room,
+        lead,
         wanted,
         name: Some(named),
         glyph: Some(glyph),
@@ -680,6 +721,17 @@ fn nav_buttons_fitting_from(width: f32, left_bound: f32) -> (Vec<HeaderButton>, 
     (all[..count].to_vec(), step)
 }
 
+fn arc_person_fits(c: &Chrome) -> bool {
+    let width = nav_width(c);
+    let toggle = shows_arc_toggle(c);
+    let full_screen = arc_lights_hidden(c);
+    let left = arc_incognito_left(toggle, toggle_x(full_screen));
+    nav_buttons_fitting_from(width, left + INDICATOR_ICON_WIDTH + 6.0)
+        .0
+        .len()
+        >= nav_buttons_fitting(width, toggle, full_screen).0.len()
+}
+
 fn arc_nav_layout(c: &Chrome, show_incognito: bool) -> ArcNav {
     let width = nav_width(c);
     let toggle = shows_arc_toggle(c);
@@ -836,7 +888,8 @@ pub fn header(c: &Chrome) -> AnyElement {
         });
     if arc {
         let show_incognito = crate::content::toolbar::incognito_cue_placement(c)
-            == crate::content::toolbar::IncognitoCuePlacement::SidebarHeader;
+            == crate::content::toolbar::IncognitoCuePlacement::SidebarHeader
+            || (person_shown(c) && arc_person_fits(c));
         let ArcNav {
             toggle: has_toggle,
             at,

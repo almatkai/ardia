@@ -151,6 +151,7 @@ impl BackdropLayerSpec {
 }
 
 pub const MAX_BACKDROP_GRADIENT_STOPS: usize = 17;
+pub const MAX_BACKDROP_RASTER_PIXELS: usize = 4_194_304;
 pub const ARC_GRADIENT_SAMPLES: usize = 16;
 pub const ARC_GRADIENT_REACH: f32 = 0.75;
 pub const ARC_GRADIENT_DEFAULT_ANGLE: f32 = 135.;
@@ -305,9 +306,11 @@ impl BackdropGradient {
 
 /// The gradients a backdrop draws above its base tint and below its grain,
 /// replacing the spec's three-stop gradient when `base` is set.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BackdropGradients {
+    #[serde(skip)]
+    pub raster: Option<std::sync::Arc<BackdropRaster>>,
     pub base: Option<BackdropGradient>,
     pub overlay: Option<BackdropGradient>,
     /// The opacity of the base and overlay gradients together, composited as
@@ -318,6 +321,7 @@ pub struct BackdropGradients {
 impl Default for BackdropGradients {
     fn default() -> Self {
         Self {
+            raster: None,
             base: None,
             overlay: None,
             opacity: 1.,
@@ -330,6 +334,7 @@ impl BackdropGradients {
     /// `colors`, `angle` and backdrop bounds of `size`, in points.
     pub fn arc(angle: f32, colors: &[Rgba], size: [f32; 2]) -> Self {
         Self {
+            raster: None,
             base: BackdropGradient::arc_base(angle, colors, size),
             overlay: BackdropGradient::arc_overlay(angle, colors, size),
             opacity: 1.,
@@ -343,11 +348,12 @@ impl BackdropGradients {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.base.is_none() && self.overlay.is_none()
+        self.raster.is_none() && self.base.is_none() && self.overlay.is_none()
     }
 
     pub fn sanitized(self) -> Self {
         Self {
+            raster: self.raster.filter(|raster| raster.valid()),
             base: self.base.map(BackdropGradient::sanitized),
             overlay: self.overlay.map(BackdropGradient::sanitized),
             opacity: if self.opacity.is_finite() {
@@ -784,5 +790,25 @@ mod tests {
             assert_eq!(GrainTexture::from_index(index), Some(texture));
         }
         assert_eq!(GrainTexture::from_index(GrainTexture::ALL.len()), None);
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BackdropRaster {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+impl BackdropRaster {
+    pub fn valid(&self) -> bool {
+        self.width > 0
+            && self.height > 0
+            && self
+                .width
+                .checked_mul(self.height)
+                .filter(|pixels| *pixels <= MAX_BACKDROP_RASTER_PIXELS)
+                .and_then(|pixels| pixels.checked_mul(4))
+                == Some(self.rgba.len())
     }
 }

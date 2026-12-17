@@ -130,6 +130,8 @@ pub struct BrowserWindowView {
     pub(crate) switcher_took_page_focus: bool,
     pub(crate) switcher_modifiers: ardia_state::shortcuts::Modifiers,
     pub(crate) panel: CommandPanel,
+    pub(crate) theme_styler: Option<Entity<crate::theme_styler::ThemeStyler>>,
+    pub(crate) boost_panel: Option<Entity<crate::boost_panel::BoostPanel>>,
     pub(crate) find_input: Entity<TextInput>,
     pub(crate) replace_input: Entity<TextInput>,
     pub(crate) rename_input: Entity<TextInput>,
@@ -518,6 +520,8 @@ impl BrowserWindowView {
             switcher_took_page_focus: false,
             switcher_modifiers: ardia_state::shortcuts::Modifiers::NONE,
             panel,
+            theme_styler: None,
+            boost_panel: None,
             find_input,
             replace_input,
             rename_input,
@@ -632,6 +636,46 @@ impl BrowserWindowView {
         &self.ui
     }
 
+    pub fn open_theme_styler(
+        &mut self,
+        profile: ProfileId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(target) = crate::settings::theme_section::ThemeTarget::from_state(
+            &self.state,
+            &profile,
+            crate::look::system_dark(window.appearance()),
+        ) else {
+            return;
+        };
+        self.open_theme_styler_for(target, None, window, cx);
+    }
+
+    pub fn open_theme_styler_for(
+        &mut self,
+        target: crate::settings::theme_section::ThemeTarget,
+        draft: Option<crate::theme_styler::DraftSink>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_panel(window, cx);
+        let emit = self.emit.clone();
+        let p = self.look.surface().p;
+        self.theme_styler = Some(cx.new(|cx| {
+            crate::theme_styler::ThemeStyler::new(
+                Arc::clone(&self.host),
+                target,
+                emit,
+                p,
+                window,
+                cx,
+            )
+            .drafting(draft)
+        }));
+        cx.notify();
+    }
+
     pub fn panel(&self) -> &CommandPanel {
         &self.panel
     }
@@ -687,6 +731,13 @@ impl BrowserWindowView {
             [width, height],
             [x, y],
         )
+    }
+
+    fn window_art(&self) -> Option<crate::sidebar::peek_backdrop::WindowArt> {
+        Some(crate::sidebar::peek_backdrop::WindowArt {
+            raster: self.backdrop.gradients().raster?,
+            shaded: self.look.shades_sidebar_column(),
+        })
     }
 
     fn holds_key_appearance(&self, cx: &App) -> bool {
@@ -1053,6 +1104,7 @@ impl BrowserWindowView {
             return;
         }
         self.note_extension_page_focus(previous_page, window, cx);
+        self.follow_boost_site(window, cx);
         if let Some(Popover::Custom(name)) = &browser.chrome.popover
             && let Some(command) = name.strip_prefix("command:").map(str::to_owned)
         {
@@ -1065,6 +1117,16 @@ impl BrowserWindowView {
         }
         let now = crate::sidebar::motion_clock::now();
         let switched = browser.profile_id != self.shown_profile;
+        let create_landing = switched
+            && (crate::sidebar::create_slide::take_landing(
+                self.window_id.as_str(),
+                &browser.profile_id,
+            ) || crate::sidebar::create_slide::leave(
+                self.window_id.as_str(),
+                &browser.profile_id,
+                ardia_state::people::space_order(&self.state, &browser.profile_id),
+                self.reduce_motion(cx),
+            ));
         if self
             .look
             .refresh(&self.state, self.window_id.as_str(), window.appearance())
@@ -1073,7 +1135,7 @@ impl BrowserWindowView {
             self.sync_key_appearance(window, cx);
             self.backdrop.aim(
                 self.backdrop_spec(window, cx),
-                switched && !self.reduce_motion(cx),
+                switched && !create_landing && !self.reduce_motion(cx),
                 now,
             );
         }
@@ -1081,7 +1143,7 @@ impl BrowserWindowView {
             crate::sidebar::hover_card::interrupt(self.window_id.as_str(), window, cx);
             crate::sidebar::strip_hover::interrupt(self.window_id.as_str(), window);
             crate::sidebar::row_look::clear_hovered(self.window_id.as_str());
-            let order = &self.state.profile_order;
+            let order = ardia_state::people::space_order(&self.state, &browser.profile_id);
             let from = order.iter().position(|p| *p == self.shown_profile);
             let to = order.iter().position(|p| *p == browser.profile_id);
             let direction = match (from, to) {
@@ -1091,7 +1153,7 @@ impl BrowserWindowView {
             self.shown_profile = browser.profile_id.clone();
             crate::press_telemetry::profile_switched(&browser, self.state.profiles.len(), window);
             crate::sidebar::drag::note_profile_shown(self.window_id.as_str(), &browser.profile_id);
-            let animate = !self.reduce_motion(cx);
+            let animate = !create_landing && !self.reduce_motion(cx);
             if let Some(to) =
                 to.filter(|_| browser.kind != ardia_state::windows::WindowKind::Incognito)
             {
@@ -1973,7 +2035,7 @@ impl BrowserWindowView {
         window.is_window_active() && !overlay_holds_keys && keys_free
     }
 
-    fn return_focus_to_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn return_focus_to_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let on_chrome_control = window.focused(cx).is_some_and(|focused| focused.tab_stop)
             && self.focus.contains_focused(window, cx);
         if (self.focus.is_focused(window) || on_chrome_control)
@@ -2781,7 +2843,9 @@ impl BrowserWindowView {
         let Some(browser) = self.state.window(self.window_id.as_str()).cloned() else {
             return;
         };
-        if browser.profile_id.is_incognito() || self.state.profile_order.len() < 2 {
+        if browser.profile_id.is_incognito()
+            || ardia_state::people::space_order(&self.state, &browser.profile_id).len() < 2
+        {
             return;
         }
         let now = crate::sidebar::motion_clock::now();
@@ -2825,9 +2889,24 @@ impl BrowserWindowView {
             return;
         };
         let current = browser.profile_id.clone();
+        if let Some((spec, gradients)) = crate::sidebar::create_slide::backdrop(
+            &self.state,
+            self.window_id.as_str(),
+            window,
+            crate::window::looks_active_in(window, cx),
+            backdrop_frame(window, self.layout.as_ref()),
+            self.host.as_ref(),
+        ) {
+            self.backdrop.aim(spec, false, now);
+            self.backdrop.override_gradients(Some(gradients));
+            return;
+        }
         let between = crate::sidebar::pager::pager_position(self.window_id.as_str(), now)
             .and_then(|position| {
-                crate::sidebar::pager::tint_between(&self.state.profile_order, position)
+                crate::sidebar::pager::tint_between(
+                    &ardia_state::people::space_order(&self.state, &current),
+                    position,
+                )
             })
             .filter(|(lower, upper, _)| !(*lower == current && *upper == current));
         let Some((lower, upper, fraction)) = between else {
@@ -2843,11 +2922,11 @@ impl BrowserWindowView {
         let viewport = [f32::from(viewport.width), f32::from(viewport.height)];
         let own = (
             self.backdrop_spec(window, cx),
-            self.look.backdrop_gradients(viewport),
+            self.look.backdrop_gradients(window, self.host.as_ref()),
         );
         let (Some(from), Some(to)) = (
-            self.page_look(&lower, &current, own, window, cx, viewport),
-            self.page_look(&upper, &current, own, window, cx, viewport),
+            self.page_look(&lower, &current, own.clone(), window, cx),
+            self.page_look(&upper, &current, own, window, cx),
         ) else {
             return;
         };
@@ -2869,7 +2948,6 @@ impl BrowserWindowView {
         own: (gpui::BackdropLayerSpec, gpui::BackdropGradients),
         window: &Window,
         cx: &App,
-        viewport: [f32; 2],
     ) -> Option<(gpui::BackdropLayerSpec, gpui::BackdropGradients)> {
         if profile == current {
             return Some(own);
@@ -2881,12 +2959,12 @@ impl BrowserWindowView {
             &self.state,
             self.window_id.as_str(),
             profile,
-            window.appearance(),
+            window,
             crate::window::looks_active_in(window, cx),
             backdrop_frame(window, self.layout.as_ref()),
-            viewport,
+            self.host.as_ref(),
         )?;
-        self.pager.keep_page_look(profile.clone(), look);
+        self.pager.keep_page_look(profile.clone(), look.clone());
         Some(look)
     }
 
@@ -3976,9 +4054,19 @@ impl BrowserWindowView {
 
     fn on_dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         self.extension_paste.cancel();
+        if let Some(styler) = self.theme_styler.clone() {
+            window.defer(cx, move |window, cx| {
+                styler.update(cx, |styler, cx| styler.close(true, window, cx));
+            });
+            return;
+        }
         if crate::sidebar::tab_switcher::is_open(self.window_id.as_str()) {
             crate::sidebar::tab_switcher::cancel(self.window_id.as_str());
             cx.notify();
+            return;
+        }
+        if self.boost_panel_takes_escape() {
+            self.escape_boost_panel(window, cx);
             return;
         }
         let active = self
@@ -5346,11 +5434,8 @@ impl BrowserWindowView {
             let spec = self.backdrop_spec_in(window, cx, frame);
             self.backdrop.resize(frame, spec);
         }
-        let viewport = window.viewport_size();
-        self.backdrop.aim_gradients(
-            self.look
-                .backdrop_gradients([f32::from(viewport.width), f32::from(viewport.height)]),
-        );
+        self.backdrop
+            .aim_gradients(self.look.backdrop_gradients(window, self.host.as_ref()));
         let fading = self.backdrop.apply(window, now);
         let origin = layout
             .lights
@@ -5434,6 +5519,9 @@ impl BrowserWindowView {
     ) -> impl IntoElement + use<> {
         let now = crate::sidebar::motion_clock::now();
         crate::sidebar::motion_clock::note_still(cx.reduce_motion());
+        if crate::sidebar::create_slide::step(self.window_id.as_str(), cx) {
+            window.request_interactive_frame();
+        }
         crate::primitives::retired_images::drain_retired(cx);
         if self.ui.menu.is_none()
             && let Some(target) = self.take_menu_focus_target(window, cx)
@@ -5555,6 +5643,11 @@ impl BrowserWindowView {
         } else {
             layout.reserve_side_panel_room(extension_room);
         }
+        crate::sidebar::create_slide::available(
+            self.window_id.as_str(),
+            layout.layout != EffectiveLayout::TopStrip
+                && (layout.sidebar.is_some() || layout.peek.is_some()),
+        );
         self.pager_tint(window, cx, now);
         let fading = self.sync_platform(&layout, window, cx, now);
         let sliding = self.profile_slide(now);
@@ -6465,6 +6558,7 @@ impl BrowserWindowView {
                     self.holds_key_appearance(cx),
                     peek_controls,
                     self.backdrop.panel_fallback(window),
+                    self.window_art(),
                 ))
             })
             .children(window_controls)
@@ -6476,6 +6570,7 @@ impl BrowserWindowView {
                     tab_strip::StripPeekSurface {
                         keep_active: self.holds_key_appearance(cx),
                         painted: self.backdrop.panel_fallback(window),
+                        window_art: self.window_art(),
                         reduce_motion: self.reduce_motion(cx),
                     },
                 ))
@@ -6621,6 +6716,15 @@ impl BrowserWindowView {
                 crate::sidebar::icon_picker::layer(&chrome),
                 |this, picker| this.child(deferred(picker).with_priority(3)),
             )
+            .children(self.boost_panel_layer(&layout, cx))
+            .children(self.theme_styler.as_ref().map(|styler| {
+                let viewport = window.viewport_size();
+                let aspect =
+                    f64::from(f32::from(viewport.width) / f32::from(viewport.height).max(1.0));
+                let page = layout.page();
+                styler.update(cx, |styler, _| styler.position(aspect, page));
+                deferred(styler.clone()).with_priority(5)
+            }))
             .children(crate::sidebar::tile_letters::tile_letters_panel(&chrome))
             .children(crate::live::views::window_alert(
                 &chrome,

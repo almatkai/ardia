@@ -1193,6 +1193,8 @@ fn with_top_tabs_and_no_calendar_tile_the_alert_sits_below_the_toolbar_in_the_pa
 fn switching_profiles_repaints_the_backdrop_and_the_tabs(cx: &mut TestAppContext) {
     let b = H::open(cx);
     b.create_profile(cx, "Work", ProfileColor::Green);
+    super::support::share_spaces(&b.host);
+    b.redraw(cx);
     let top = |cx: &mut TestAppContext| b.view(cx, |v| v.backdrop().target().expect("bg").top);
     let before = top(cx);
     b.keys(cx, "ctrl-2");
@@ -1684,6 +1686,8 @@ fn every_core_shortcut_and_zoom_key_reaches_its_command(cx: &mut TestAppContext)
 fn control_arrows_step_profiles_and_double_click_empty_opens_tab(cx: &mut TestAppContext) {
     let b = H::open(cx);
     b.create_profile(cx, "Work", ProfileColor::Blue);
+    super::support::share_spaces(&b.host);
+    b.redraw(cx);
     let order = b.state().profile_order.clone();
     for (key, idx) in [("alt-cmd-right", 1), ("alt-cmd-left", 0)] {
         b.keys(cx, key);

@@ -3704,7 +3704,7 @@ fn update_backdrop(window_state: &Rc<Mutex<MacWindowState>>) {
             lock.host_view().filter(|_| liquid),
             backdrop,
             lock.backdrop_spec,
-            lock.backdrop_gradients,
+            lock.backdrop_gradients.clone(),
             f64::from(lock.scale_factor()),
             backdrop_looks_key_window(window),
             key_appearance::forces(window),

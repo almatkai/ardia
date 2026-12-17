@@ -102,7 +102,7 @@ fn settings_lists_and_records_a_shortcut_for_each_profile(cx: &mut TestAppContex
     let handle = settings(cx, host.clone());
     send(cx, handle, "keyboardShortcuts");
     let state = host.store().snapshot();
-    let first = format!("switchProfile:{}", state.profile_order[0]);
+    let first = "switchProfile:space-1".to_owned();
     let work = format!("switchProfile:{}", state.profile_order[1]);
     let default_keys = |id: &str| {
         host.store()
@@ -128,7 +128,10 @@ fn settings_lists_and_records_a_shortcut_for_each_profile(cx: &mut TestAppContex
         rows.iter()
             .map(|row| (row.id.to_string(), row.title.to_string()))
             .collect::<Vec<_>>(),
-        vec![(work.clone(), "Work".to_owned())]
+        vec![(
+            "switchProfile:space-2".to_owned(),
+            "Space 2 in Current Profile".to_owned()
+        )]
     );
 
     handle

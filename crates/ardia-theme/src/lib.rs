@@ -9,6 +9,7 @@ pub mod layout;
 pub mod motion;
 pub mod plugin_overlay;
 pub mod profile_theme;
+pub mod theme_art;
 pub mod theme_file;
 pub mod theme_look;
 pub mod tokens;

@@ -161,6 +161,7 @@ pub enum Custom {
     SidebarTextSize,
     DefaultPageZoom,
     ProfileBar,
+    People,
     ProfileColour,
     Containers,
     TabIndicator,
@@ -297,6 +298,7 @@ impl Row {
                 | Control::Custom(
                     Custom::SyncSection
                         | Custom::ProfileBar
+                        | Custom::People
                         | Custom::ProfileColour
                         | Custom::Containers
                         | Custom::TabIndicator
@@ -879,6 +881,8 @@ pub const ROWS: &[Row] = &[
         .keys("clear history cookies cache delete data"),
     row("profiles.deleteProfile", Profiles, "Data", "Delete profile", Button("Delete…", Act::DeleteProfile))
         .explains("Removes its tabs, history, bookmarks and site data."),
+    row("profiles.people", Profiles, "Profiles and spaces", "Profiles and spaces", Control::Custom(C::People))
+        .keys("new space delete space rename profile profile spaces favorites logins"),
     row("profiles.defaultProfile", Profiles, "All profiles", "Default profile", Control::Custom(C::DefaultProfile))
         .says("Used for new windows.")
         .keys("new window"),
@@ -893,6 +897,12 @@ pub const ROWS: &[Row] = &[
     row("profiles.spacesFollowAppearance", Profiles, "All profiles", "Profile colors follow the theme", Toggle("spacesFollowAppearance"))
         .explains("Every profile follows this, whatever its theme says.")
         .keys("space profile theme arc theme follow system profile themes follow this appearance"),
+    row("profiles.spaceTabsFollowProfile", Profiles, "All profiles", "Tabs follow the space across profiles", Toggle("spaceTabsFollowProfile"))
+        .explains("Switching a space's profile opens the same tabs under the new profile's accounts.")
+        .keys("space profile switch person tabs follow same tabs copy tabs accounts logins"),
+    row("profiles.spaceLookFollowsProfile", Profiles, "All profiles", "Space look and settings follow across profiles", Toggle("spaceLookFollowsProfile"))
+        .explains("Name, icon, theme and space settings stay the same for every profile in a space.")
+        .keys("space profile person name icon theme color look settings shared same"),
     row("tabs.layout", Tabs, "Layout", "Tab layout", Control::Custom(C::TabLayout))
         .says("In the sidebar or across the top.")
         .keys("vertical tabs horizontal tabs top tabs sidebar"),

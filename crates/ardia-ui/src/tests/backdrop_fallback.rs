@@ -184,6 +184,7 @@ fn pixel(image: &gpui::RenderImage, at: [f32; 2], size: [f32; 2]) -> Rgba {
 fn assert_fallback_under_everything(painted: &Painted, what: &str) -> FallbackBackdrop {
     let backdrop = painted
         .backdrop
+        .clone()
         .unwrap_or_else(|| panic!("{what} without native materials paints a backdrop of its own"));
     let image = painted
         .image
@@ -654,6 +655,7 @@ fn the_floating_sidebar_paints_the_theme_gradient_and_grain_without_native_mater
         let scene = panel_scene(&browser, cx, "peek-sidebar");
         let backdrop = scene
             .backdrop
+            .clone()
             .unwrap_or_else(|| panic!("a {appearance} window without native materials"));
         let raster = scene
             .window_raster

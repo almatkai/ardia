@@ -111,6 +111,8 @@ mod mac {
                 json!({
                     "id": profile,
                     "name": format!("Space {p}"),
+                    "dataId": "default",
+                    "shareTopApps": true,
                     "color": colors[p % colors.len()],
                     "icon": null,
                     "createdAt": p,
@@ -125,7 +127,7 @@ mod mac {
                     "id": id,
                     "windowId": window,
                     "profileId": profile,
-                    "url": format!("https://site{}.example/{p}/{n}", n % 37),
+                    "url": format!("https://site{}.example/{}/{n}", n % 37, if pin["as"] == "tile" { 0 } else { p }),
                     "title": format!("Page {n} of space {p} with a long enough title to wrap"),
                     "favicon": null,
                     "pin": pin,

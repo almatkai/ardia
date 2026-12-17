@@ -1,8 +1,10 @@
 use ardia_theme::WindowTreatment;
+use std::sync::Arc;
+
 use gpui::{
-    App, BackdropAppearance, BackdropGradient, BackdropGradients, Bounds, BoxShadow, Div,
-    GrainLayer, IntoElement, Pixels, RenderOnce, Styled, VisualEffectLayers, VisualEffectMaterial,
-    Window, div, prelude::*,
+    App, BackdropAppearance, BackdropGradient, BackdropGradients, BackdropRaster, Bounds,
+    BoxShadow, Div, GrainLayer, IntoElement, Pixels, RenderOnce, Styled, VisualEffectLayers,
+    VisualEffectMaterial, Window, div, prelude::*,
 };
 
 use crate::look::Look;
@@ -27,6 +29,7 @@ pub struct SidebarBackdrop {
     radius: f32,
     keep_active: bool,
     painted: Option<PanelFallback>,
+    window_art: Option<WindowArt>,
 }
 
 impl SidebarBackdrop {
@@ -41,7 +44,13 @@ impl SidebarBackdrop {
             radius,
             keep_active: false,
             painted: None,
+            window_art: None,
         }
+    }
+
+    pub fn window_art(mut self, window_art: Option<WindowArt>) -> Self {
+        self.window_art = window_art;
+        self
     }
 
     pub fn keep_active(mut self, keep: bool) -> Self {
@@ -58,7 +67,13 @@ impl SidebarBackdrop {
 impl RenderOnce for SidebarBackdrop {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let active = crate::window::looks_active_in(window, cx);
-        let backdrop = peek_backdrop(&self.treatment, active, self.window, self.panel);
+        let backdrop = peek_backdrop(
+            &self.treatment,
+            active,
+            self.window,
+            self.panel,
+            self.window_art.as_ref(),
+        );
         let fallback = themed_fill(&self.treatment, self.window, vibrancy_under(self.dark));
         let id = self.id;
         let radius = self.radius;
@@ -99,6 +114,7 @@ pub struct FloatingCard {
     pub radius: f32,
     pub keep_active: bool,
     pub painted: Option<PanelFallback>,
+    pub window_art: Option<WindowArt>,
 }
 
 pub fn floating_card(
@@ -114,6 +130,7 @@ pub fn floating_card(
         radius,
         keep_active,
         painted,
+        window_art,
     } = card;
     shell
         .absolute()
@@ -128,7 +145,8 @@ pub fn floating_card(
         .child(
             SidebarBackdrop::new(backdrop_id, look, window, rect, radius)
                 .keep_active(keep_active)
-                .painted(painted),
+                .painted(painted)
+                .window_art(window_art),
         )
         .child(body)
         .child(panel_rim(look, radius))
@@ -151,7 +169,7 @@ pub fn measured_panel(measured: Option<Bounds<Pixels>>, origin: [f32; 2], width:
 pub const DARK_BACKDROP_MATERIAL: i64 = 29;
 pub const LIGHT_BACKDROP_MATERIAL: i64 = 13;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PeekBackdrop {
     pub material: VisualEffectMaterial,
     pub appearance: BackdropAppearance,
@@ -163,13 +181,32 @@ pub fn peek_backdrop(
     active: bool,
     window: [f32; 2],
     panel: Rect,
+    window_art: Option<&WindowArt>,
 ) -> PeekBackdrop {
+    let art_cut = window_art.and_then(|art| art_cut(treatment, art, window, panel));
+    let mut classic = treatment.clone();
+    if let Some(custom) = &mut classic.custom {
+        custom.art = None;
+    }
+    let treatment = &classic;
     let focus = [panel.x + panel.w / 2.0, panel.y + panel.h / 2.0];
     let spec = backdrop_spec_sized(treatment, active, window, focus);
     let window_gradients = backdrop_gradients(treatment, window);
-    let gradients = if window_gradients.is_empty() {
+    let gradients = if let Some(raster) = art_cut {
+        BackdropGradients {
+            raster: Some(raster),
+            base: Some(BackdropGradient::even(
+                &[gpui::Rgba::default()],
+                [0.0, 0.0],
+                [1.0, 1.0],
+            )),
+            overlay: None,
+            opacity: 1.0,
+        }
+    } else if window_gradients.is_empty() {
         let (start, end) = gradient_points(spec.gradient_angle, window);
         BackdropGradients {
+            raster: None,
             base: Some(BackdropGradient::new(
                 [spec.top, spec.mid, spec.bottom]
                     .into_iter()
@@ -194,6 +231,7 @@ pub fn peek_backdrop(
         layers: VisualEffectLayers {
             tint: Some(spec.base_tint),
             gradients: BackdropGradients {
+                raster: gradients.raster.clone(),
                 base: gradients
                     .base
                     .map(|gradient| reframe(&gradient, window, panel)),
@@ -210,6 +248,39 @@ pub fn peek_backdrop(
             display_p3: spec.display_p3,
         },
     }
+}
+
+#[derive(Clone)]
+pub struct WindowArt {
+    pub raster: Arc<BackdropRaster>,
+    pub shaded: bool,
+}
+
+fn art_cut(
+    treatment: &WindowTreatment,
+    art: &WindowArt,
+    window: [f32; 2],
+    panel: Rect,
+) -> Option<Arc<BackdropRaster>> {
+    let custom = treatment
+        .custom
+        .as_ref()
+        .filter(|custom| custom.art.is_some())?;
+    let cut = crate::theme_mesh::cropped(&art.raster, panel_span(window, panel))?;
+    Some(match custom.sidebar.as_ref().filter(|_| !art.shaded) {
+        Some(sidebar) => crate::theme_mesh::shaded_across(&cut, sidebar),
+        None => cut,
+    })
+}
+
+pub fn panel_span([width, height]: [f32; 2], panel: Rect) -> [f32; 4] {
+    let (w, h) = (width.max(1.0), height.max(1.0));
+    [
+        panel.x / w,
+        panel.y / h,
+        (panel.x + panel.w) / w,
+        (panel.y + panel.h) / h,
+    ]
 }
 
 fn gradient_points(angle: f32, [width, height]: [f32; 2]) -> ([f32; 2], [f32; 2]) {
@@ -338,6 +409,106 @@ mod tests {
         }
     }
 
+    fn striped_window(width: usize, height: usize) -> Arc<BackdropRaster> {
+        let mut rgba = Vec::with_capacity(width * height * 4);
+        for _ in 0..height {
+            for col in 0..width {
+                let value = (col * 255 / (width - 1)) as u8;
+                rgba.extend_from_slice(&[value, 0, 255 - value, 255]);
+            }
+        }
+        Arc::new(BackdropRaster {
+            width,
+            height,
+            rgba,
+        })
+    }
+
+    fn art_treatment(sidebar: Option<ardia_theme::theme_art::ArtSidebar>) -> WindowTreatment {
+        let look = ardia_theme::ProfileTheme::starting(ProfileColor::Green.spec().swatch);
+        let mut custom =
+            ardia_theme::CustomBackdrop::of(&look.look, true, ardia_theme::ThemeMode::Dark);
+        custom.art = Some(ardia_theme::theme_art::ThemeArt::seeded(&look.look, 1.5));
+        custom.sidebar = sidebar;
+        WindowTreatment::custom(custom, true)
+    }
+
+    fn white_shade(alpha: f32) -> ardia_theme::theme_art::ArtSidebar {
+        ardia_theme::theme_art::ArtSidebar {
+            fraction: 0.1,
+            shade: ardia_theme::RgbaColor::new(1.0, 1.0, 1.0, alpha),
+            tint: [ardia_theme::RgbaColor::WHITE, ardia_theme::RgbaColor::BLACK],
+            dark_ink: true,
+        }
+    }
+
+    fn red_at(raster: &BackdropRaster, col: usize, row: usize) -> u8 {
+        raster.rgba[(row * raster.width + col) * 4]
+    }
+
+    #[test]
+    fn a_cropped_window_raster_shows_the_window_colour_under_the_panel() {
+        let window = striped_window(256, 64);
+        let cut = crate::theme_mesh::cropped(&window, [0.25, 0.0, 0.5, 1.0]).expect("a cut");
+        assert_eq!((cut.width, cut.height), (64, 64));
+        assert!(cut.valid());
+        let near = |a: u8, b: u8| a.abs_diff(b) <= 2;
+        assert!(near(red_at(&cut, 0, 10), red_at(&window, 64, 10)));
+        assert!(near(red_at(&cut, 63, 10), red_at(&window, 127, 10)));
+        assert!(Arc::ptr_eq(
+            &cut,
+            &crate::theme_mesh::cropped(&window, [0.25, 0.0, 0.5, 1.0]).expect("a cut")
+        ));
+        assert!(crate::theme_mesh::cropped(&window, [0.5, 0.0, 0.5, 1.0]).is_none());
+    }
+
+    #[test]
+    fn the_floating_panel_paints_the_window_art_instead_of_three_classic_stops() {
+        let window = [1000.0, 500.0];
+        let panel = Rect::new(4.0, 4.0, 240.0, 492.0);
+        let raster = striped_window(200, 100);
+        let art = WindowArt {
+            raster: Arc::clone(&raster),
+            shaded: true,
+        };
+        let backdrop = peek_backdrop(&art_treatment(None), true, window, panel, Some(&art));
+        let shown = backdrop.layers.gradients.raster.expect("the art raster");
+        assert!((48..=49).contains(&shown.width));
+        assert!(red_at(&shown, shown.width - 1, 50) < red_at(&raster, 60, 50));
+        let classic = peek_backdrop(&art_treatment(None), true, window, panel, None);
+        assert!(classic.layers.gradients.raster.is_none());
+    }
+
+    #[test]
+    fn a_floating_panel_over_an_unshaded_window_shades_its_whole_width() {
+        let window = [1000.0, 500.0];
+        let panel = Rect::new(4.0, 4.0, 240.0, 492.0);
+        let raster = striped_window(200, 100);
+        let plain = |shaded| {
+            peek_backdrop(
+                &art_treatment(Some(white_shade(0.5))),
+                true,
+                window,
+                panel,
+                Some(&WindowArt {
+                    raster: Arc::clone(&raster),
+                    shaded,
+                }),
+            )
+            .layers
+            .gradients
+            .raster
+            .expect("the art raster")
+        };
+        let over_shaded_window = plain(true);
+        let over_floating_window = plain(false);
+        let last = over_floating_window.width - 1;
+        let lifted = |row: &BackdropRaster, col| row.rgba[(50 * row.width + col) * 4 + 1];
+        assert_eq!(lifted(&over_shaded_window, last), 0);
+        assert!(lifted(&over_floating_window, 0) >= 127);
+        assert!(lifted(&over_floating_window, last) >= 127);
+    }
+
     #[test]
     fn the_peek_backdrop_uses_the_window_material_for_its_appearance() {
         let panel = Rect::new(4.0, 4.0, 233.0, 941.0);
@@ -347,7 +518,7 @@ mod tests {
         ] {
             let treatment =
                 Theme::preset(ThemeFamily::Preset(ProfileColor::Plum), dark).treatment();
-            let backdrop = peek_backdrop(&treatment, true, [1512.0, 949.0], panel);
+            let backdrop = peek_backdrop(&treatment, true, [1512.0, 949.0], panel, None);
             assert_eq!(backdrop.material, VisualEffectMaterial::Raw(material));
             assert_eq!(backdrop.appearance, appearance);
             assert!(backdrop.layers.tint.is_some());

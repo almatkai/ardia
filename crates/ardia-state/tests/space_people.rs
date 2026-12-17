@@ -1,0 +1,333 @@
+mod common;
+
+use ardia_state::actions::{Action, NewTab, ProfilePatch};
+use ardia_state::ids::{ProfileId, WindowId};
+use ardia_state::model::TabPin;
+use ardia_state::people::{front_of, members, person_of, space_order, spaces};
+use ardia_state::profiles::Profile;
+use ardia_state::settings::SettingsPatch;
+use common::{World, check_invariants, reloaded};
+
+struct Setup {
+    w: World,
+    win: WindowId,
+    home: ProfileId,
+    other: ProfileId,
+    other_person: String,
+}
+
+fn setup() -> Setup {
+    let mut w = World::new();
+    let win = w.open();
+    let home = w.default_profile();
+    let other = w
+        .act(Action::CreatePerson { name: "Max".into() })
+        .profile
+        .unwrap();
+    let other_person = person_of(&w.state, &other).unwrap().key;
+    Setup {
+        w,
+        win,
+        home,
+        other,
+        other_person,
+    }
+}
+
+fn switch_person(w: &mut World, win: &WindowId, space: &ProfileId, person: &str) -> ProfileId {
+    w.act(Action::SetSpacePerson {
+        window: win.clone(),
+        space: space.clone(),
+        person: person.to_owned(),
+    })
+    .profile
+    .unwrap()
+}
+
+fn urls_of(w: &World, profile: &ProfileId) -> Vec<String> {
+    let win = w.state.windows.values().next().unwrap();
+    win.tab_ids
+        .iter()
+        .filter_map(|id| w.state.tabs.get(id))
+        .filter(|t| t.profile_id == *profile)
+        .map(|t| t.url.clone())
+        .collect()
+}
+
+fn turn_on(w: &mut World, key: &str) {
+    w.act(Action::UpdateSettings {
+        patch: SettingsPatch::new().set(key, true),
+        from_sync: false,
+    });
+}
+
+#[test]
+fn space_order_lists_the_front_member_of_every_space_across_people() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other,
+        other_person,
+    } = setup();
+    assert_eq!(spaces(&w.state), vec![home.clone(), other.clone()]);
+    let twin = switch_person(&mut w, &win, &home, &other_person);
+    assert_ne!(twin, home);
+    assert_eq!(members(&w.state, &home), vec![twin.clone(), home.clone()]);
+    assert_eq!(front_of(&w.state, &home), twin);
+    assert_eq!(spaces(&w.state), vec![twin.clone(), other.clone()]);
+    assert_eq!(
+        space_order(&w.state, &twin),
+        vec![twin.clone(), other.clone()]
+    );
+    assert_eq!(space_order(&w.state, &other), vec![twin.clone(), other]);
+    assert_eq!(w.state.windows[&win].profile_id, twin);
+    assert_eq!(
+        person_of(&w.state, &twin).unwrap().key,
+        other_person,
+        "the space now runs as the other person"
+    );
+    assert_eq!(w.state.profiles[&twin].name, w.state.profiles[&home].name);
+    check_invariants(&w.state);
+}
+
+#[test]
+fn switching_a_space_person_keeps_both_tab_sets_and_leaves_other_spaces_alone() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other,
+        other_person,
+    } = setup();
+    let kept = w.open_tab(&win, "https://home.test/");
+    let other_before = w.state.profiles[&other].clone();
+    let other_tabs: Vec<_> = w
+        .state
+        .tabs
+        .values()
+        .filter(|t| t.profile_id == other)
+        .map(|t| t.id.clone())
+        .collect();
+    let twin = switch_person(&mut w, &win, &home, &other_person);
+    assert!(w.state.tabs.contains_key(&kept), "the old page stays open");
+    assert_eq!(w.state.tabs[&kept].profile_id, home);
+    assert!(!urls_of(&w, &home).is_empty());
+    assert!(!urls_of(&w, &twin).contains(&"https://home.test/".to_owned()));
+    w.open_tab(&win, "https://twin.test/");
+    let profiles_before = w.state.profiles.len();
+    let back = switch_person(&mut w, &win, &twin, "");
+    assert_eq!(back, home);
+    assert_eq!(
+        w.state.profiles.len(),
+        profiles_before,
+        "the twin is reused"
+    );
+    assert_eq!(w.state.windows[&win].profile_id, home);
+    assert_eq!(w.state.windows[&win].active_tab_ids.get(&home), Some(&kept));
+    assert!(urls_of(&w, &twin).contains(&"https://twin.test/".to_owned()));
+    assert_eq!(*w.state.profiles[&other], *other_before);
+    let after: Vec<_> = w
+        .state
+        .tabs
+        .values()
+        .filter(|t| t.profile_id == other)
+        .map(|t| t.id.clone())
+        .collect();
+    assert_eq!(after, other_tabs);
+    assert_eq!(spaces(&w.state), vec![home, other]);
+    check_invariants(&w.state);
+}
+
+#[test]
+fn following_tabs_copies_the_tab_list_and_keeps_matching_live_pages() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other_person,
+        ..
+    } = setup();
+    let twin = switch_person(&mut w, &win, &home, &other_person);
+    let shared = w.open_tab(&win, "https://shared.test/");
+    w.open_tab(&win, "https://twin-only.test/");
+    switch_person(&mut w, &win, &twin, "");
+    turn_on(&mut w, "spaceTabsFollowProfile");
+    w.act(Action::NewTab {
+        window: win.clone(),
+        tab: NewTab {
+            url: Some("https://pinned.test/".into()),
+            pin: Some(TabPin::Row),
+            ..NewTab::default()
+        },
+    });
+    w.open_tab(&win, "https://shared.test/");
+    w.open_tab(&win, "https://home-only.test/");
+    let home_urls = urls_of(&w, &home);
+    let home_tabs = w
+        .state
+        .tabs
+        .values()
+        .filter(|t| t.profile_id == home)
+        .count();
+    switch_person(&mut w, &win, &home, &other_person);
+    assert_eq!(w.state.windows[&win].profile_id, twin);
+    let twin_urls = urls_of(&w, &twin);
+    for url in &home_urls {
+        assert!(twin_urls.contains(url), "{url} follows into {twin_urls:?}");
+    }
+    assert!(!twin_urls.contains(&"https://twin-only.test/".to_owned()));
+    assert!(
+        w.state.tabs.contains_key(&shared),
+        "the matching page is kept"
+    );
+    assert!(
+        w.state
+            .tabs
+            .values()
+            .any(|t| t.profile_id == twin && t.pin == Some(TabPin::Row))
+    );
+    assert_eq!(
+        w.state
+            .tabs
+            .values()
+            .filter(|t| t.profile_id == home)
+            .count(),
+        home_tabs,
+        "the source tabs stay open"
+    );
+    check_invariants(&w.state);
+}
+
+#[test]
+fn following_the_look_shares_name_and_theme_edits_with_every_person() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other_person,
+        ..
+    } = setup();
+    let twin = switch_person(&mut w, &win, &home, &other_person);
+    w.act(Action::UpdateProfile {
+        profile: twin.clone(),
+        patch: ProfilePatch {
+            name: Some("Separate".into()),
+            ..ProfilePatch::default()
+        },
+    });
+    assert_ne!(w.state.profiles[&home].name, "Separate");
+    turn_on(&mut w, "spaceLookFollowsProfile");
+    w.act(Action::UpdateProfile {
+        profile: twin.clone(),
+        patch: ProfilePatch {
+            name: Some("Work".into()),
+            color: Some(ardia_theme::ProfileColor::Green),
+            icon: Some(Some("💼".into())),
+            ..ProfilePatch::default()
+        },
+    });
+    let (a, b) = (&w.state.profiles[&home], &w.state.profiles[&twin]);
+    assert_eq!(
+        (&a.name, &a.color, &a.icon, &a.theme),
+        (&b.name, &b.color, &b.icon, &b.theme)
+    );
+    assert_eq!(a.name, "Work");
+    check_invariants(&w.state);
+}
+
+#[test]
+fn deleting_a_space_removes_every_person_in_it() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other,
+        other_person,
+    } = setup();
+    w.act(Action::SwitchProfile {
+        window: win.clone(),
+        profile: other.clone(),
+    });
+    w.open_tab(&win, "https://other.test/");
+    let twin = switch_person(&mut w, &win, &other, "");
+    w.open_tab(&win, "https://twin.test/");
+    assert_eq!(members(&w.state, &other).len(), 2);
+    w.act(Action::DeleteProfile {
+        profile: twin.clone(),
+    });
+    assert!(!w.state.profiles.contains_key(&twin));
+    assert!(!w.state.profiles.contains_key(&other));
+    assert!(
+        w.state
+            .tabs
+            .values()
+            .all(|t| t.profile_id != twin && t.profile_id != other)
+    );
+    assert_eq!(spaces(&w.state), vec![home.clone()]);
+    assert_eq!(w.state.windows[&win].profile_id, home);
+    assert!(!w.state.settings.people.contains_key(&other_person));
+    check_invariants(&w.state);
+}
+
+#[test]
+fn deleting_a_person_hands_their_spaces_to_the_remaining_person() {
+    let Setup {
+        mut w,
+        win,
+        home,
+        other,
+        other_person,
+    } = setup();
+    let twin = switch_person(&mut w, &win, &home, &other_person);
+    w.act(Action::DeletePerson {
+        person: other_person,
+    });
+    assert!(!w.state.profiles.contains_key(&twin));
+    assert!(!w.state.profiles.contains_key(&other));
+    assert_eq!(spaces(&w.state), vec![home.clone()]);
+    assert_eq!(w.state.windows[&win].profile_id, home);
+    check_invariants(&w.state);
+}
+
+#[test]
+fn a_new_profile_can_be_made_from_a_space_row() {
+    let Setup {
+        mut w, win, home, ..
+    } = setup();
+    let made = w
+        .act(Action::CreatePersonInSpace {
+            window: win.clone(),
+            space: home.clone(),
+            name: "Ann".into(),
+        })
+        .profile
+        .unwrap();
+    assert_eq!(person_of(&w.state, &made).unwrap().name, "Ann");
+    assert_eq!(front_of(&w.state, &home), made);
+    assert_eq!(w.state.windows[&win].profile_id, made);
+    assert_eq!(spaces(&w.state).len(), 2);
+    check_invariants(&w.state);
+}
+
+#[test]
+fn existing_spaces_load_unchanged_and_groups_survive_a_reload() {
+    let row: Profile =
+        serde_json::from_value(serde_json::json!({"id": "p", "name": "x", "color": "blue"}))
+            .unwrap();
+    assert_eq!((row.space.as_ref(), row.space_hidden), (None, false));
+    let out = serde_json::to_value(&row).unwrap();
+    assert!(out.get("space").is_none() && out.get("spaceHidden").is_none());
+    let Setup {
+        mut w,
+        win,
+        home,
+        other,
+        other_person,
+    } = setup();
+    let twin = switch_person(&mut w, &win, &home, &other_person);
+    let back = reloaded(&w.state, w.now);
+    assert_eq!(spaces(&back), vec![twin.clone(), other]);
+    assert_eq!(members(&back, &home), vec![twin, home]);
+    check_invariants(&back);
+}

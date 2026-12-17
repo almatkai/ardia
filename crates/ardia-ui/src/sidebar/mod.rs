@@ -4,6 +4,8 @@ pub mod away_title;
 pub mod clean_up_upsell;
 pub mod clear_divider;
 pub mod completed_footer;
+pub mod create_menu;
+pub mod create_slide;
 pub mod dock_drag;
 pub mod drag;
 pub mod drag_motion;
@@ -27,6 +29,7 @@ pub mod paint_log;
 pub mod peek_backdrop;
 pub mod pinned_grid;
 pub mod pinned_split;
+pub mod profile_menu;
 pub mod resize;
 pub mod row_look;
 pub mod scroll_edge;
@@ -34,6 +37,8 @@ pub mod scroll_hold;
 pub mod search_tabs;
 pub mod selected_pill;
 pub mod sort_tabs;
+pub mod space_menu;
+pub mod space_title;
 pub mod split_rules;
 pub mod strip_counts;
 pub mod strip_drag;
@@ -1260,6 +1265,11 @@ fn page(c: &Chrome, profile: &ProfileId, page_height: f32, top_apps_anchored: bo
                                 tile_grid(c, profile, inner, drag::GridPlace::Scrolling)
                             }))
                         })
+                        .children(space_title::space_title(c, profile).map(|title| {
+                            div()
+                                .when(has_tiles && !fixed, |this| this.mt(px(TILES_TO_LIST)))
+                                .child(title)
+                        }))
                         .child(crate::window::parts::inline_while(scrolling, || {
                             rows(
                                 c,
@@ -1402,8 +1412,7 @@ fn paging_index(c: &Chrome) -> Option<usize> {
     if c.window.kind == WindowKind::Incognito {
         return None;
     }
-    c.state
-        .profile_order
+    ardia_state::people::space_order(c.state, &c.window.profile_id)
         .iter()
         .position(|id| *id == c.window.profile_id)
 }
@@ -1646,7 +1655,7 @@ fn anchored_top_apps(c: &Chrome, slots: &[Option<usize>], page_height: f32) -> O
         return None;
     };
     let current = &c.window.profile_id;
-    let order = &c.state.profile_order;
+    let order = ardia_state::people::space_order(c.state, current);
     let (first, second) = (&order[*first], &order[*second]);
     if !pinned_shown() || !ardia_state::pin_share::top_apps_shared(c.state, first, second) {
         return None;
@@ -1672,9 +1681,12 @@ fn anchored_top_apps(c: &Chrome, slots: &[Option<usize>], page_height: f32) -> O
 }
 
 fn pages(c: &Chrome, position: f32, index: Option<usize>, page_height: f32) -> AnyElement {
+    if let Some(draft) = create_slide::frame(c.window.id.as_str(), c.layout.sidebar_width) {
+        return create_slide::pages(c, draft, page_height);
+    }
     let width = c.layout.sidebar_width;
     let current = c.window.profile_id.clone();
-    let order = &c.state.profile_order;
+    let order = ardia_state::people::space_order(c.state, &current);
     let slots: Vec<Option<usize>> = match index {
         Some(index) => {
             let visible = visible_slots(position, order.len());
@@ -1919,13 +1931,14 @@ pub(crate) fn swipe_handler(
 ) -> impl Fn(&gpui::ScrollEvent, &mut Window, &mut App) + 'static {
     let emit = c.emit.clone();
     let window_id = c.window.id.clone();
-    let order = c.state.profile_order.clone();
     let current = c.window.profile_id.clone();
+    let order = ardia_state::people::space_order(c.state, &current);
     let enabled = c.window.kind != WindowKind::Incognito && order.len() > 1;
     let host = std::sync::Arc::clone(c.host);
     let redraw = crate::window::panes::redraw_here();
     move |event, window, cx| {
-        if !enabled {
+        let creating = create_slide::active(window_id.as_str());
+        if !enabled && !creating {
             return;
         }
         let now = crate::sidebar::motion_clock::now();
@@ -1960,13 +1973,33 @@ pub(crate) fn swipe_handler(
                 (ScrollDelta::Pixels(_), TouchPhase::Ended) => Some(Phase::Ended),
                 (ScrollDelta::Pixels(_), TouchPhase::Cancelled) => Some(Phase::Cancelled),
                 (ScrollDelta::Pixels(_), TouchPhase::Moved)
-                    if with_pager(window_id.as_str(), |pager| pager.tracking()) =>
+                    if with_pager(window_id.as_str(), |pager| pager.tracking())
+                        || create_slide::engaged(window_id.as_str()) =>
                 {
                     Some(Phase::Moved)
                 }
                 _ => None,
             },
         };
+        if creating {
+            if let Some(phase) = gesture {
+                let swiped = create_slide::swipe(
+                    window_id.as_str(),
+                    phase,
+                    (dx, dy),
+                    width,
+                    now,
+                    event.timestamp,
+                );
+                if swiped.detent {
+                    host.haptic_alignment();
+                }
+                if swiped.moved {
+                    redraw.run(window, cx);
+                }
+            }
+            return;
+        }
         let wheel = gesture.is_none();
         let lines = matches!(event.delta, ScrollDelta::Lines(_));
         let target = match gesture {
@@ -1978,6 +2011,23 @@ pub(crate) fn swipe_handler(
                 });
                 if outcome.detent {
                     host.haptic_alignment();
+                }
+                if outcome.alignment {
+                    crate::primitives::haptics::wall(crate::primitives::haptics::Wall::Tap);
+                }
+                if outcome.level_change {
+                    crate::primitives::haptics::wall(crate::primitives::haptics::Wall::Break);
+                }
+                if outcome.create_space
+                    && let Some(person) = order.get(index).and_then(|space| {
+                        ardia_state::people::person_of(&host.store().snapshot(), space)
+                    })
+                {
+                    emit.send(
+                        Msg::People(crate::profiles::layer::PeopleMsg::CreateSpace(person.key)),
+                        window,
+                        cx,
+                    );
                 }
                 if moving || outcome.target.is_some() {
                     crate::sidebar::hover_card::interrupt(window_id.as_str(), window, cx);
@@ -2056,7 +2106,8 @@ fn stray_gestures(window_key: String, swipe: SwipeHandler) -> AnyElement {
                         if !phase.bubble() || bounds.contains(&event.position) {
                             return;
                         }
-                        let engaged = with_pager(&window_key, |pager| pager.engaged());
+                        let engaged = with_pager(&window_key, |pager| pager.engaged())
+                            || create_slide::engaged(&window_key);
                         if engaged {
                             if crate::sidebar::pager::stray_phase(
                                 event.gesture_phase,
@@ -2167,6 +2218,7 @@ pub fn floating_sidebar(
     keep_vibrancy_active: bool,
     window_controls: Vec<AnyElement>,
     painted_backdrop: Option<crate::window::backdrop_fallback::PanelFallback>,
+    window_art: Option<peek_backdrop::WindowArt>,
 ) -> AnyElement {
     drag::note_sidebar(c.window.id.as_str(), Some((rect.x, rect.w)));
     let radius = c.layout.frame.peek.radius;
@@ -2185,6 +2237,7 @@ pub fn floating_sidebar(
             radius,
             keep_active: keep_vibrancy_active,
             painted: painted_backdrop,
+            window_art,
         },
         sidebar_body(c),
     )
