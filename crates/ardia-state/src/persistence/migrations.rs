@@ -451,6 +451,7 @@ pub fn migrate_session(doc: &mut Map<String, Value>, from: u64) -> bool {
                 profile_containers(doc);
                 container_indicator(doc);
                 without_untouched_setting(doc, "playingNowAcrossProfiles", Value::Bool(false));
+                without_untouched_setting(doc, "spaceLookFollowsProfile", Value::Bool(false));
             }
             _ => return false,
         }
@@ -603,6 +604,20 @@ mod tests {
             kept["settings"]["littleArdiaOpensNewTabLinks"],
             json!(false)
         );
+    }
+
+    #[test]
+    fn an_untouched_space_look_follows_every_profile_but_a_chosen_one_stays() {
+        let doc = migrated(
+            json!({"version": 11, "settings": {"spaceLookFollowsProfile": false}, "settingsMeta": {"chosen": ["theme"], "inferred": []}}),
+            11,
+        );
+        assert!(doc["settings"].get("spaceLookFollowsProfile").is_none());
+        let kept = migrated(
+            json!({"version": 11, "settings": {"spaceLookFollowsProfile": false}, "settingsMeta": {"chosen": ["spaceLookFollowsProfile"], "inferred": []}}),
+            11,
+        );
+        assert_eq!(kept["settings"]["spaceLookFollowsProfile"], json!(false));
     }
 
     #[test]

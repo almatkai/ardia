@@ -492,7 +492,7 @@ settings! {
     people: "people" => IndexMap<String, crate::people::PersonMeta> = IndexMap::new(), any, true;
     people_favorites_shared: "peopleFavoritesShared" => bool = false, any, false;
     space_tabs_follow_profile: "spaceTabsFollowProfile" => bool = false, any, true;
-    space_look_follows_profile: "spaceLookFollowsProfile" => bool = false, any, true;
+    space_look_follows_profile: "spaceLookFollowsProfile" => bool = true, any, true;
     page_scroll_bars: "pageScrollBars" => PageScrollBars = PageScrollBars::System, any, true;
     address_bar: "addressBar" => AddressBar = AddressBar::Toolbar, any, true;
     compact_toolbar: "compactToolbar" => bool = false, any, true;

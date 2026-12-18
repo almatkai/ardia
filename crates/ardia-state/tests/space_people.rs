@@ -300,6 +300,10 @@ fn following_the_look_shares_name_and_theme_edits_with_every_person() {
         ..
     } = setup();
     let twin = switch_person(&mut w, &win, &home, &other_person);
+    w.act(Action::UpdateSettings {
+        patch: SettingsPatch::new().set("spaceLookFollowsProfile", false),
+        from_sync: false,
+    });
     w.act(Action::UpdateProfile {
         profile: twin.clone(),
         patch: ProfilePatch {
@@ -308,7 +312,10 @@ fn following_the_look_shares_name_and_theme_edits_with_every_person() {
         },
     });
     assert_ne!(w.state.profiles[&home].name, "Separate");
-    turn_on(&mut w, "spaceLookFollowsProfile");
+    w.act(Action::UpdateSettings {
+        patch: SettingsPatch::new().set("spaceLookFollowsProfile", true),
+        from_sync: false,
+    });
     w.act(Action::UpdateProfile {
         profile: twin.clone(),
         patch: ProfilePatch {
