@@ -1042,6 +1042,9 @@ pub const ROWS: &[Row] = &[
         .says("How much the profile color tints the glass.")
         .keys("liquid glass tint strength intensity colour color glossy tint amount profile colour theme tint glass with the profile colour")
         .when(When::Glass, "Choose the Glass style to use this"),
+    row("appearance.spaceLookFollowsProfile", Appearance, "Look", "Space look follows across profiles", Toggle("spaceLookFollowsProfile"))
+        .explains("Name, icon, theme and space settings stay the same for every profile in a space.")
+        .keys("space profile person name icon theme color look settings shared same one style every profile"),
     row("appearance.elementOutlines", Appearance, "Look", "Outlines around tiles and fields", Toggle("elementOutlines"))
         .explains("Off is flatter, like Arc.")
         .keys("outline outlines border borders edge stroke ring flat arc pinned tiles top apps address field clean"),
