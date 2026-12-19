@@ -18,7 +18,7 @@ pub const TITLE_GAP: f32 = sidebar::DIA_ROW_TITLE_GAP;
 pub const TITLE_TO_ROWS: f32 = crate::sidebar::TILES_TO_LIST;
 
 pub fn wanted(space_count: usize, incognito: bool, quiet: bool, profile_hidden: bool) -> bool {
-    space_count >= 2 && !incognito && !quiet && !profile_hidden
+    space_count >= 1 && !incognito && !quiet && !profile_hidden
 }
 
 pub fn shown(c: &Chrome, profile: &ProfileId) -> bool {
@@ -310,9 +310,9 @@ mod tests {
     use super::wanted;
 
     #[test]
-    fn the_space_name_shows_once_the_browser_has_more_than_one_space() {
+    fn the_space_name_shows_from_the_first_space() {
         assert!(!wanted(0, false, false, false));
-        assert!(!wanted(1, false, false, false));
+        assert!(wanted(1, false, false, false));
         assert!(wanted(2, false, false, false));
         assert!(wanted(3, false, false, false));
     }

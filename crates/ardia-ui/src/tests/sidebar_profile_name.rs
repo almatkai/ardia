@@ -107,7 +107,7 @@ fn outside_full_screen_the_person_sits_at_the_right_of_the_space_row(cx: &mut Te
 }
 
 #[gpui::test]
-fn a_space_row_names_its_person_once_there_are_two_spaces(cx: &mut TestAppContext) {
+fn a_space_row_names_its_space_from_the_first_space(cx: &mut TestAppContext) {
     let browser = Browser::open_with(cx, |host| {
         host.dispatch(Action::UpdateSettings {
             patch: SettingsPatch::new()
@@ -119,7 +119,12 @@ fn a_space_row_names_its_person_once_there_are_two_spaces(cx: &mut TestAppContex
     });
     assert_eq!(browser.state().profile_order.len(), 1);
     resize_sidebar(&browser, cx, WIDTHS[1]);
-    assert!(browser.bounds(cx, "sidebar-space-title").is_none());
+    for selector in ["sidebar-space-title", "sidebar-space-name"] {
+        assert!(
+            browser.bounds(cx, selector).is_some(),
+            "{selector} missing with one space"
+        );
+    }
     assert_no_header_chip(&browser, cx, WIDTHS[1]);
     let person = ardia_state::people::people(&browser.state())[0].key.clone();
     browser.act(

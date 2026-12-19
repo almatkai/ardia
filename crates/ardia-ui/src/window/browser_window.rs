@@ -451,6 +451,22 @@ impl BrowserWindowView {
             cx.observe_global_in::<crate::window::ThemeKeyLookHold>(window, |this, window, cx| {
                 this.sync_theme_key_look(window, cx)
             }),
+            cx.observe_global_in::<crate::profiles::layer::FirstSpaceRequest>(
+                window,
+                |this, window, cx| {
+                    if let Some(then_tour) =
+                        crate::profiles::layer::take_first_space_request(&this.window_id, cx)
+                    {
+                        this.people.update(cx, |layer, cx| {
+                            layer.handle(
+                                crate::profiles::layer::PeopleMsg::CreateFirstSpace { then_tour },
+                                window,
+                                cx,
+                            )
+                        });
+                    }
+                },
+            ),
             cx.observe_window_activation(window, |this, window, cx| {
                 crate::keybindings::plugins::note_window_activation(
                     window.window_handle().window_id(),
