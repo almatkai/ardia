@@ -5,7 +5,7 @@ usage="usage: scripts/ardios-release.sh <main|nightly> [--publish] [--notes <fil
   Builds Ardios, the fork's own app, with its own version line (ardios.env), Sparkle inside and the
   fork's update key, then zips and signs the update and writes appcast.xml into dist/ardios/<version>.
   main picks the next patch version, nightly the next <next patch>-nightly.<n>; --version sets one.
-  Nothing leaves this Mac without --publish. With it, the zip goes to the GitHub release
+  Nothing leaves this Mac without --publish. With it, the DMG and the update zip go to the GitHub release
   ardios-v<version> on ARDIOS_REPO (a prerelease for a nightly), appcast.xml replaces the one on the
   ARDIOS_FEED_TAG release the app reads, and ardios.env is committed and pushed with the new version.
   The update key is the Sparkle EdDSA key stored in the login keychain under ARDIOS_KEY_ACCOUNT
@@ -151,6 +151,11 @@ length="$(sed -n 's/.*length="\([0-9]*\)".*/\1/p' <<<"$signature")"
 [ -n "$ed_signature" ] && [ -n "$length" ] || die "sign_update said: $signature"
 shasum -a 256 "$zip" | awk '{ print $1 }' > "$dist/$stem.zip.sha256"
 
+say "Disk image"
+dmg="$dist/$stem.dmg"
+"$root/scripts/ardios-dmg.sh" "$app" "$dmg" > /dev/null
+shasum -a 256 "$dmg" | awk '{ print $1 }' > "$dmg.sha256"
+
 say "Install guide"
 guide_name="Ardios-Install-Guide.pdf"
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -222,23 +227,25 @@ else
     fi
     echo
     echo "## First install"
-    echo "Download \`$stem.zip\`, open it and drag \`Ardios.app\` to Applications. Ardios isn't signed by Apple yet, so macOS asks once: the step-by-step guide with pictures is \`$guide_name\` below."
+    echo "Download \`$stem.dmg\`, open it and drag Ardios onto the Applications folder. Ardios isn't signed by Apple yet, so macOS asks once: the step-by-step guide with pictures is \`$guide_name\` below."
     echo
     echo "After that, Ardios updates itself: Ardios › Check for Updates."
     echo
-    echo "SHA-256: \`$(cat "$dist/$stem.zip.sha256")\`"
+    echo "SHA-256 of the DMG: \`$(cat "$dmg.sha256")\`"
+    echo
+    echo "The zip is the file the in-app updater downloads; you don't need it."
   } > "$notes"
 fi
 
 if [ "$publish" = 0 ]; then
-  say "Built $zip and $dist/appcast.xml. Nothing was published: run again with --publish to release it."
+  say "Built $dmg, $zip and $dist/appcast.xml. Nothing was published: run again with --publish to release it."
   exit 0
 fi
 
 say "Publish $tag on $ARDIOS_REPO"
 prerelease=()
 [ "$channel" = nightly ] && prerelease=(--prerelease)
-gh release create "$tag" "$zip" "$dist/$guide_name" -R "$ARDIOS_REPO" --target "$commit" --title "Ardios $version" \
+gh release create "$tag" "$dmg" "$zip" "$dist/$guide_name" -R "$ARDIOS_REPO" --target "$commit" --title "Ardios $version" \
   --notes-file "$notes" ${prerelease[@]+"${prerelease[@]}"}
 if ! gh release view "$ARDIOS_FEED_TAG" -R "$ARDIOS_REPO" >/dev/null 2>&1; then
   gh release create "$ARDIOS_FEED_TAG" -R "$ARDIOS_REPO" --target "$commit" --prerelease --title "Ardios update feed" \

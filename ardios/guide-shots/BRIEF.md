@@ -18,7 +18,7 @@ Set up the account before capturing:
 - Click **Done** on the "Not Opened" alert. Never click **Move to Trash**.
 - Change no security setting other than the single **Open Anyway** for Ardios. Don't turn off Gatekeeper and don't run `xattr`, `spctl` or `sudo` for the main flow; the point is to show the normal path.
 - Never show a typed password. Capture the password prompt empty, then type it after the screenshot.
-- The Gatekeeper alerts appear only once per downloaded copy. Capture shots 06 to 09 in one pass. If you miss one, quit Ardios, delete `/Applications/Ardios.app` and the zip and the unzipped app in Downloads, empty the Trash, download again from step 02, and repeat.
+- The Gatekeeper alerts appear only once per downloaded copy. Capture shots 06 to 09 in one pass. If you miss one, quit Ardios, eject the Ardios disk, delete `/Applications/Ardios.app` and the `.dmg` in Downloads, empty the Trash, download again from step 02, and repeat.
 
 ## How to capture
 
@@ -32,10 +32,10 @@ Set up the account before capturing:
 | File | What to show | How to get there |
 | --- | --- | --- |
 | `01-about-this-mac.png` | The About This Mac window with the **Chip** line (Apple M-series) and the macOS version visible. | Apple menu › About This Mac. Window shot. |
-| `02-release-page.png` | Safari on the newest Ardios release, scrolled so the release title (with its **Latest** badge) and the expanded **Assets** list are both visible, with `Ardios-<version>-macos-arm64.zip` and `Ardios-Install-Guide.pdf` in it. | Open `https://github.com/almatkai/ardia/releases/latest`. If Assets is folded, click it. Crop to Safari's content area, keeping the address bar. |
-| `03-download-finished.png` | Safari's Downloads popover showing the finished zip. | Click the zip in Assets, wait for the download to finish, click the Downloads button in Safari's toolbar. Region shot of the popover and the toolbar button. |
-| `04-downloads-folder.png` | Finder on **Downloads** in icon view with the zip and the unzipped **Ardios** app side by side, Ardios selected. **Applications** visible in the Finder sidebar. | Open Downloads in Finder, double-click the zip, then click Ardios once. Window shot. |
-| `05-applications-folder.png` | Finder on **Applications** with **Ardios** selected among the other apps. | Drag Ardios from Downloads onto Applications in the sidebar, then click Applications and select Ardios. Window shot. |
+| `02-release-page.png` | Safari on the newest Ardios release, scrolled so the release title (with its **Latest** badge) and the expanded **Assets** list are both visible, with `Ardios-<version>-macos-arm64.dmg`, `Ardios-<version>-macos-arm64.zip` and `Ardios-Install-Guide.pdf` in it. | Open `https://github.com/almatkai/ardia/releases/latest`. If Assets is folded, click it. Crop to Safari's content area, keeping the address bar. |
+| `03-download-finished.png` | Safari's Downloads popover showing the finished `.dmg`. | Click the `.dmg` in Assets, wait for the download to finish, click the Downloads button in Safari's toolbar. Region shot of the popover and the toolbar button. |
+| `04-disk-image-window.png` | The **Ardios** disk-image window: the meadow background with the Ardios icon on the left, the arrow, and the Applications folder on the right. | Double-click the `.dmg` in Safari's Downloads popover and wait for the window to open. Window shot. |
+| `05-applications-folder.png` | Finder on **Applications** with **Ardios** selected among the other apps. | Drag Ardios onto the Applications folder in the disk-image window, wait for the copy, close that window, then open Applications in Finder and select Ardios. Window shot. |
 | `06-not-opened.png` | The alert **"Ardios" Not Opened**, "Apple could not verify…", with **Done** and **Move to Trash**. | Double-click Ardios in Applications. Window shot of the alert only. Then click **Done**. |
 | `07-privacy-security.png` | System Settings › **Privacy & Security**, scrolled down to **Security**, showing **"Ardios" was blocked to protect your Mac.** and the **Open Anyway** button. The sidebar with Privacy & Security selected stays in frame. | Apple menu › System Settings…, click Privacy & Security in the sidebar, scroll to the bottom. Window shot. |
 | `08-open-anyway-alert.png` | The second alert, **Open "Ardios"?**, with **Open Anyway** and **Cancel**. | Click **Open Anyway** in 07. Window shot of the alert. |

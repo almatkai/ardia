@@ -58,8 +58,10 @@
   .files { padding: 14px; display: flex; gap: 22px; align-items: flex-start; }
   .file { width: 72px; text-align: center; font-size: 11px; }
   .file .ic { width: 52px; height: 52px; margin: 0 auto 4px; border-radius: 12px; }
-  .zipic { background: linear-gradient(#d8d8de, #b9b9c2); position: relative; }
-  .zipic::after { content: ""; position: absolute; left: 24px; top: 6px; width: 4px; height: 40px; background: repeating-linear-gradient(#777 0 3px, transparent 3px 6px); }
+  .folderic { background: linear-gradient(#7cc4f8, #3b9be8); position: relative; border-radius: 6px; margin-top: 8px !important; height: 42px !important; }
+  .folderic::before { content: ""; position: absolute; left: 0; top: -7px; width: 22px; height: 9px; border-radius: 4px 4px 0 0; background: #6ab8f3; }
+  .dmgwin { display: flex; justify-content: center; gap: 34px; padding: 26px 14px 22px; background: linear-gradient(#eef3e6, #b9cf9a 60%, #5d7a3c); }
+  .dmgwin .file { color: white; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
   .appic { background: linear-gradient(140deg, #9b6bff, #5a2fd6 55%, #2c6df2); display: grid; place-items: center; color: white; font-weight: 700; font-size: 22px; }
   .sel { background: var(--blue); color: white; border-radius: 4px; padding: 0 4px; }
   .arrow { color: var(--accent); font-weight: 700; font-size: 18px; align-self: center; }
@@ -132,7 +134,7 @@
     <div class="num">1</div>
     <div>
       <h2>Download Ardios</h2>
-      <p>Open the Ardios releases page in your browser. Under the newest version, find <span class="ui">Assets</span> and click the file that ends in <code>-macos-arm64.zip</code>. It's about 220 MB.</p>
+      <p>Open the Ardios releases page in your browser. Under the newest version, find <span class="ui">Assets</span> and click the file that ends in <code>-macos-arm64.dmg</code>. It's about 220 MB.</p>
       <div class="code">github.com/almatkai/ardia/releases/latest</div>
       <div class="shot">
         <div class="win">
@@ -141,8 +143,8 @@
             <div style="font-size:15px;font-weight:700;margin-bottom:2px">Ardios 0.1.1 <span class="chip" style="background:#dff5e3;color:#1a7f37">Latest</span></div>
             <div class="faint" style="margin-bottom:10px">Changes, install steps…</div>
             <div style="font-weight:600;margin-bottom:6px">▾ Assets</div>
-            <div class="group" style="margin:0"><div class="row"><span style="color:var(--blue);text-decoration:underline">Ardios-0.1.1-macos-arm64.zip</span><span class="pill ring">click</span></div></div>
-            <div class="faint" style="margin-top:6px">Install-guide PDF · Source code (zip) · Source code (tar.gz)</div>
+            <div class="group" style="margin:0"><div class="row"><span style="color:var(--blue);text-decoration:underline">Ardios-0.1.1-macos-arm64.dmg</span><span class="pill ring">click</span></div></div>
+            <div class="faint" style="margin-top:6px">…macos-arm64.zip · Install-guide PDF · Source code (zip) · Source code (tar.gz)</div>
           </div>
         </div>
       </div>
@@ -152,28 +154,19 @@
   <div class="step">
     <div class="num">2</div>
     <div>
-      <h2>Open the download and move Ardios to Applications</h2>
-      <p>Open <span class="ui">Downloads</span> in Finder and double-click the zip file. A new <span class="ui">Ardios</span> app appears next to it. Drag it onto <span class="ui">Applications</span> in the Finder sidebar.</p>
+      <h2>Open the download and drag Ardios to Applications</h2>
+      <p>Double-click the downloaded <code>.dmg</code> file. A window opens with the <span class="ui">Ardios</span> icon and an <span class="ui">Applications</span> folder. Drag Ardios onto the Applications folder, wait for the copy to finish, then close the window.</p>
       <div class="shot">
         <div class="win">
-          <div class="bar"><i class="dot r"></i><i class="dot y"></i><i class="dot g"></i><span>Downloads</span></div>
-          <div class="finder">
-            <div class="side">
-              <small>Favorites</small>
-              <div class="drop">Applications ← drop here</div>
-              <div class="on">Downloads</div>
-              <div>Desktop</div>
-              <div>Documents</div>
-            </div>
-            <div class="files">
-              <div class="file"><div class="ic zipic"></div>Ardios-0.1.1…zip</div>
-              <div class="arrow">→</div>
-              <div class="file"><div class="ic appic">A</div><span class="sel">Ardios</span></div>
-            </div>
+          <div class="bar"><i class="dot r"></i><i class="dot y"></i><i class="dot g"></i><span>Ardios</span></div>
+          <div class="dmgwin">
+            <div class="file"><div class="ic appic">A</div>Ardios</div>
+            <div class="arrow" style="color:#1f3318">⟶</div>
+            <div class="file"><div class="ic folderic"></div>Applications</div>
           </div>
         </div>
       </div>
-      <p class="faint" style="margin-top:8px">Already have an older Ardios in Applications? Replace it when Finder asks. Your tabs and settings stay.</p>
+      <p class="faint" style="margin-top:8px">Already have an older Ardios in Applications? Replace it when Finder asks. Your tabs and settings stay. Afterwards you can eject the Ardios disk in the Finder sidebar and delete the .dmg file.</p>
     </div>
   </div>
   <div class="foot"><span>Ardios install guide</span><span>2</span></div>
