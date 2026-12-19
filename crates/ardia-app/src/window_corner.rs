@@ -113,6 +113,7 @@ mod platform {
 
     const FIRST_ROUNDED_BUILD: u32 = 22000;
     const ROUNDED_RADIUS: f64 = 8.0;
+    const REGION_RADIUS: f64 = 16.0;
 
     type IsWindowArranged = unsafe extern "system" fn(HWND) -> i32;
 
@@ -120,7 +121,7 @@ mod platform {
         if build >= FIRST_ROUNDED_BUILD {
             ROUNDED_RADIUS
         } else {
-            0.0
+            REGION_RADIUS
         }
     }
 
@@ -297,10 +298,13 @@ mod tests {
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn windows_11_rounds_8_points_and_windows_10_stays_square() {
+    fn windows_11_rounds_8_points_and_windows_10_rounds_its_region_like_the_mac() {
         assert_eq!(platform::windowed_radius(22000), 8.0);
         assert_eq!(platform::windowed_radius(26100), 8.0);
-        assert_eq!(platform::windowed_radius(19045), 0.0);
+        assert_eq!(
+            platform::windowed_radius(19045),
+            f64::from(ardia_theme::layout::DEFAULT_WINDOW_CORNER_RADIUS)
+        );
         assert!(platform::build() > 0);
     }
 }
