@@ -36,7 +36,9 @@ pub enum PeopleMsg {
     CreatePerson,
     CreatePersonIn(ProfileId),
     CreateSpace(String),
-    CreateFirstSpace { then_tour: Option<TourAfter> },
+    CreateFirstSpace {
+        then_tour: Option<TourAfter>,
+    },
     CreateProfileMovingTabs(Vec<ardia_state::TabId>),
     Rename(ProfileId),
     RenamePerson(String),
