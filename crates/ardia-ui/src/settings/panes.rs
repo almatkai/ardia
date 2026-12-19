@@ -1395,6 +1395,9 @@ fn card_picture(
             ),
         },
         "appearance.interfaceStyle" => mw::style(&view.look, value == "glass"),
+        "appearance.spaceLookFollowsProfile" => {
+            crate::settings::space_look_previews::preview(p, value == "true")
+        }
         "tabs.ctrlTab" => mw::switcher_order(p, value),
         "tabs.tabSwitcherView" => mw::switcher_view(p, value),
         "tabs.afterClosingTab" => mw::after_closing(p, value, top, right),

@@ -509,6 +509,10 @@ pub fn main() {
             site_controls::shoot_adaptive_dark_mode_in_site_controls,
         ),
         (
+            "space-look-settings",
+            settings::film_the_space_look_cards_in_appearance,
+        ),
+        (
             "adaptive-dark-settings",
             site_controls::shoot_adaptive_dark_mode_in_appearance_settings,
         ),

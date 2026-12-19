@@ -22,6 +22,7 @@ mod search_field;
 pub mod section_telemetry;
 pub(crate) mod shortcut_rows;
 mod slots;
+pub mod space_look_previews;
 pub mod strip_mode_previews;
 pub mod subpages;
 pub mod sync_sheets;

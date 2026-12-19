@@ -195,7 +195,11 @@ fn classic_strip(colors: Colors) -> gpui::Div {
     strip(colors, tabs, None, 0.0)
 }
 
-fn still_probe() -> AnyElement {
+pub fn still() -> bool {
+    STILL.with(Cell::get)
+}
+
+pub fn still_probe() -> AnyElement {
     canvas(
         |_, _, cx| STILL.with(|s| s.set(cx.reduce_motion())),
         |_, _, _, _| {},
@@ -213,7 +217,7 @@ pub fn preview(p: &Palette, mode: &str) -> AnyElement {
         faint: look.bar.opacity(FAINT_ALPHA),
         ink: p.text_secondary,
     };
-    let still = STILL.with(Cell::get);
+    let still = still();
     let body = div().absolute().size_full().px(px(INSET)).pt(px(TOP));
     let animated: AnyElement = match mode {
         "genius" if !still => body

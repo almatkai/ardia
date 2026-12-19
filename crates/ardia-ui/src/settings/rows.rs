@@ -624,6 +624,18 @@ pub const AFTER_CLOSING_ACROSS: Cards = &[
         "Goes back to the tab you used before, like Arc.",
     ),
 ];
+const SPACE_LOOK: Cards = &[
+    (
+        "true",
+        "Keeps the space's look",
+        "Name, icon and theme stay the same.",
+    ),
+    (
+        "false",
+        "Uses the profile's look",
+        "Each profile shows its own theme.",
+    ),
+];
 const ADDRESS_BAR: Cards = &[
     (
         "toolbar",
@@ -1034,6 +1046,8 @@ pub const ROWS: &[Row] = &[
     row("appearance.adaptiveDarkMode", Appearance, "Look", "Adaptive Dark Mode", Toggle("adaptiveDarkMode"))
         .explains("Adapts light websites to dark when Ardia is in dark mode. Sites with their own dark mode or that ask to stay light stay untouched.")
         .keys("adaptive dark mode dark websites dark pages force dark dark reader night mode invert darken web content safari color scheme"),
+    row("appearance.spaceLookFollowsProfile", Appearance, "Look", "Switching profiles in a space", CardChoice("spaceLookFollowsProfile", SPACE_LOOK))
+        .keys("space look follows across profiles person name icon theme color style settings shared same one style every profile switch"),
     row("appearance.interfaceStyle", Appearance, "Look", "Interface style", CardChoice("interfaceStyle", STYLES))
         .says("Glass uses Liquid Glass. Classic is flat, like Dia.")
         .keys("liquid glass glass classic flat translucent transparency glow frosted")
@@ -1042,9 +1056,6 @@ pub const ROWS: &[Row] = &[
         .says("How much the profile color tints the glass.")
         .keys("liquid glass tint strength intensity colour color glossy tint amount profile colour theme tint glass with the profile colour")
         .when(When::Glass, "Choose the Glass style to use this"),
-    row("appearance.spaceLookFollowsProfile", Appearance, "Look", "Space look follows across profiles", Toggle("spaceLookFollowsProfile"))
-        .explains("Name, icon, theme and space settings stay the same for every profile in a space.")
-        .keys("space profile person name icon theme color look settings shared same one style every profile"),
     row("appearance.elementOutlines", Appearance, "Look", "Outlines around tiles and fields", Toggle("elementOutlines"))
         .explains("Off is flatter, like Arc.")
         .keys("outline outlines border borders edge stroke ring flat arc pinned tiles top apps address field clean"),
