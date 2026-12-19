@@ -1303,7 +1303,9 @@ fn localize_menu_list(menus: &mut [ardia_engine::macos::menu::Menu], inside_book
 
 #[cfg(target_os = "macos")]
 pub fn localize_menus(menus: &mut [ardia_engine::macos::menu::Menu]) {
-    if ardia_ui::i18n::active() == ardia_ui::i18n::Locale::English {
+    if ardia_ui::i18n::active() == ardia_ui::i18n::Locale::English
+        && ardia_ui::i18n::brand() == ardia_ui::i18n::DEFAULT_BRAND
+    {
         return;
     }
     localize_menu_list(menus, false);
