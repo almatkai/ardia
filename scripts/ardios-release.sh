@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage="usage: scripts/ardios-release.sh <main|nightly> [--publish] [--notes <file>] [--version <x.y.z[-nightly.n]>]
+  Builds Ardios, the fork's own app, with its own version line (ardios.env), Sparkle inside and the
+  fork's update key, then zips and signs the update and writes appcast.xml into dist/ardios/<version>.
+  main picks the next patch version, nightly the next <next patch>-nightly.<n>; --version sets one.
+  Nothing leaves this Mac without --publish. With it, the zip goes to the GitHub release
+  ardios-v<version> on ARDIOS_REPO (a prerelease for a nightly), appcast.xml replaces the one on the
+  ARDIOS_FEED_TAG release the app reads, and ardios.env is committed and pushed with the new version.
+  The update key is the Sparkle EdDSA key stored in the login keychain under ARDIOS_KEY_ACCOUNT
+  (made once with generate_keys --account <account>); its public half is ARDIOS_PUBLIC_ED_KEY.
+  Environment: ARDIACORE_FRAMEWORK picks the Chromium Framework to bundle (default: the newest cached
+  engine); ARDIOS_ALLOW_DIRTY=1 builds uncommitted changes (never with --publish)."
+
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
+die() { echo "error: $*" >&2; exit 1; }
+say() { printf '==> %s\n' "$*"; }
+
+lane=""
+publish=0
+notes_file=""
+version=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    main | nightly) lane="$1" ;;
+    --publish) publish=1 ;;
+    --notes) notes_file="${2:?$usage}"; shift ;;
+    --version) version="${2:?$usage}"; shift ;;
+    -h | --help) echo "$usage"; exit 0 ;;
+    *) die "unknown argument $1 ($usage)" ;;
+  esac
+  shift
+done
+[ -n "$lane" ] || die "say main or nightly ($usage)"
+
+env_file="$root/ardios.env"
+. "$env_file"
+feed_url="https://github.com/$ARDIOS_REPO/releases/download/$ARDIOS_FEED_TAG/appcast.xml"
+
+next_version() {
+  python3 -I - "$1" "$2" <<'PY'
+import re, sys
+last, lane = sys.argv[1:]
+match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:-nightly\.(\d+))?", last)
+if not match:
+    sys.exit(f"error: ARDIOS_VERSION {last!r} isn't x.y.z or x.y.z-nightly.n")
+major, minor, patch, nightly = match.groups()
+major, minor, patch = int(major), int(minor), int(patch)
+if lane == "main":
+    print(f"{major}.{minor}.{patch if nightly else patch + 1}")
+elif nightly:
+    print(f"{major}.{minor}.{patch}-nightly.{int(nightly) + 1}")
+else:
+    print(f"{major}.{minor}.{patch + 1}-nightly.1")
+PY
+}
+
+[ -n "$version" ] || version="$(next_version "$ARDIOS_VERSION" "$lane")"
+case "$version" in
+  *-nightly.*) channel=nightly ;;
+  *) channel=stable ;;
+esac
+{ [ "$lane" = nightly ] && [ "$channel" = nightly ]; } || { [ "$lane" = main ] && [ "$channel" = stable ]; } \
+  || die "$version isn't a $lane version"
+build=$((ARDIOS_BUILD + 1))
+tag="ardios-v$version"
+stem="Ardios-$version-macos-arm64"
+dist="$root/dist/ardios/$version"
+commit="$(git -C "$root" rev-parse HEAD)"
+
+[ "$(uname -m)" = arm64 ] || die "Ardios builds for Apple Silicon on an Apple Silicon Mac"
+dirty="$(git -C "$root" status --porcelain --untracked-files=no)"
+if [ -n "$dirty" ]; then
+  [ "$publish" = 0 ] && [ "${ARDIOS_ALLOW_DIRTY:-0}" = 1 ] || { echo "$dirty" >&2; die "commit these first: a release builds a commit"; }
+fi
+if [ "$publish" = 1 ]; then
+  command -v gh >/dev/null || die "--publish needs the gh CLI, signed in (gh auth login)"
+  gh auth status >/dev/null 2>&1 || die "gh isn't signed in: run gh auth login"
+  git -C "$root" fetch -q origin
+  [ -n "$(git -C "$root" branch -r --contains "$commit" 2>/dev/null)" ] || die "push $commit first: the release tag points at it on GitHub"
+  if gh release view "$tag" -R "$ARDIOS_REPO" >/dev/null 2>&1; then die "$tag is already released"; fi
+fi
+
+sparkle_home="$("$root/scripts/release/sparkle.sh")" || die "couldn't get Sparkle"
+"$sparkle_home/bin/generate_keys" --account "$ARDIOS_KEY_ACCOUNT" -p 2>/dev/null | grep -qx "$ARDIOS_PUBLIC_ED_KEY" \
+  || die "the keychain has no update key for '$ARDIOS_KEY_ACCOUNT' matching ARDIOS_PUBLIC_ED_KEY: without it no installed Ardios would take this update"
+
+if ! xcrun -sdk macosx metal --version >/dev/null 2>&1; then
+  [ -d /Applications/Xcode.app/Contents/Developer ] || die "Ardios ships compiled Metal shaders: install Xcode"
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+  xcrun -sdk macosx metal --version >/dev/null 2>&1 || die "Xcode has no Metal toolchain: run xcodebuild -downloadComponent MetalToolchain"
+fi
+
+framework="${ARDIACORE_FRAMEWORK:-}"
+if [ -z "$framework" ]; then
+  framework="$(ls -dt "$HOME"/Library/Caches/ardia-engines/*/"Chromium Framework.framework" 2>/dev/null | head -1 || true)"
+fi
+[ -n "$framework" ] && [ -x "$framework/Chromium Framework" ] || die "no Chromium Framework to bundle: set ARDIACORE_FRAMEWORK or run a dev build once"
+
+say "Ardios $version (build $build, $channel) from $commit"
+rm -rf "$dist"
+mkdir -p "$dist"
+(cd "$root" && ARDIA_RELEASE_VERSION="$version" "$root/scripts/build-gpui-macos.sh" --release --brand release \
+  --framework "$framework" --out "$dist/build") > "$dist/build.log" 2>&1 \
+  || { tail -25 "$dist/build.log" >&2; die "the app didn't build ($dist/build.log)"; }
+app="$dist/build/Ardia.app"
+[ -x "$app/Contents/MacOS/ardia" ] || die "the build made no Ardia.app"
+
+say "Sparkle and the update keys"
+ditto "$sparkle_home/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+plist="$app/Contents/Info.plist"
+put() { plutil -replace "$1" "$2" "$3" "$plist" || die "couldn't set $1"; }
+put CFBundleIdentifier -string dev.ardia.browser
+put CFBundleName -string Ardios
+put CFBundleDisplayName -string Ardios
+put CFBundleShortVersionString -string "$version"
+put CFBundleVersion -string "$build"
+put LSMinimumSystemVersion -string "$ARDIOS_MIN_MACOS"
+put ACUpdateChannel -string "$channel"
+put ArdiaMacApp -string gpui
+put ArdiaGpuiCommit -string "$commit"
+put SUFeedURL -string "$feed_url"
+put SUPublicEDKey -string "$ARDIOS_PUBLIC_ED_KEY"
+put SUEnableAutomaticChecks -bool true
+put SUAutomaticallyUpdate -bool true
+put SUScheduledCheckInterval -integer 28800
+put ACReleaseNotesURL -string "https://github.com/$ARDIOS_REPO/releases"
+put ACFeedbackURL -string "https://github.com/$ARDIOS_REPO/issues/new?body=%s"
+plutil -lint -s "$plist" || die "Info.plist doesn't read"
+
+say "Sign ad hoc"
+codesign --force --deep --sign - "$app" > "$dist/codesign.log" 2>&1 || { cat "$dist/codesign.log" >&2; die "signing failed"; }
+codesign --verify --deep --strict "$app" || die "the signed app doesn't verify"
+
+say "Zip and sign the update"
+zip="$dist/$stem.zip"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+signature="$("$sparkle_home/bin/sign_update" --account "$ARDIOS_KEY_ACCOUNT" "$zip")" || die "sign_update failed"
+ed_signature="$(sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' <<<"$signature")"
+length="$(sed -n 's/.*length="\([0-9]*\)".*/\1/p' <<<"$signature")"
+[ -n "$ed_signature" ] && [ -n "$length" ] || die "sign_update said: $signature"
+shasum -a 256 "$zip" | awk '{ print $1 }' > "$dist/$stem.zip.sha256"
+
+say "appcast.xml"
+current_feed="$dist/published-appcast.xml"
+curl -fsSL --retry 3 -o "$current_feed" "$feed_url" 2>/dev/null || : > "$current_feed"
+python3 -I - "$current_feed" "$dist/appcast.xml" "$version" "$build" "$channel" "$ARDIOS_MIN_MACOS" \
+  "https://github.com/$ARDIOS_REPO/releases/download/$tag/$stem.zip" "$ed_signature" "$length" \
+  "https://github.com/$ARDIOS_REPO/releases/tag/$tag" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+from email.utils import formatdate
+
+current, out, version, build, channel, min_macos, url, signature, length, notes = sys.argv[1:]
+SPARKLE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
+ET.register_namespace("sparkle", SPARKLE)
+s = lambda name: f"{{{SPARKLE}}}{name}"
+try:
+    rss = ET.parse(current).getroot()
+except (ET.ParseError, FileNotFoundError):
+    rss = ET.Element("rss", {"version": "2.0"})
+    ET.SubElement(ET.SubElement(rss, "channel"), "title").text = "Ardios"
+feed = rss.find("channel")
+for item in feed.findall("item"):
+    if item.findtext(s("version")) == build or item.findtext(s("shortVersionString")) == version:
+        sys.exit(f"error: the published feed already has build {build} or version {version}")
+item = ET.Element("item")
+ET.SubElement(item, "title").text = f"Ardios {version}"
+ET.SubElement(item, "pubDate").text = formatdate(usegmt=True)
+ET.SubElement(item, s("version")).text = build
+ET.SubElement(item, s("shortVersionString")).text = version
+if channel == "nightly":
+    ET.SubElement(item, s("channel")).text = "nightly"
+ET.SubElement(item, s("minimumSystemVersion")).text = min_macos
+ET.SubElement(item, s("releaseNotesLink")).text = notes
+ET.SubElement(item, "enclosure", {
+    "url": url,
+    "type": "application/octet-stream",
+    s("edSignature"): signature,
+    "length": length,
+})
+items = feed.findall("item")
+position = list(feed).index(items[0]) if items else len(feed)
+feed.insert(position, item)
+ET.indent(rss)
+ET.ElementTree(rss).write(out, encoding="utf-8", xml_declaration=True)
+PY
+
+notes="$dist/notes.md"
+if [ -n "$notes_file" ]; then
+  cp "$notes_file" "$notes"
+else
+  previous="$(git -C "$root" tag --list 'ardios-v*' --sort=-creatordate | head -1)"
+  {
+    echo "Ardios $version ($channel). Installed Ardios updates itself: Ardios › Check for Updates."
+    echo
+    echo "## Changes"
+    if [ -n "$previous" ]; then
+      git -C "$root" log --no-merges --format='- %s' "$previous..$commit" | head -60
+    else
+      git -C "$root" log --no-merges --format='- %s' -20 "$commit"
+    fi
+    echo
+    echo "## First install"
+    echo "Download \`$stem.zip\`, unzip it and move \`Ardia.app\` to Applications. It isn't signed by Apple, so the first time run once in Terminal:"
+    echo
+    echo '```'
+    echo "xattr -dr com.apple.quarantine /Applications/Ardia.app"
+    echo '```'
+    echo
+    echo "After that, updates install from inside the app."
+    echo
+    echo "SHA-256: \`$(cat "$dist/$stem.zip.sha256")\`"
+  } > "$notes"
+fi
+
+if [ "$publish" = 0 ]; then
+  say "Built $zip and $dist/appcast.xml. Nothing was published: run again with --publish to release it."
+  exit 0
+fi
+
+say "Publish $tag on $ARDIOS_REPO"
+prerelease=()
+[ "$channel" = nightly ] && prerelease=(--prerelease)
+gh release create "$tag" "$zip" -R "$ARDIOS_REPO" --target "$commit" --title "Ardios $version" \
+  --notes-file "$notes" ${prerelease[@]+"${prerelease[@]}"}
+if ! gh release view "$ARDIOS_FEED_TAG" -R "$ARDIOS_REPO" >/dev/null 2>&1; then
+  gh release create "$ARDIOS_FEED_TAG" -R "$ARDIOS_REPO" --target "$commit" --prerelease --title "Ardios update feed" \
+    --notes "The update feed installed Ardios reads (appcast.xml). Download Ardios from its own releases, not from here."
+fi
+gh release upload "$ARDIOS_FEED_TAG" "$dist/appcast.xml" -R "$ARDIOS_REPO" --clobber
+
+say "Record $version in ardios.env"
+sed -i '' -e "s/^ARDIOS_VERSION=.*/ARDIOS_VERSION=$version/" -e "s/^ARDIOS_BUILD=.*/ARDIOS_BUILD=$build/" "$env_file"
+git -C "$root" add "$env_file"
+git -C "$root" commit -q -m "chore(ardios): release $version (build $build)"
+git -C "$root" push -q origin HEAD
+say "Released Ardios $version: https://github.com/$ARDIOS_REPO/releases/tag/$tag"
