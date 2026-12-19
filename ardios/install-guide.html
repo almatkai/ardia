@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Install Ardios</title>
+<style>
+  @page { size: A4; margin: 0; }
+  :root {
+    --ink: #1d1d1f;
+    --soft: #6e6e73;
+    --line: #e3e3e8;
+    --paper: #ffffff;
+    --wash: #f5f5f7;
+    --accent: #7a3cff;
+    --accent-soft: #efe7ff;
+    --blue: #0a84ff;
+    --warn: #ff9f0a;
+    --window: #ececec;
+    --dialog: #f2f2f4;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { width: 210mm; height: 297mm; padding: 18mm 18mm 14mm; position: relative; page-break-after: always; overflow: hidden; }
+  .page:last-child { page-break-after: auto; }
+  .foot { position: absolute; left: 18mm; right: 18mm; bottom: 9mm; display: flex; justify-content: space-between; color: var(--soft); font-size: 10px; }
+  h1 { font-size: 34px; line-height: 1.1; margin: 0 0 8px; letter-spacing: -0.02em; }
+  h2 { font-size: 19px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  p { margin: 0 0 8px; }
+  .lead { font-size: 15px; color: var(--soft); max-width: 150mm; }
+  .cover h2 { margin-top: 26px; }
+  .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 26px; }
+  .logo { width: 64px; height: 64px; border-radius: 15px; background: linear-gradient(140deg, #9b6bff, #5a2fd6 55%, #2c6df2);  display: grid; place-items: center; color: white; font-weight: 700; font-size: 30px; }
+  .brand small { display: block; color: var(--soft); font-size: 13px; }
+  .overview { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 22px; }
+  .overview div { background: var(--wash); border-radius: 12px; padding: 12px 14px; }
+  .overview b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: white; font-size: 12px; margin-right: 8px; }
+  .note { border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 10px 10px 0; padding: 10px 14px; margin: 12px 0; }
+  .note.warn { border-color: var(--warn); background: #fff4e5; }
+  .step { display: grid; grid-template-columns: 34px 1fr; gap: 12px; margin-bottom: 16px; }
+  .num { width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: white; font-weight: 700; display: grid; place-items: center; font-size: 16px; }
+  .shot { margin-top: 10px; border-radius: 12px; background: var(--wash); padding: 14px; display: flex; justify-content: center; align-items: center; }
+  .key { display: inline-block; padding: 0 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: white; font-size: 12px; }
+  .ui { font-weight: 600; }
+  code, .code { font: 12px/1.5 "SF Mono", Menlo, monospace; }
+  .code { background: #1d1d1f; color: #f5f5f7; border-radius: 10px; padding: 10px 12px; margin: 6px 0 8px; word-break: break-all; }
+  .win { width: 100%; max-width: 150mm; border-radius: 10px; background: white;  overflow: hidden; border: 1px solid #d9d9de; }
+  .bar { height: 26px; background: var(--window); display: flex; align-items: center; gap: 6px; padding: 0 10px; border-bottom: 1px solid #d6d6db; font-size: 11px; color: var(--soft); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+  .r { background: #ff5f57; } .y { background: #febc2e; } .g { background: #28c840; }
+  .bar span { margin-left: 8px; }
+  .finder { display: grid; grid-template-columns: 120px 1fr; min-height: 120px; }
+  .side { background: #f6f6f8; border-right: 1px solid var(--line); padding: 8px; font-size: 11.5px; color: var(--ink); }
+  .side div { padding: 4px 6px; border-radius: 6px; }
+  .side .on { background: #dcdce2; }
+  .side .drop { background: var(--blue); color: white; }
+  .side small { display: block; color: var(--soft); font-size: 10px; margin: 6px 6px 2px; font-weight: 600; }
+  .files { padding: 14px; display: flex; gap: 22px; align-items: flex-start; }
+  .file { width: 72px; text-align: center; font-size: 11px; }
+  .file .ic { width: 52px; height: 52px; margin: 0 auto 4px; border-radius: 12px; }
+  .zipic { background: linear-gradient(#d8d8de, #b9b9c2); position: relative; }
+  .zipic::after { content: ""; position: absolute; left: 24px; top: 6px; width: 4px; height: 40px; background: repeating-linear-gradient(#777 0 3px, transparent 3px 6px); }
+  .appic { background: linear-gradient(140deg, #9b6bff, #5a2fd6 55%, #2c6df2); display: grid; place-items: center; color: white; font-weight: 700; font-size: 22px; }
+  .sel { background: var(--blue); color: white; border-radius: 4px; padding: 0 4px; }
+  .arrow { color: var(--accent); font-weight: 700; font-size: 18px; align-self: center; }
+  .alert { width: 260px; border-radius: 14px; background: var(--dialog); border: 1px solid #c4c4cc;  padding: 18px 18px 14px; text-align: center; border: 1px solid #d0d0d6; }
+  .alert .appic { width: 46px; height: 46px; border-radius: 11px; margin: 0 auto 8px; font-size: 20px; }
+  .alert h3 { font-size: 13px; margin: 0 0 6px; }
+  .alert p { font-size: 11px; color: var(--ink); margin: 0 0 12px; }
+  .btn { display: block; border-radius: 7px; padding: 5px 0; font-size: 12px; margin-top: 6px; background: white; border: 1px solid #cfcfd5; }
+  .btn.primary { background: var(--blue); color: white; border-color: var(--blue); }
+  .btn.ring { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .btn.dim { color: var(--soft); }
+  .settings { display: grid; grid-template-columns: 150px 1fr; min-height: 190px; }
+  .settings .side div { display: flex; align-items: center; gap: 7px; }
+  .si { width: 16px; height: 16px; border-radius: 4px; display: inline-block; }
+  .pane { padding: 14px 16px; font-size: 11.5px; }
+  .pane h4 { margin: 0 0 8px; font-size: 14px; }
+  .group { background: #f6f6f8; border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; margin-bottom: 8px; }
+  .group .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .pill { border: 1px solid #cfcfd5; background: white; border-radius: 6px; padding: 3px 9px; font-size: 11px; white-space: nowrap; }
+  .pill.ring { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .faint { color: var(--soft); }
+  .menu { width: 240px; border-radius: 0 0 9px 9px; background: #f4f4f6;  border: 1px solid #d0d0d6; padding: 5px; font-size: 12px; }
+  .menu div { padding: 3px 9px; border-radius: 5px; display: flex; justify-content: space-between; }
+  .menu .hl { background: var(--blue); color: white; }
+  .menu hr { border: 0; border-top: 1px solid #dcdce0; margin: 4px 6px; }
+  .menubar { display: flex; gap: 14px; font-size: 12px; padding: 4px 10px; background: rgba(255,255,255,0.8); border-radius: 7px 7px 0 0; border: 1px solid #d6d6db; border-bottom: 0; width: 240px; }
+  .menubar b { font-weight: 700; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  .tick { color: #28a745; font-weight: 700; }
+  .faq h2 { font-size: 15px; margin-top: 14px; }
+  .chip { display: inline-block; background: var(--wash); border-radius: 6px; padding: 1px 7px; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<section class="page cover">
+  <div>
+    <div class="brand">
+      <div class="logo">A</div>
+      <div><strong style="font-size:20px">Ardios</strong><small>A browser built on Ardia, with Arc-style spaces</small></div>
+    </div>
+    <h1>Installing Ardios on your Mac</h1>
+    <p class="lead">This guide takes about five minutes and needs no technical knowledge. You do it once: after that, Ardios updates itself with one click.</p>
+
+    <div class="overview">
+      <div><b>1</b>Download Ardios</div>
+      <div><b>2</b>Open the download and move Ardios to Applications</div>
+      <div><b>3</b>Open Ardios for the first time</div>
+      <div><b>4</b>Allow it once in System Settings</div>
+      <div><b>5</b>Done: updates come from inside Ardios</div>
+      <div style="background:var(--accent-soft)"><b style="background:#28a745">✓</b>Every later update: one click</div>
+    </div>
+
+    <div class="note">
+      <strong>Why does macOS ask?</strong> Ardios is a small independent project that isn't registered with Apple's paid developer program yet. macOS asks you to confirm apps like this once. Ardios is the same app either way; you're telling your Mac you trust where you got it.
+    </div>
+  </div>
+
+  <div>
+    <h2>Before you start</h2>
+    <p><span class="tick">✓</span> A Mac with an <strong>Apple chip</strong> (M1, M2, M3, M4 or newer). To check: click the Apple menu  in the top-left corner, choose <span class="ui">About This Mac</span>, and look at <span class="ui">Chip</span>. If it says "Intel", Ardios won't run on this Mac.</p>
+    <p><span class="tick">✓</span> macOS 14 Sonoma or newer.</p>
+    <p><span class="tick">✓</span> Your Mac's login password (macOS asks for it once).</p>
+  </div>
+  <div class="foot"><span>Ardios install guide</span><span>1</span></div>
+</section>
+
+<section class="page">
+  <div class="step">
+    <div class="num">1</div>
+    <div>
+      <h2>Download Ardios</h2>
+      <p>Open the Ardios releases page in your browser. Under the newest version, find <span class="ui">Assets</span> and click the file that ends in <code>-macos-arm64.zip</code>. It's about 220 MB.</p>
+      <div class="code">github.com/almatkai/ardia/releases/latest</div>
+      <div class="shot">
+        <div class="win">
+          <div class="bar"><i class="dot r"></i><i class="dot y"></i><i class="dot g"></i><span>github.com/almatkai/ardia/releases</span></div>
+          <div style="padding:12px 14px;font-size:12px">
+            <div style="font-size:15px;font-weight:700;margin-bottom:2px">Ardios 0.1.1 <span class="chip" style="background:#dff5e3;color:#1a7f37">Latest</span></div>
+            <div class="faint" style="margin-bottom:10px">Changes, install steps…</div>
+            <div style="font-weight:600;margin-bottom:6px">▾ Assets</div>
+            <div class="group" style="margin:0"><div class="row"><span style="color:var(--blue);text-decoration:underline">Ardios-0.1.1-macos-arm64.zip</span><span class="pill ring">click</span></div></div>
+            <div class="faint" style="margin-top:6px">Install-guide PDF · Source code (zip) · Source code (tar.gz)</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">2</div>
+    <div>
+      <h2>Open the download and move Ardios to Applications</h2>
+      <p>Open <span class="ui">Downloads</span> in Finder and double-click the zip file. A new <span class="ui">Ardios</span> app appears next to it. Drag it onto <span class="ui">Applications</span> in the Finder sidebar.</p>
+      <div class="shot">
+        <div class="win">
+          <div class="bar"><i class="dot r"></i><i class="dot y"></i><i class="dot g"></i><span>Downloads</span></div>
+          <div class="finder">
+            <div class="side">
+              <small>Favorites</small>
+              <div class="drop">Applications ← drop here</div>
+              <div class="on">Downloads</div>
+              <div>Desktop</div>
+              <div>Documents</div>
+            </div>
+            <div class="files">
+              <div class="file"><div class="ic zipic"></div>Ardios-0.1.1…zip</div>
+              <div class="arrow">→</div>
+              <div class="file"><div class="ic appic">A</div><span class="sel">Ardios</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="faint" style="margin-top:8px">Already have an older Ardios in Applications? Replace it when Finder asks. Your tabs and settings stay.</p>
+    </div>
+  </div>
+  <div class="foot"><span>Ardios install guide</span><span>2</span></div>
+</section>
+
+<section class="page">
+  <div class="step">
+    <div class="num">3</div>
+    <div>
+      <h2>Open Ardios for the first time</h2>
+      <p>Open <span class="ui">Applications</span> and double-click <span class="ui">Ardios</span>. macOS stops it and shows the message below. This is expected.</p>
+      <p>Click <span class="ui">Done</span>. <strong>Don't</strong> click <span class="ui">Move to Trash</span>.</p>
+      <div class="shot">
+        <div class="alert">
+          <div class="appic">A</div>
+          <h3>“Ardios” Not Opened</h3>
+          <p>Apple could not verify “Ardios” is free of malware that may harm your Mac or compromise your privacy.</p>
+          <span class="btn primary ring">Done</span>
+          <span class="btn dim">Move to Trash</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num">4</div>
+    <div>
+      <h2>Allow Ardios in System Settings</h2>
+      <p>Click the Apple menu  in the top-left corner and choose <span class="ui">System Settings…</span>. In the sidebar, click <span class="ui">Privacy &amp; Security</span>, then scroll all the way down to <span class="ui">Security</span>. Next to the line <em>“Ardios” was blocked to protect your Mac</em>, click <span class="ui">Open Anyway</span>.</p>
+      <div class="shot">
+        <div class="win">
+          <div class="bar"><i class="dot r"></i><i class="dot y"></i><i class="dot g"></i><span>Privacy &amp; Security</span></div>
+          <div class="settings">
+            <div class="side">
+              <div><i class="si" style="background:#8e8e93"></i>General</div>
+              <div><i class="si" style="background:#0a84ff"></i>Appearance</div>
+              <div><i class="si" style="background:#5e5ce6"></i>Desktop &amp; Dock</div>
+              <div><i class="si" style="background:#ff375f"></i>Notifications</div>
+              <div class="drop"><i class="si" style="background:#fff"></i>Privacy &amp; Security</div>
+              <div><i class="si" style="background:#30d158"></i>Battery</div>
+            </div>
+            <div class="pane">
+              <h4>Privacy &amp; Security</h4>
+              <div class="faint" style="margin-bottom:6px">… scroll down …</div>
+              <div style="font-weight:600;margin-bottom:5px">Security</div>
+              <div class="group">
+                <div class="faint" style="margin-bottom:6px">Allow applications from: App Store &amp; Known Developers</div>
+                <div class="row"><span>“Ardios” was blocked to protect your Mac.</span><span class="pill ring">Open Anyway</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="note warn"><strong>Don't see “Open Anyway”?</strong> It only shows for about an hour after step 3. Double-click Ardios in Applications again, click <span class="ui">Done</span>, and come back here.</div>
+    </div>
+  </div>
+  <div class="foot"><span>Ardios install guide</span><span>3</span></div>
+</section>
+
+<section class="page">
+  <div class="step">
+    <div class="num">5</div>
+    <div>
+      <h2>Confirm, and Ardios opens</h2>
+      <p>macOS asks one last time. Click <span class="ui">Open Anyway</span>, then enter your Mac's login password or use Touch ID. Ardios opens. You won't see these messages again.</p>
+      <div class="shot">
+        <div class="alert">
+          <div class="appic">A</div>
+          <h3>Open “Ardios”?</h3>
+          <p>Only open “Ardios” if you trust where you got it from.</p>
+          <span class="btn primary ring">Open Anyway</span>
+          <span class="btn">Cancel</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="num" style="background:#28a745">✓</div>
+    <div>
+      <h2>Updating Ardios: one click</h2>
+      <p>Ardios checks for new versions by itself a few times a day. When one is ready, it shows a small <span class="ui">Update</span> button. Click it and Ardios restarts on the new version, with every tab where you left it.</p>
+      <p>To check right now: click <span class="ui">Ardios</span> in the menu bar and choose <span class="ui">Check for Updates…</span></p>
+      <div class="shot" style="flex-direction:column">
+        <div class="menubar"><span></span><b>Ardios</b><span>File</span><span>Edit</span><span>View</span></div>
+        <div class="menu">
+          <div>About Ardios</div>
+          <div class="hl">Check for Updates…</div>
+          <hr>
+          <div>Settings…<span>⌘,</span></div>
+          <hr>
+          <div>Hide Ardios<span>⌘H</span></div>
+          <div>Quit Ardios<span>⌘Q</span></div>
+        </div>
+      </div>
+      <p class="faint" style="margin-top:8px">Want new features sooner? In <span class="ui">Settings › General › Updates</span>, set <span class="ui">Update channel</span> to <span class="ui">Nightly</span>. Nightly builds are newer but less tested.</p>
+    </div>
+  </div>
+
+  <div class="faq">
+    <h2>“Ardios is damaged and can't be opened”</h2>
+    <p>Some download tools mark the app in a way that hides the <span class="ui">Open Anyway</span> button. Open <span class="ui">Terminal</span> (press <span class="key">⌘</span> <span class="key">Space</span>, type <em>Terminal</em>, press <span class="key">Return</span>), paste this line, press <span class="key">Return</span>, then open Ardios again:</p>
+    <div class="code">xattr -dr com.apple.quarantine /Applications/Ardios.app</div>
+    <h2>Is this safe?</h2>
+    <p>Every Ardios update is signed with the project's own key, and Ardios checks that signature before installing anything. An update that wasn't made by the project is refused.</p>
+  </div>
+  <div class="foot"><span>Ardios install guide</span><span>4</span></div>
+</section>
+
+</body>
+</html>

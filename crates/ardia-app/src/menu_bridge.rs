@@ -1224,7 +1224,7 @@ pub mod native {
         let current_profile = focused_window.map(|w| w.profile_id.clone());
         let in_private = focused_window.is_some_and(|w| w.kind == WindowKind::Incognito);
         MenuContext {
-            app_name: "Ardia".into(),
+            app_name: ardia_ui::i18n::brand().into(),
             profiles: ardia_state::people::spaces(state)
                 .iter()
                 .filter_map(|id| state.profile(id.as_str()))

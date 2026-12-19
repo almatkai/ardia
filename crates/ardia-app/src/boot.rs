@@ -17,6 +17,9 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     }
     crate::launch_journey::watch_appkit();
     crate::logging::init();
+    if let Some(brand) = crate::updater::platform::info_string("ArdiaBrandName") {
+        ardia_ui::i18n::set_brand(&brand);
+    }
     #[cfg(target_os = "macos")]
     crate::update_prewarm::configure(cli::prewarm_env_at_launch());
     let config = match cli::parse(args, &|name| std::env::var(name).ok()) {

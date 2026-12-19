@@ -104,8 +104,15 @@ mkdir -p "$dist"
 (cd "$root" && ARDIA_RELEASE_VERSION="$version" "$root/scripts/build-gpui-macos.sh" --release --brand release \
   --framework "$framework" --out "$dist/build") > "$dist/build.log" 2>&1 \
   || { tail -25 "$dist/build.log" >&2; die "the app didn't build ($dist/build.log)"; }
-app="$dist/build/Ardia.app"
-[ -x "$app/Contents/MacOS/ardia" ] || die "the build made no Ardia.app"
+[ -x "$dist/build/Ardia.app/Contents/MacOS/ardia" ] || die "the build made no Ardia.app"
+app="$dist/build/Ardios.app"
+mv "$dist/build/Ardia.app" "$app"
+mv "$app/Contents/MacOS/ardia" "$app/Contents/MacOS/Ardios"
+for helper in "$app/Contents/Frameworks/Chromium Framework.framework"/Versions/Current/Helpers/*"Alerts).app"; do
+  [ -f "$helper/Contents/Info.plist" ] || continue
+  plutil -replace CFBundleName -string Ardios "$helper/Contents/Info.plist"
+  plutil -replace CFBundleDisplayName -string Ardios "$helper/Contents/Info.plist"
+done
 
 say "Sparkle and the update keys"
 ditto "$sparkle_home/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
@@ -114,6 +121,8 @@ put() { plutil -replace "$1" "$2" "$3" "$plist" || die "couldn't set $1"; }
 put CFBundleIdentifier -string dev.ardia.browser
 put CFBundleName -string Ardios
 put CFBundleDisplayName -string Ardios
+put CFBundleExecutable -string Ardios
+put ArdiaBrandName -string Ardios
 put CFBundleShortVersionString -string "$version"
 put CFBundleVersion -string "$build"
 put LSMinimumSystemVersion -string "$ARDIOS_MIN_MACOS"
@@ -141,6 +150,16 @@ ed_signature="$(sed -n 's/.*sparkle:edSignature="\([^"]*\)".*/\1/p' <<<"$signatu
 length="$(sed -n 's/.*length="\([0-9]*\)".*/\1/p' <<<"$signature")"
 [ -n "$ed_signature" ] && [ -n "$length" ] || die "sign_update said: $signature"
 shasum -a 256 "$zip" | awk '{ print $1 }' > "$dist/$stem.zip.sha256"
+
+say "Install guide"
+guide_name="Ardios-Install-Guide.pdf"
+chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+[ -x "$chrome" ] || die "rendering $guide_name from ardios/install-guide.html needs Google Chrome"
+chrome_profile="$(mktemp -d "${TMPDIR:-/tmp}/ardios-guide.XXXXXX")"
+"$chrome" --headless=new --disable-gpu --no-first-run --user-data-dir="$chrome_profile" --no-pdf-header-footer \
+  --print-to-pdf="$dist/$guide_name" "file://$root/ardios/install-guide.html" > "$dist/guide.log" 2>&1 || true
+rm -rf "$chrome_profile"
+[ -s "$dist/$guide_name" ] || die "Chrome made no $guide_name ($dist/guide.log)"
 
 say "appcast.xml"
 current_feed="$dist/published-appcast.xml"
@@ -203,13 +222,9 @@ else
     fi
     echo
     echo "## First install"
-    echo "Download \`$stem.zip\`, unzip it and move \`Ardia.app\` to Applications. It isn't signed by Apple, so the first time run once in Terminal:"
+    echo "Download \`$stem.zip\`, open it and drag \`Ardios.app\` to Applications. Ardios isn't signed by Apple yet, so macOS asks once: the step-by-step guide with pictures is \`$guide_name\` below."
     echo
-    echo '```'
-    echo "xattr -dr com.apple.quarantine /Applications/Ardia.app"
-    echo '```'
-    echo
-    echo "After that, updates install from inside the app."
+    echo "After that, Ardios updates itself: Ardios › Check for Updates."
     echo
     echo "SHA-256: \`$(cat "$dist/$stem.zip.sha256")\`"
   } > "$notes"
@@ -223,7 +238,7 @@ fi
 say "Publish $tag on $ARDIOS_REPO"
 prerelease=()
 [ "$channel" = nightly ] && prerelease=(--prerelease)
-gh release create "$tag" "$zip" -R "$ARDIOS_REPO" --target "$commit" --title "Ardios $version" \
+gh release create "$tag" "$zip" "$dist/$guide_name" -R "$ARDIOS_REPO" --target "$commit" --title "Ardios $version" \
   --notes-file "$notes" ${prerelease[@]+"${prerelease[@]}"}
 if ! gh release view "$ARDIOS_FEED_TAG" -R "$ARDIOS_REPO" >/dev/null 2>&1; then
   gh release create "$ARDIOS_FEED_TAG" -R "$ARDIOS_REPO" --target "$commit" --prerelease --title "Ardios update feed" \

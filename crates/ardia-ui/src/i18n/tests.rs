@@ -247,3 +247,21 @@ fn rust_literals_unescape_like_the_compiler() {
     assert_eq!(rust_literal("\"a \\\"b\\\"\"").as_deref(), Some("a \"b\""));
     assert_eq!(rust_literal("name").as_deref(), None);
 }
+
+#[test]
+fn rebranding_renames_the_app_but_not_words_or_names_that_contain_it() {
+    assert_eq!(
+        rebrand("Quit Ardia", "Ardios").as_deref(),
+        Some("Quit Ardios")
+    );
+    assert_eq!(
+        rebrand("Ardia shows Little Ardia, Ardia's tabs.", "Ardios").as_deref(),
+        Some("Ardios shows Little Ardios, Ardios's tabs.")
+    );
+    assert_eq!(rebrand("ArdiaCore and ardia.dev", "Ardios"), None);
+    assert_eq!(rebrand("Quit Ardia", DEFAULT_BRAND), None);
+    assert_eq!(
+        rebrand("退出Ardia", "Ardios").as_deref(),
+        Some("退出Ardios")
+    );
+}

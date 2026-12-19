@@ -1273,6 +1273,9 @@ fn localize_menu_list(menus: &mut [ardia_engine::macos::menu::Menu], inside_book
         if let Some(found) = ardia_ui::i18n::lookup(locale, title) {
             *title = found.to_owned();
         }
+        if let Some(renamed) = ardia_ui::i18n::branded(title) {
+            *title = renamed.to_owned();
+        }
     };
     for menu in menus {
         let is_bookmark_root =
@@ -1932,7 +1935,7 @@ fn ask_without_a_window(
 fn bind_menu_keys(cx: &mut App) {
     use crate::menu_bridge::native;
     let bar = native::menu_bar(&ardia_engine::macos::menu::MenuContext {
-        app_name: "Ardia".into(),
+        app_name: ardia_ui::i18n::brand().into(),
         ..Default::default()
     });
     let mut bindings = Vec::new();
