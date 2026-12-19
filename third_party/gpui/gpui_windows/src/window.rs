@@ -111,6 +111,7 @@ pub(crate) struct WindowsWindowInner {
     pub(crate) is_resizable: bool,
     pub(crate) is_minimizable: bool,
     rounds_corners: bool,
+    shaped_corners: Cell<bool>,
     extends_frame: bool,
     pub(crate) executor: ForegroundExecutor,
     pub(crate) validation_number: usize,
@@ -317,6 +318,7 @@ impl WindowsWindowInner {
             is_resizable: context.is_resizable,
             is_minimizable: context.is_minimizable,
             rounds_corners: context.rounds_corners,
+            shaped_corners: Cell::new(false),
             extends_frame: context.extends_frame,
             executor: context.executor.clone(),
             validation_number: context.validation_number,
@@ -327,6 +329,31 @@ impl WindowsWindowInner {
             native_views: NativeViews::default(),
             foreign_shades: Default::default(),
         }))
+    }
+
+    pub(crate) fn corners_are_shaped(&self) -> bool {
+        self.shaped_corners.get()
+    }
+
+    pub(crate) fn shape_corners(&self) {
+        if !crate::window_frame::rounds_by_region(self.rounds_corners, self.hide_title_bar) {
+            return;
+        }
+        let hwnd = self.hwnd;
+        if unsafe { IsIconic(hwnd) }.as_bool() {
+            return;
+        }
+        if self.state.is_fullscreen() || unsafe { IsZoomed(hwnd) }.as_bool() {
+            if self.shaped_corners.replace(false) {
+                crate::window_frame::square_window_corners(hwnd);
+            }
+            return;
+        }
+        let shaped = crate::window_frame::round_window_corners(hwnd)
+            .context("failed to round the window corners")
+            .log_err()
+            .is_some();
+        self.shaped_corners.set(shaped);
     }
 
     fn toggle_fullscreen(self: &Rc<Self>) {
@@ -392,6 +419,7 @@ impl WindowsWindowInner {
                     )
                 }
                 .log_err();
+                this.shape_corners();
                 if this.extends_frame && !this.state.is_fullscreen() {
                     extend_frame(this.hwnd);
                 }

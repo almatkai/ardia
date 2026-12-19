@@ -456,6 +456,7 @@ pub struct Bridge {
     pub shown: HashMap<WindowId, Vec<TabId>>,
     pub(crate) page_slots: HashMap<WindowId, Vec<(TabId, Rect)>>,
     pub(crate) page_holes: HashMap<WindowId, Vec<(TabId, ardia_engine::PageHole)>>,
+    pub(crate) page_radii: HashMap<WindowId, Vec<(TabId, f64)>>,
     pub(crate) mounted_viewports: HashMap<WindowId, Vec<TabId>>,
     pub resize_acks: crate::resize_acks::ResizeAcks,
     pub(crate) chrome_recoverable: HashSet<WindowId>,
@@ -3714,6 +3715,35 @@ impl UiHost for AppCoordinator {
             bridge.page_holes.remove(&window);
         } else {
             bridge.page_holes.insert(window, holes);
+        }
+        drop(bridge);
+        self.mark_dirty();
+    }
+
+    fn page_corner_radii(&self, window: WindowId, radii: Vec<(TabId, f64)>) {
+        if self.is_shutting_down() || self.store.snapshot().window(window.as_str()).is_none() {
+            return;
+        }
+        let rounds_pages = self
+            .engine()
+            .is_some_and(|engine| engine.backend() == ardia_engine::EngineBackend::Windows);
+        let radii: Vec<_> = if rounds_pages {
+            radii
+                .into_iter()
+                .filter(|(_, radius)| radius.is_finite() && *radius > 0.0)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut bridge = self.bridge.lock();
+        let known = bridge.page_radii.get(&window);
+        if known.map_or(radii.is_empty(), |known| known == &radii) {
+            return;
+        }
+        if radii.is_empty() {
+            bridge.page_radii.remove(&window);
+        } else {
+            bridge.page_radii.insert(window, radii);
         }
         drop(bridge);
         self.mark_dirty();
