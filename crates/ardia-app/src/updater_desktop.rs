@@ -194,6 +194,9 @@ fn info_string_for(key: &str, _peek: bool) -> Option<String> {
 
 #[cfg(windows)]
 fn info_string_for(key: &str, peek: bool) -> Option<String> {
+    if key == "ArdiaBrandName" {
+        return updates::BRAND_NAME.map(str::to_owned);
+    }
     let refused_override = super::Updater::feed_override()
         .is_some_and(|feed| !ardia_update_core::is_valid_windows_published_under(&feed));
     if refused_override || data_dir().is_none() {

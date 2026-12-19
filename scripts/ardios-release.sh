@@ -259,3 +259,4 @@ git -C "$root" add "$env_file"
 git -C "$root" commit -q -m "chore(ardios): release $version (build $build)"
 git -C "$root" push -q origin HEAD
 say "Released Ardios $version: https://github.com/$ARDIOS_REPO/releases/tag/$tag"
+say "Windows: on a Windows PC, git pull and run scripts/ardios-release-windows.ps1 -Publish to add its installer and update feed"
