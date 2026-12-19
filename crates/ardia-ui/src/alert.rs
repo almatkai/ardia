@@ -376,7 +376,7 @@ pub fn window_options(bounds: Bounds<Pixels>) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
         titlebar: Some(TitlebarOptions {
-            title: Some(SharedString::from(WINDOW_TITLE)),
+            title: Some(SharedString::from(crate::i18n::t(WINDOW_TITLE))),
             ..TitlebarOptions::default()
         }),
         focus: true,

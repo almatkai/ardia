@@ -231,7 +231,7 @@ impl LittleArdiaWindowView {
             _store: store,
             _host_link: host_link,
             full_screen_counts: Default::default(),
-            title: WINDOW_TITLE.to_owned(),
+            title: crate::i18n::t(WINDOW_TITLE).to_owned(),
             _subscriptions: subscriptions,
         };
         view.backdrop.aim(
@@ -1385,7 +1385,7 @@ impl LittleArdiaWindowView {
         let title = active
             .as_ref()
             .map(|tab| tab.display_title())
-            .unwrap_or_else(|| WINDOW_TITLE.to_owned());
+            .unwrap_or_else(|| crate::i18n::t(WINDOW_TITLE).to_owned());
         if title != self.title {
             window.set_window_title(&title);
             self.title = title;

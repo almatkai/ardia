@@ -101,24 +101,35 @@ pub fn tip(update: &PendingUpdate) -> String {
         } if total > 0 => {
             let pct = (update.progress().unwrap_or(0.0) * 100.0).round() as u8;
             let transfer = format_update_transfer(received, total, "/");
-            format!("Downloading Ardia {} ({pct}% · {transfer})", update.version)
+            format!(
+                "Downloading {} {} ({pct}% · {transfer})",
+                crate::i18n::brand(),
+                update.version
+            )
         }
         UpdateStage::Downloading { received, .. } if received > 0 => {
             format!(
-                "Downloading Ardia {} ({})",
+                "Downloading {} {} ({})",
+                crate::i18n::brand(),
                 update.version,
                 format_update_bytes(received)
             )
         }
-        UpdateStage::Downloading { .. } => format!("Downloading Ardia {}…", update.version),
+        UpdateStage::Downloading { .. } => {
+            format!("Downloading {} {}…", crate::i18n::brand(), update.version)
+        }
         UpdateStage::Extracting {
             progress: Some(progress),
         } => {
             let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u8;
-            format!("Preparing Ardia {} ({pct}%)", update.version)
+            format!(
+                "Preparing {} {} ({pct}%)",
+                crate::i18n::brand(),
+                update.version
+            )
         }
         UpdateStage::Extracting { progress: None } => {
-            format!("Preparing Ardia {}…", update.version)
+            format!("Preparing {} {}…", crate::i18n::brand(), update.version)
         }
         UpdateStage::Ready => format!("Relaunch to update to {}", update.version),
         UpdateStage::Available if update.downloaded => {

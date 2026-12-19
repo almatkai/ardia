@@ -77,8 +77,12 @@ pub mod intro {
     pub const LETTER_STEP: f32 = 0.055;
     pub const SKIP_MS: f32 = 250.0;
 
+    pub fn wordmark() -> &'static str {
+        crate::i18n::t(WORDMARK)
+    }
+
     pub fn tagline_at() -> f32 {
-        LETTERS_AT + (WORDMARK.len() as f32 - 1.0) * LETTER_STEP + LETTER + 0.15
+        LETTERS_AT + (wordmark().chars().count() as f32 - 1.0) * LETTER_STEP + LETTER + 0.15
     }
 
     pub fn exit_at() -> f32 {
@@ -1146,10 +1150,10 @@ impl OnboardingWindowView {
             .child(
                 div()
                     .id("onboarding-wordmark")
-                    .a11y(crate::primitives::a11y::Role::Group, intro::WORDMARK)
+                    .a11y(crate::primitives::a11y::Role::Group, intro::wordmark())
                     .flex()
                     .flex_row()
-                    .children(intro::WORDMARK.chars().enumerate().map(|(i, ch)| {
+                    .children(intro::wordmark().chars().enumerate().map(|(i, ch)| {
                         let t = fade(
                             intro::LETTERS_AT + i as f32 * intro::LETTER_STEP,
                             intro::LETTER,

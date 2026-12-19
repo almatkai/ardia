@@ -9,7 +9,15 @@ use crate::scale::px;
 
 use super::{ImportWindowView, title_block};
 
-pub const APP: &str = "Ardia";
+pub struct AppName;
+
+impl std::fmt::Display for AppName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(crate::i18n::brand())
+    }
+}
+
+pub const APP: AppName = AppName;
 pub const SAFARI_ICON: f32 = 40.0;
 pub const APP_ICON: f32 = 56.0;
 pub const STEP_BADGE: f32 = 20.0;

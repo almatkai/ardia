@@ -1923,8 +1923,8 @@ fn alert(title: &str, detail: &str) {
         let _: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
         let alert: Option<Retained<AnyObject>> = msg_send![class!(NSAlert), new];
         let Some(alert) = alert else { return };
-        let title = NSString::from_str(title);
-        let detail = NSString::from_str(detail);
+        let title = NSString::from_str(&ardia_ui::i18n::text(title));
+        let detail = NSString::from_str(&ardia_ui::i18n::text(detail));
         let ok = NSString::from_str("OK");
         let _: () = msg_send![&*alert, setMessageText: &*title];
         let _: () = msg_send![&*alert, setInformativeText: &*detail];

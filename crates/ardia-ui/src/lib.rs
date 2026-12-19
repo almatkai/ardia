@@ -97,7 +97,7 @@ pub fn open_browser_window(
     let mut options = window::window_options(window::WindowSpec {
         bounds,
         class: window::WindowClass::Main,
-        title: "Ardia",
+        title: crate::i18n::brand(),
         lights,
         min: size(
             px(ardia_theme::layout::MIN_WINDOW_WIDTH),
@@ -163,7 +163,7 @@ pub fn open_little_ardia_window(
     let mut options = window::window_options(window::WindowSpec {
         bounds,
         class: window::WindowClass::Little,
-        title: little_ardia::WINDOW_TITLE,
+        title: crate::i18n::t(little_ardia::WINDOW_TITLE),
         lights: primitives::theme_bridge::traffic_light_origin(
             ardia_theme::layout::lights::LITTLE_ARDIA_CENTER,
         ),

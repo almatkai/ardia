@@ -122,6 +122,8 @@ static BRAND: OnceLock<String> = OnceLock::new();
 static BRANDED: LazyLock<Mutex<HashMap<String, &'static str>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+const MOST_BRANDED: usize = 4096;
+
 pub fn set_brand(name: &str) -> bool {
     let name = name.trim();
     !name.is_empty() && name != DEFAULT_BRAND && BRAND.set(name.to_owned()).is_ok()
@@ -166,6 +168,9 @@ pub fn branded(text: &str) -> Option<&'static str> {
     if let Some(found) = cache.get(text) {
         return Some(found);
     }
+    if cache.len() >= MOST_BRANDED {
+        return None;
+    }
     let renamed: &'static str = Box::leak(rebrand(text, brand)?.into_boxed_str());
     cache.insert(text.to_owned(), renamed);
     Some(renamed)
@@ -181,25 +186,24 @@ pub fn tr(english: &str) -> &str {
     branded(found).unwrap_or(found)
 }
 
+fn rebranded(english: &str) -> Option<SharedString> {
+    BRAND
+        .get()
+        .and_then(|brand| rebrand(english, brand))
+        .map(SharedString::from)
+}
+
 pub fn text(english: &str) -> SharedString {
-    let found = lookup(active(), english);
-    match branded(found.unwrap_or(english)) {
-        Some(renamed) => SharedString::new_static(renamed),
-        None => match found {
-            Some(found) => SharedString::new_static(found),
-            None => SharedString::from(english.to_owned()),
-        },
+    match lookup(active(), english) {
+        Some(found) => SharedString::new_static(branded(found).unwrap_or(found)),
+        None => rebranded(english).unwrap_or_else(|| SharedString::from(english.to_owned())),
     }
 }
 
 pub fn shared(english: SharedString) -> SharedString {
-    let found = lookup(active(), &english);
-    match branded(found.unwrap_or(&english)) {
-        Some(renamed) => SharedString::new_static(renamed),
-        None => match found {
-            Some(found) => SharedString::new_static(found),
-            None => english,
-        },
+    match lookup(active(), &english) {
+        Some(found) => SharedString::new_static(branded(found).unwrap_or(found)),
+        None => rebranded(&english).unwrap_or(english),
     }
 }
 

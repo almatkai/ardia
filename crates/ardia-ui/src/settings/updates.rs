@@ -11,7 +11,9 @@ use crate::scale::px;
 use crate::settings::SettingsWindowView;
 
 pub const COMMAND: &str = "settings:updates:";
-pub const APP: &str = "Ardia";
+pub fn app() -> &'static str {
+    crate::i18n::brand()
+}
 pub const NOT_SET_UP: &str = "Updates aren't set up for this build.";
 pub const FOLLOW_EVERY: Duration = Duration::from_millis(400);
 pub const FOLLOW_FOR: Duration = Duration::from_secs(120);
@@ -298,7 +300,7 @@ fn progress_status_line(update: &PendingUpdate) -> String {
     let subject = if update.version.is_empty() {
         "the update".to_owned()
     } else {
-        format!("{APP} {}", update.version)
+        format!("{} {}", app(), update.version)
     };
     match update.stage {
         UpdateStage::Downloading {
@@ -334,15 +336,15 @@ pub fn status_line(
         Activity::Downloading(update) | Activity::Extracting(update) => {
             progress_status_line(update)
         }
-        Activity::Installing(version) => format!("Installing {APP} {version}…"),
+        Activity::Installing(version) => format!("Installing {} {version}…", app()),
         Activity::Downloaded(version) => {
-            format!("{APP} {version} is ready. Restart to finish updating.")
+            format!("{} {version} is ready. Restart to finish updating.", app())
         }
-        Activity::Offered(version) => format!("{APP} {version} is available."),
+        Activity::Offered(version) => format!("{} {version} is available.", app()),
         Activity::SwitchChecking
         | Activity::SwitchUpdating
         | Activity::SwitchReady
-        | Activity::Idle => switch_check_line(Some(state), APP)
+        | Activity::Idle => switch_check_line(Some(state), app())
             .unwrap_or_else(|| last_check_line(state.last_check_ms)),
     })
 }
@@ -367,7 +369,7 @@ pub fn version_title(view: &SettingsWindowView) -> SharedString {
             .map(|about| about.app_version)
             .unwrap_or_default(),
     };
-    SharedString::from(format!("{APP} {version}"))
+    SharedString::from(format!("{} {version}", app()))
 }
 
 pub fn auto_update(view: &SettingsWindowView) -> AnyElement {
@@ -706,7 +708,7 @@ mod tests {
 
     #[test]
     fn switch_lines_match_the_old_copy() {
-        let line = |phase, version| switch_check_line(Some(&with_phase(phase, version)), APP);
+        let line = |phase, version| switch_check_line(Some(&with_phase(phase, version)), app());
         assert_eq!(
             line(SwitchPhase::Waiting, None).as_deref(),
             Some("Checking Stable once the current update finishes…")
@@ -737,7 +739,7 @@ mod tests {
             line(SwitchPhase::Ready, Some("0.4.0")).as_deref(),
             Some("Ardia 0.4.0 is ready. Restart to finish updating.")
         );
-        assert_eq!(switch_check_line(Some(&state()), APP), None);
+        assert_eq!(switch_check_line(Some(&state()), app()), None);
     }
 
     #[test]

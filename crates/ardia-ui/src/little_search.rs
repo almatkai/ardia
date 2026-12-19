@@ -105,7 +105,7 @@ fn options(background: bool, cx: &App) -> WindowOptions {
             size: gpui::size(gpui::px(size[0]), gpui::px(size[1])),
         })),
         titlebar: Some(TitlebarOptions {
-            title: Some(WINDOW_TITLE.into()),
+            title: Some(crate::i18n::t(WINDOW_TITLE).into()),
             appears_transparent: true,
             traffic_light_position: None,
         }),

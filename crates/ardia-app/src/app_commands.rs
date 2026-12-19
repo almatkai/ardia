@@ -888,7 +888,7 @@ pub mod native {
             let _: () = msg_send![&*plain, setObject: font, forKey: &*ns("NSFont")];
             let _: () = msg_send![&*plain, setObject: color, forKey: &*ns("NSColor")];
             let _: () = msg_send![&*plain, setObject: &*centered, forKey: &*ns("NSParagraphStyle")];
-            let opening = ns(&format!("{}\n\n", super::ABOUT_NOTICE));
+            let opening = ns(&format!("{}\n\n", ardia_ui::i18n::tr(super::ABOUT_NOTICE)));
             let credits: Option<Retained<NSMutableAttributedString>> = msg_send![
                 NSMutableAttributedString::alloc(),
                 initWithString: &*opening,
