@@ -1017,7 +1017,64 @@ impl BrowserState {
         } else {
             w.profile_id.clone()
         };
-        self.profile_theme(&profile, incognito, system_dark, system_increase_contrast)
+        let theme = self.profile_theme(&profile, incognito, system_dark, system_increase_contrast);
+        match self.page_palette(window) {
+            Some(palette) => self
+                .page_colored_theme(
+                    &profile,
+                    &palette.colors,
+                    system_dark,
+                    system_increase_contrast,
+                )
+                .unwrap_or(theme),
+            None => theme,
+        }
+    }
+
+    pub fn page_palette(
+        &self,
+        window: &str,
+    ) -> Option<&Arc<ardia_theme::page_palette::PagePalette>> {
+        if !self.settings.page_color_theme {
+            return None;
+        }
+        let w = self.windows.get(window)?;
+        if w.kind == WindowKind::Incognito || w.profile_id.is_incognito() {
+            return None;
+        }
+        self.active_tab(window)?.live.page_palette.as_ref()
+    }
+
+    fn page_colored_theme(
+        &self,
+        profile: &ProfileId,
+        colors: &[ardia_theme::RgbaColor],
+        system_dark: bool,
+        system_increase_contrast: bool,
+    ) -> Option<Theme> {
+        let space = self.profiles.get(profile);
+        let recolored =
+            ardia_theme::page_palette::recolored(space.and_then(|p| p.theme.as_deref()), colors)?;
+        let color = space.map_or(ardia_theme::ProfileColor::Plum, |p| p.color.preset());
+        let theme = Theme::scoped(
+            false,
+            color,
+            Some(&Arc::new(recolored)),
+            self.app_dark(system_dark),
+            if self.settings.spaces_follow_appearance {
+                LookSource::App
+            } else {
+                LookSource::Own
+            },
+            self.settings.adapt_text_to_color,
+        );
+        Some(
+            if self.settings.high_contrast_text(system_increase_contrast) {
+                theme.high_contrast()
+            } else {
+                theme
+            },
+        )
     }
 
     pub fn profile_theme(

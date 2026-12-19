@@ -488,6 +488,7 @@ settings! {
     copy_url_hints_shown: "copyUrlHintsShown" => u32 = 0, any, false;
     appearance: "appearance" => Appearance = Appearance::Auto, any, true;
     adaptive_dark_mode: "adaptiveDarkMode" => bool = false, any, true;
+    page_color_theme: "pageColorTheme" => bool = false, any, true;
     adaptive_dark_mode_sites: "adaptiveDarkModeSites" => IndexMap<String, bool> = IndexMap::new(), any, true;
     people: "people" => IndexMap<String, crate::people::PersonMeta> = IndexMap::new(), any, true;
     people_favorites_shared: "peopleFavoritesShared" => bool = false, any, false;
@@ -900,7 +901,7 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 160);
+        assert_eq!(SETTINGS.len(), 161);
         assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 18);
     }
 

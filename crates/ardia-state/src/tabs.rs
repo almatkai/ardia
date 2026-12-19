@@ -74,6 +74,7 @@ pub struct TabLive {
     pub can_go_forward: bool,
     pub audible: bool,
     pub theme_color: Option<RgbaColor>,
+    pub page_palette: Option<std::sync::Arc<ardia_theme::page_palette::PagePalette>>,
     pub icon_theme: Option<IconTheme>,
     pub security: SecurityState,
     pub unread_count: u32,

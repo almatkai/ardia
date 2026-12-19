@@ -1,4 +1,4 @@
-mod capture;
+pub(crate) mod capture;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -334,7 +334,7 @@ pub fn capped(image: image::RgbaImage) -> image::RgbaImage {
 }
 
 #[cfg(target_os = "macos")]
-fn decode_thumbnail_bgra(bytes: &[u8], fit: PictureFit) -> Option<image::RgbaImage> {
+pub(crate) fn decode_thumbnail_bgra(bytes: &[u8], fit: PictureFit) -> Option<image::RgbaImage> {
     use std::ffi::c_void;
     use std::ptr;
 

@@ -13,6 +13,7 @@ mod keyword_phrase_table;
 pub mod keyword_phrases;
 pub(crate) mod memo;
 pub mod mini_window;
+pub mod page_color_previews;
 pub mod panes;
 pub(crate) mod people;
 mod platform_rows;

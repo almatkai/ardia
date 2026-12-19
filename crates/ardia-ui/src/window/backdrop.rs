@@ -15,6 +15,8 @@ use crate::window::backdrop_fallback::{
 use crate::window::motion::Curve;
 
 pub const CROSS_FADE: Duration = Duration::from_millis(ardia_theme::motion::PROFILE_SETTLE_MS);
+pub const PAGE_COLOR_FADE: Duration =
+    Duration::from_millis(ardia_theme::motion::PAGE_COLOR_SETTLE_MS);
 
 #[derive(PartialEq)]
 struct GradientRasterKey {
@@ -51,7 +53,7 @@ fn cached<K, V: Clone>(
 pub struct BackdropDriver {
     shown: Option<BackdropLayerSpec>,
     target: Option<BackdropLayerSpec>,
-    fade: Option<(BackdropLayerSpec, BackdropGradients, Instant)>,
+    fade: Option<(BackdropLayerSpec, BackdropGradients, Instant, Duration)>,
     lights: Option<Point<Pixels>>,
     size: Option<[f32; 4]>,
     gradients: BackdropGradients,
@@ -544,16 +546,21 @@ impl BackdropDriver {
     }
 
     pub fn aim(&mut self, spec: BackdropLayerSpec, cross_fade: bool, now: Instant) {
+        self.aim_over(spec, cross_fade.then_some(CROSS_FADE), now);
+    }
+
+    pub fn aim_over(&mut self, spec: BackdropLayerSpec, fade: Option<Duration>, now: Instant) {
         if self.target == Some(spec) {
             return;
         }
-        self.fade = match (cross_fade, self.shown) {
-            (true, Some(shown)) => Some((
+        self.fade = match (fade, self.shown) {
+            (Some(length), Some(shown)) => Some((
                 shown,
                 self.gradients_shown
                     .clone()
                     .unwrap_or_else(|| self.gradients.clone()),
                 now,
+                length,
             )),
             _ => None,
         };
@@ -616,9 +623,8 @@ impl BackdropDriver {
             return false;
         };
         let ((spec, gradients), running) = match self.fade.clone() {
-            Some((from, from_gradients, start)) => {
-                let t =
-                    now.saturating_duration_since(start).as_secs_f32() / CROSS_FADE.as_secs_f32();
+            Some((from, from_gradients, start, length)) => {
+                let t = now.saturating_duration_since(start).as_secs_f32() / length.as_secs_f32();
                 if t >= 1.0 {
                     self.fade = None;
                     ((target, self.gradients.clone()), false)

@@ -874,6 +874,27 @@ impl BrowserWindowView {
         self.commit_rename(window, cx);
     }
 
+    fn settle_page_colors(&mut self, cx: &mut Context<Self>) {
+        let key = self.window_id.as_str().to_owned();
+        let Some((generation, tab)) = crate::page_colors::settle_target(&self.state, &key) else {
+            return;
+        };
+        let host = Arc::clone(&self.host);
+        cx.spawn(async move |_, cx| {
+            for wait in [
+                crate::page_colors::FIRST_LOOK,
+                crate::page_colors::SECOND_LOOK.saturating_sub(crate::page_colors::FIRST_LOOK),
+            ] {
+                cx.background_executor().timer(wait).await;
+                if !crate::page_colors::settle_current(&key, generation) {
+                    return;
+                }
+                host.sample_page_colors(&tab);
+            }
+        })
+        .detach();
+    }
+
     fn settle_picture(&mut self, cx: &mut Context<Self>) {
         let key = self.window_id.as_str().to_owned();
         let Some((generation, tab)) =
@@ -1130,6 +1151,7 @@ impl BrowserWindowView {
         };
         crate::popovers::menu_target::drop_menu_without_target(&self.state, &mut self.ui.menu);
         self.settle_picture(cx);
+        self.settle_page_colors(cx);
         crate::sidebar::tab_switcher::note_closed_after_asking(
             &self.state,
             self.window_id.as_str(),
@@ -1161,17 +1183,29 @@ impl BrowserWindowView {
                 ardia_state::people::space_order(&self.state, &browser.profile_id),
                 self.reduce_motion(cx),
             ));
+        let page_palette_before = self.look.page_palette().cloned();
         if self
             .look
             .refresh(&self.state, self.window_id.as_str(), window.appearance())
         {
             self.sync_input_styles(cx);
             self.sync_key_appearance(window, cx);
-            self.backdrop.aim(
-                self.backdrop_spec(window, cx),
-                switched && !create_landing && !self.reduce_motion(cx),
-                now,
-            );
+            let page_recolored = !match (&page_palette_before, self.look.page_palette()) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            };
+            let fade = if self.reduce_motion(cx) || create_landing {
+                None
+            } else if switched {
+                Some(crate::window::backdrop::CROSS_FADE)
+            } else if page_recolored {
+                Some(crate::window::backdrop::PAGE_COLOR_FADE)
+            } else {
+                None
+            };
+            self.backdrop
+                .aim_over(self.backdrop_spec(window, cx), fade, now);
         }
         if switched {
             crate::sidebar::hover_card::interrupt(self.window_id.as_str(), window, cx);
@@ -1369,6 +1403,7 @@ impl BrowserWindowView {
             return;
         }
         self.removed = true;
+        crate::page_colors::forget(self.window_id.as_str());
         ardia_telemetry::counts::add(
             "page_focus_after_commit_left_to_chrome",
             (self.commit_refocus_after_menu.len() + self.commit_refocus_in_flight.len()) as u64,

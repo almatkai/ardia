@@ -979,6 +979,8 @@ pub trait UiHost: Send + Sync + 'static {
 
     fn remember_tab_picture(&self, _tab_id: &TabId) {}
 
+    fn sample_page_colors(&self, _tab_id: &TabId) {}
+
     fn settle_tab_picture(&self, tab_id: &TabId) {
         self.remember_tab_picture(tab_id);
     }

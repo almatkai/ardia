@@ -25,6 +25,7 @@ pub mod native_popover;
 pub mod ntp;
 pub mod omnibox;
 pub mod onboarding;
+pub mod page_colors;
 pub mod pages;
 pub use ardia_state::platform_copy;
 pub mod plugins;

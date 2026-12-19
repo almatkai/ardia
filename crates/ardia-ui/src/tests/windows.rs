@@ -511,6 +511,7 @@ fn settings_panes_controls_popups_and_history_work_end_to_end(cx: &mut TestAppCo
     assert_eq!(s.pane(), Pane::General);
     s.click("settings-pane:Appearance");
     assert!(s.pane() == Pane::Appearance && s.cfg().element_outlines);
+    s.reveal("appearance.elementOutlines");
     s.click("toggle:elementOutlines");
     assert!(!s.cfg().element_outlines && !s.cfg().borderless_mode);
     s.reveal("appearance.pageFrame");

@@ -12,6 +12,7 @@ pub struct PageUpdate {
     pub audible: Option<bool>,
     pub discarded: Option<bool>,
     pub theme_color: Option<Option<RgbaColor>>,
+    pub page_palette: Option<Option<std::sync::Arc<ardia_theme::page_palette::PagePalette>>>,
     pub icon_theme: Option<Option<IconTheme>>,
     pub security: Option<SecurityState>,
     pub unread_count: Option<u32>,

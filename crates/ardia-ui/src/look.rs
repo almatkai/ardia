@@ -341,6 +341,7 @@ struct LookKey {
     increase_contrast: bool,
     base_palette: u64,
     art_geometry: [f64; 2],
+    page_palette: Option<Arc<ardia_theme::page_palette::PagePalette>>,
 }
 
 impl LookKey {
@@ -364,6 +365,7 @@ impl LookKey {
                     f64::from(state.sidebar_width(Some(size[0] as f32))) / size[0].max(1.0),
                 ]
             },
+            page_palette: state.page_palette(window).cloned(),
         }
     }
 
@@ -380,6 +382,11 @@ impl LookKey {
             && self.increase_contrast == other.increase_contrast
             && self.base_palette == other.base_palette
             && self.art_geometry == other.art_geometry
+            && match (&self.page_palette, &other.page_palette) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
     }
 }
 
@@ -466,6 +473,7 @@ impl Look {
             increase_contrast: self.key.increase_contrast,
             base_palette: ardia_theme::theme_file::revision(),
             art_geometry: self.key.art_geometry,
+            page_palette: None,
         };
         PROFILE_LOOKS.with(|cell| {
             let mut looks = cell.borrow_mut();
@@ -545,6 +553,10 @@ impl Look {
         appearance: WindowAppearance,
     ) -> bool {
         self.key.same(&LookKey::of(state, window, appearance))
+    }
+
+    pub fn page_palette(&self) -> Option<&Arc<ardia_theme::page_palette::PagePalette>> {
+        self.key.page_palette.as_ref()
     }
 
     pub fn refresh(

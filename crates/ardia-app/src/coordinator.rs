@@ -4858,6 +4858,10 @@ impl UiHost for AppCoordinator {
         self.settle_picture(tab_id);
     }
 
+    fn sample_page_colors(&self, tab_id: &TabId) {
+        AppCoordinator::sample_page_colors(self, tab_id);
+    }
+
     fn has_retired_tab_pictures(&self) -> bool {
         self.has_retired_pictures()
     }

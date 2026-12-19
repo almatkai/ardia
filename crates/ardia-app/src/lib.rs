@@ -207,6 +207,7 @@ pub mod site_boosts;
 pub mod site_zaps;
 #[cfg(test)]
 pub(crate) use ardia_fs::sparse_files;
+pub mod page_colors;
 pub mod spawn;
 pub mod strip_follow;
 pub mod symbols;

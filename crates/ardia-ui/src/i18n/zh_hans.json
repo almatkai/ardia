@@ -2465,5 +2465,11 @@
  "Name, icon and theme stay the same.": "名称、图标和主题保持不变。",
  "Uses the profile's look": "使用个人资料的外观",
  "Each profile shows its own theme.": "每个个人资料显示自己的主题。",
+ "Space colors": "空间颜色",
+ "Space's own colors": "空间自己的颜色",
+ "The theme you picked stays.": "保留你选择的主题。",
+ "Colors of the page": "页面的颜色",
+ "The space takes on the open page's colors.": "空间采用当前页面的颜色。",
+ "Ardia looks at the page once it loads and picks its strongest colors. Private windows keep their look.": "页面加载后，Ardia 会查看页面并选取其中最鲜明的颜色。隐私窗口保持原样。",
  "Profile for {name}": "{name} 的个人资料"
 }

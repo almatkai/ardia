@@ -797,6 +797,9 @@ impl Tx<'_> {
             if let Some(v) = update.discarded {
                 live.discarded = v;
             }
+            if let Some(v) = update.page_palette {
+                live.page_palette = v;
+            }
             if let Some(v) = update.theme_color {
                 live.theme_color = v;
             }

@@ -131,6 +131,7 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("appearance", "must be auto, light or dark"),
     ("adaptiveDarkMode", "must be true or false"),
     ("adaptiveDarkModeSites", "must be an object"),
+    ("pageColorTheme", "must be true or false"),
     ("people", "must be an object of profile metadata"),
     ("peopleFavoritesShared", "must be true or false"),
     ("spaceTabsFollowProfile", "must be true or false"),
