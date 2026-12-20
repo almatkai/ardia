@@ -10,6 +10,11 @@ use crate::coordinator::{AppCoordinator, CoordinatorConfig};
 use crate::policy::AppPolicy;
 use crate::shell::{self, ShellMode};
 
+pub fn apply_brand() -> bool {
+    crate::updater::platform::info_string("ArdiaBrandName")
+        .is_some_and(|brand| ardia_ui::i18n::set_brand(&brand))
+}
+
 pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     crate::telemetry_events::mark_main_entry();
     if cli::prewarm_only(&|name| std::env::var(name).ok()) {
@@ -17,9 +22,7 @@ pub fn run(args: impl IntoIterator<Item = OsString>) -> i32 {
     }
     crate::launch_journey::watch_appkit();
     crate::logging::init();
-    if let Some(brand) = crate::updater::platform::info_string("ArdiaBrandName") {
-        ardia_ui::i18n::set_brand(&brand);
-    }
+    apply_brand();
     #[cfg(target_os = "macos")]
     crate::update_prewarm::configure(cli::prewarm_env_at_launch());
     let config = match cli::parse(args, &|name| std::env::var(name).ok()) {

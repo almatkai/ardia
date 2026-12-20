@@ -94,6 +94,7 @@ pub fn start(
     config: LaunchConfig,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(!is_running(), "the app already runs on this thread");
+    crate::boot::apply_brand();
     #[cfg(target_os = "linux")]
     crate::control_peer::remember_own_executable();
     let instance = prepare_profile(&config)?;
@@ -267,6 +268,31 @@ pub fn stop() -> bool {
 mod tests {
     use super::*;
     use crate::windows_updates::{QuitInstall, install_at_quit, reopens_after};
+
+    #[test]
+    fn a_hosted_launch_names_the_app_before_it_opens_a_profile() {
+        let source = include_str!("hosted_desktop.rs").replace("\r\n", "\n");
+        let start = &source[source.find("pub fn start(").expect("start is here")..];
+        let named = start
+            .find("crate::boot::apply_brand();")
+            .expect("a hosted launch skips boot::run, so start names the app itself");
+        let profile = start
+            .find("prepare_profile(&config)")
+            .expect("start opens the profile");
+        assert!(
+            named < profile,
+            "the app is named before any window or profile text"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn a_windows_build_reads_its_name_from_the_build() {
+        assert_eq!(
+            crate::updater::platform::info_string("ArdiaBrandName").as_deref(),
+            crate::windows_updates::BRAND_NAME
+        );
+    }
 
     fn held_update_app() -> Arc<AppCoordinator> {
         let store = Arc::new(crate::test_fixtures::fresh_store(
