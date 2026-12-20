@@ -23,6 +23,11 @@ pub struct StoredApproval {
 
 impl StoredApproval {
     pub fn live(&self, now_seconds: f64) -> bool {
+        if crate::control_peer::is_for_others_key(&self.key) {
+            return self.until.is_some_and(|until| {
+                now_seconds < until && until <= self.added + crate::control_peer::HOUR_SECONDS
+            });
+        }
         self.until.is_none_or(|until| now_seconds < until)
     }
 

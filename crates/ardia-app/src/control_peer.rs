@@ -5,6 +5,8 @@ pub const DOORBELL_TEST_KEY: &str = "controlDoorbell";
 pub const DOORBELL_SHOWN_IN_BACKGROUND: &str = "shown";
 pub const HANDOFF_TEST_KEY: &str = "controlHandoff";
 pub const HALF_HOUR_SECONDS: f64 = 30.0 * 60.0;
+pub const HOUR_SECONDS: f64 = 60.0 * 60.0;
+pub const FOR_OTHERS_KEY_PREFIX: &str = "for-others:";
 const NAME_LIMIT: usize = 64;
 const DEVELOPER_LIMIT: usize = 80;
 pub const PATH_LIMIT: usize = 1024;
@@ -52,9 +54,15 @@ impl ControlPeer {
     }
 
     pub fn approval_key(&self) -> Option<String> {
-        if self.acts_for_others() {
-            return None;
-        }
+        let identity = self.identity_key()?;
+        Some(if self.acts_for_others() {
+            format!("{FOR_OTHERS_KEY_PREFIX}{identity}")
+        } else {
+            identity
+        })
+    }
+
+    fn identity_key(&self) -> Option<String> {
         let identifier = self.identifier.as_deref().filter(|id| !id.is_empty());
         match &self.signer {
             Signer::Team(team) => identifier.map(|id| format!("team:{team}:{id}")),
@@ -245,6 +253,10 @@ impl Policy {
         }
         Verdict::Ask(key)
     }
+}
+
+pub fn is_for_others_key(key: &str) -> bool {
+    key.starts_with(FOR_OTHERS_KEY_PREFIX)
 }
 
 pub fn truthy(value: &str) -> bool {
@@ -1488,7 +1500,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_macos_relay_or_code_host_is_never_remembered_by_identifier_team_or_cdhash() {
+    fn a_macos_relay_or_code_host_is_never_always_remembered_but_can_be_for_an_hour() {
         let refused = [
             signed(Signer::Apple, "/usr/bin/ssh", "com.apple.ssh"),
             signed(Signer::Apple, "/usr/sbin/sshd", "com.apple.sshd"),
@@ -1539,7 +1551,27 @@ pub(crate) mod tests {
         let policy = Policy::default();
         for program in refused {
             assert!(program.acts_for_others(), "{program:?}");
-            assert_eq!(program.approval_key(), None, "{program:?}");
+            let key = program
+                .approval_key()
+                .expect("a runner is keyed for an hour");
+            assert!(is_for_others_key(&key), "{program:?}");
+            for (until, now, approved) in [
+                (None, 0.0, false),
+                (Some(HOUR_SECONDS), HOUR_SECONDS - 1.0, true),
+                (Some(HOUR_SECONDS), HOUR_SECONDS, false),
+                (Some(HOUR_SECONDS + 1.0), 1.0, false),
+            ] {
+                let expected = if approved {
+                    Verdict::Approved(key.clone())
+                } else {
+                    Verdict::Ask(Some(key.clone()))
+                };
+                assert_eq!(
+                    policy.verdict(&program, &[stored(&key, until)], now),
+                    expected,
+                    "{program:?} until {until:?} at {now}"
+                );
+            }
             let old_key = match &program.signer {
                 Signer::Team(team) => format!(
                     "team:{team}:{}",
@@ -1550,7 +1582,7 @@ pub(crate) mod tests {
             };
             assert_eq!(
                 policy.verdict(&program, &[stored(&old_key, None)], 0.0),
-                Verdict::Ask(None),
+                Verdict::Ask(Some(key)),
                 "an Always Allow saved before still asks {program:?}"
             );
         }
@@ -1565,7 +1597,10 @@ pub(crate) mod tests {
         ];
         for program in remembered {
             let key = program.approval_key();
-            assert!(key.is_some(), "{program:?}");
+            assert!(
+                key.as_deref().is_some_and(|key| !is_for_others_key(key)),
+                "{program:?}"
+            );
             assert_eq!(policy.verdict(&program, &[], 0.0), Verdict::Ask(key));
         }
     }
