@@ -42,6 +42,23 @@ Ardios, the owner's fork of Ardia (`almatkai/ardia`, bundle `dev.ardia.browser`)
    - `start` opens `release/ardios-<x.y.z+1>` from the new `main`.
    - Then retarget every PR that is still open onto the new branch.
 
+## Where every version stands
+
+| Question | Look at |
+| --- | --- |
+| Which version ships next, and from where | `scripts/ardios-release-branch.sh current`. `release/ardios-0.1.5` means the next stable release is 0.1.5. |
+| What has shipped | `gh release list -R almatkai/ardia`. Tags `ardios-v<version>` point at the exact commit. |
+| The last version a branch shipped | `ARDIOS_VERSION` / `ARDIOS_BUILD` in that branch's `ardios.env`. Main records the last stable version once the train finishes. |
+| What the next release will carry | `git log --oneline origin/main..origin/$(scripts/ardios-release-branch.sh current)` |
+| What the owner runs | `defaults read /Applications/Ardios.app/Contents/Info.plist CFBundleShortVersionString`, or Ardios › Settings › General › Updates. |
+
+**A release cut anywhere else is a bug, and you fix it in place.** On 2026-12-20, 0.1.4 went out from `main` with a script that predates this rule, and its `ardios.env` bump landed on a stray branch. The fix had three steps:
+1. Fast-forward `main` to the bump commit, so main records the version that shipped.
+2. Open the train at the next patch, with `main` merged in.
+3. Retarget the old train's open PRs onto the new branch.
+
+Never ship a version twice, and never reuse its number.
+
 ## Before you answer "where does this go?"
 
 Run `scripts/ardios-release-branch.sh current`. If it says no branch is open, run `start` with the owner's OK. If it says more than one is open, stop and tell the owner which ones, oldest first. The older one ships and finishes before anything else.
