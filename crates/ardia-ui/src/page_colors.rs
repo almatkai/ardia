@@ -8,7 +8,7 @@ use ardia_state::TabId;
 pub const FIRST_LOOK: Duration = Duration::from_millis(600);
 pub const SECOND_LOOK: Duration = Duration::from_millis(2400);
 
-type Seen = (TabId, String, bool);
+type Seen = (TabId, String, bool, bool);
 
 thread_local! {
     static WATCH: RefCell<HashMap<String, (Option<Seen>, u64)>> = RefCell::new(HashMap::new());
@@ -29,9 +29,10 @@ pub fn wanted(state: &BrowserState, window: &str) -> Option<TabId> {
 }
 
 pub fn settle_target(state: &BrowserState, window: &str) -> Option<(u64, TabId)> {
+    let wanted_here = state.page_colors(window).is_some();
     let seen = state
         .active_tab(window)
-        .map(|tab| (tab.id.clone(), tab.url.clone(), tab.live.loading));
+        .map(|tab| (tab.id.clone(), tab.url.clone(), tab.live.loading, wanted_here));
     let changed = WATCH.with(|watch| {
         let mut watch = watch.borrow_mut();
         let entry = watch.entry(window.to_owned()).or_insert((None, 0));

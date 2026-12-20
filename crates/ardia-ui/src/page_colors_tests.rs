@@ -101,6 +101,18 @@ fn the_same_page_settles_once_until_it_changes() {
 }
 
 #[test]
+fn turning_page_colours_on_reads_the_page_already_open() {
+    let (mut state, window) = state_on("https://example.com/");
+    set_page_colors(&mut state, &window, None);
+    forget(&window);
+    assert!(settle_target(&state, &window).is_none());
+    set_page_colors(&mut state, &window, Some(PageColors::default()));
+    let (_, tab) = settle_target(&state, &window).expect("the open page is read");
+    assert_eq!(Some(&tab), state.active_tab(&window).map(|tab| &tab.id));
+    forget(&window);
+}
+
+#[test]
 fn a_page_colors_the_window_only_when_its_space_asks_for_it() {
     let (mut state, window) = state_on("https://example.com/");
     edit_tab(&mut state, &window, |tab| {
