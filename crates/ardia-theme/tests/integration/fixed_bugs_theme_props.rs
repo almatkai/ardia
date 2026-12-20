@@ -91,6 +91,7 @@ proptest! {
             angle: None,
         };
         let custom = Arc::new(ProfileTheme {
+            page_colors: None,
             look: look.clone(),
             mode: ThemeMode::Dark,
             dark: None,
@@ -121,6 +122,7 @@ proptest! {
     ) {
         let profile_color = ProfileColor::ALL[color_idx % ProfileColor::ALL.len()];
         let custom = Arc::new(ProfileTheme {
+            page_colors: None,
             look: look.clone(),
             mode,
             dark: None,
@@ -170,6 +172,7 @@ proptest! {
     ) {
         let stock = Theme::preset(ThemeFamily::Preset(ProfileColor::Neutral), app_dark);
         let custom = Arc::new(ProfileTheme {
+            page_colors: None,
             look: ThemeLook {
                 art: None,
                 stops: vec![ThemeStop {

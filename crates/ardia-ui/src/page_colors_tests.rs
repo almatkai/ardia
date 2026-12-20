@@ -1,7 +1,23 @@
 use super::*;
 use std::sync::Arc;
 
-use ardia_theme::page_palette::PagePalette;
+use ardia_state::windows::WindowKind;
+use ardia_theme::ProfileTheme;
+use ardia_theme::page_palette::{PageColors, PagePalette};
+
+fn set_page_colors(state: &mut BrowserState, window: &str, tuning: Option<PageColors>) {
+    let profile = state.window(window).expect("the window").profile_id.clone();
+    let listed = Arc::make_mut(&mut state.profiles)
+        .get_mut(&profile)
+        .expect("the space");
+    let listed = Arc::make_mut(listed);
+    let mut theme =
+        listed.theme.as_deref().cloned().unwrap_or_else(|| {
+            ProfileTheme::starting(ardia_theme::RgbaColor::new(0.5, 0.2, 0.8, 1.0))
+        });
+    theme.page_colors = tuning;
+    listed.theme = Some(Arc::new(theme));
+}
 
 fn state_on(url: &str) -> (BrowserState, String) {
     let mut state = crate::mock::fresh_state();
@@ -21,7 +37,7 @@ fn state_on(url: &str) -> (BrowserState, String) {
         .window
         .expect("a window")
         .to_string();
-    Arc::make_mut(&mut state.settings).page_color_theme = true;
+    set_page_colors(&mut state, &window, Some(PageColors::default()));
     let tab = state.active_tab(&window).expect("an active tab").id.clone();
     let tabs = Arc::make_mut(&mut state.tabs);
     let listed = Arc::make_mut(tabs.get_mut(&tab).expect("the tab"));
@@ -48,6 +64,7 @@ fn a_loaded_page_is_sampled_once_per_address() {
         tab.live.page_palette = Some(Arc::new(PagePalette {
             url: "https://example.com/".into(),
             colors: Vec::new(),
+            colorful: 0.0,
         }));
     });
     assert!(wanted(&state, &window).is_none());
@@ -58,12 +75,12 @@ fn a_loaded_page_is_sampled_once_per_address() {
 }
 
 #[test]
-fn nothing_is_sampled_while_loading_or_with_the_setting_off() {
+fn nothing_is_sampled_while_loading_or_in_a_space_that_keeps_its_colors() {
     let (mut state, window) = state_on("https://example.com/");
     edit_tab(&mut state, &window, |tab| tab.live.loading = true);
     assert!(wanted(&state, &window).is_none());
     edit_tab(&mut state, &window, |tab| tab.live.loading = false);
-    Arc::make_mut(&mut state.settings).page_color_theme = false;
+    set_page_colors(&mut state, &window, None);
     assert!(wanted(&state, &window).is_none());
 }
 
@@ -84,16 +101,17 @@ fn the_same_page_settles_once_until_it_changes() {
 }
 
 #[test]
-fn a_page_colors_the_window_only_with_the_setting_on() {
+fn a_page_colors_the_window_only_when_its_space_asks_for_it() {
     let (mut state, window) = state_on("https://example.com/");
     edit_tab(&mut state, &window, |tab| {
         tab.live.page_palette = Some(Arc::new(PagePalette {
             url: "https://example.com/".into(),
             colors: vec![ardia_theme::RgbaColor::new(0.9, 0.1, 0.1, 1.0)],
+            colorful: 0.3,
         }));
     });
     let colored = state.theme(&window, true, false);
-    Arc::make_mut(&mut state.settings).page_color_theme = false;
+    set_page_colors(&mut state, &window, None);
     let own = state.theme(&window, true, false);
     assert_ne!(colored.custom, own.custom);
     assert!(state.page_palette(&window).is_none());

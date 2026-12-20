@@ -131,7 +131,6 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("appearance", "must be auto, light or dark"),
     ("adaptiveDarkMode", "must be true or false"),
     ("adaptiveDarkModeSites", "must be an object"),
-    ("pageColorTheme", "must be true or false"),
     (
         "passkeySignInBrowser",
         "must be auto, off or a browser's bundle id",

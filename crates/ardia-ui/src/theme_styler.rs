@@ -3,6 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ardia_state::{ProfileId, WindowId};
+use ardia_theme::page_palette::{MOST_COLORS, PageColors};
 use ardia_theme::theme_art::{
     MAX_POINTS, PatternInk, PatternKind, PhotoFilter, ThemeArt, ThemeEffects, ThemePattern,
 };
@@ -16,7 +17,7 @@ use crate::look::Palette;
 use crate::msg::{Emit, Msg};
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{
-    ButtonKind, PopUp, PushButton, Segmented, Slider, StepperButton, TextButton, TextLook,
+    ButtonKind, PopUp, PushButton, Segmented, Slider, StepperButton, TextButton, TextLook, Toggle,
 };
 use crate::primitives::icons::Icon;
 use crate::primitives::theme_bridge::hsla;
@@ -26,7 +27,7 @@ use crate::settings::theme_section::{ThemeTarget, store_theme};
 pub const COMMAND: &str = "theme-styler:open";
 pub const CLOSE: &str = "theme-styler:close";
 
-const PANEL: f32 = 600.0;
+const PANEL: f32 = 650.0;
 const PAD: f32 = 16.0;
 const LEFT: f32 = 300.0;
 const GUTTER: f32 = 20.0;
@@ -46,10 +47,17 @@ enum Tab {
     Photo,
     Pattern,
     Effects,
+    Page,
 }
 
 impl Tab {
-    const ALL: [Tab; 4] = [Tab::Colour, Tab::Photo, Tab::Pattern, Tab::Effects];
+    const ALL: [Tab; 5] = [
+        Tab::Colour,
+        Tab::Photo,
+        Tab::Pattern,
+        Tab::Effects,
+        Tab::Page,
+    ];
 }
 
 pub type DraftSink = Rc<dyn Fn(Option<ProfileTheme>, &mut Window, &mut App)>;
@@ -82,6 +90,8 @@ pub struct ThemeStyler {
     dragging: bool,
     wheel_drag: bool,
     dirty: bool,
+    page_dirty: bool,
+    page_colors: Option<PageColors>,
     shuffle: u64,
     emit: Emit,
     p: Palette,
@@ -109,6 +119,7 @@ impl ThemeStyler {
         let size = window.viewport_size();
         let aspect = f64::from(f32::from(size.width) / f32::from(size.height).max(1.0));
         let theme = target.editing();
+        let page_colors = target.look().page_colors;
         let art = theme
             .look
             .art
@@ -133,6 +144,8 @@ impl ThemeStyler {
             dragging: false,
             wheel_drag: false,
             dirty: false,
+            page_dirty: false,
+            page_colors,
             shuffle: 0x9e3779b97f4a7c15,
             emit,
             p,
@@ -184,8 +197,26 @@ impl ThemeStyler {
         } else {
             next.look = self.theme.look.clone();
         }
+        next.page_colors = self.page_colors;
         self.store(Some(next), window, cx);
         cx.notify();
+    }
+
+    fn apply_page_colors(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        ardia_telemetry::counts::count("theme_styler_page_color_edits");
+        if self.dirty {
+            self.apply(window, cx);
+            return;
+        }
+        self.page_dirty = true;
+        let mut next = self.target.look();
+        next.page_colors = self.page_colors;
+        self.store(Some(next), window, cx);
+        cx.notify();
+    }
+
+    fn tune(&mut self, edit: impl FnOnce(&mut PageColors)) {
+        edit(self.page_colors.get_or_insert_default());
     }
 
     pub(crate) fn edit_art(
@@ -246,7 +277,7 @@ impl ThemeStyler {
     }
 
     pub(crate) fn close(&self, cancel: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if cancel && self.dirty {
+        if cancel && (self.dirty || self.page_dirty) {
             self.store(self.target.stored.as_deref().cloned(), window, cx);
         }
         self.emit.send(Msg::Command(CLOSE.into()), window, cx);
@@ -864,6 +895,227 @@ impl ThemeStyler {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn page_slider(
+        &self,
+        label: &'static str,
+        value: f64,
+        minimum: f64,
+        maximum: f64,
+        unit: &'static str,
+        set: fn(&mut PageColors, f64),
+        cx: &Context<Self>,
+    ) -> gpui::AnyElement {
+        let entity = cx.entity().downgrade();
+        let span = maximum - minimum;
+        let shown = format!("{}{unit}", value.round() as i32);
+        div()
+            .debug_selector(move || format!("styler-page-{label}-row"))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(24.0))
+            .child(
+                div()
+                    .w(px(84.0))
+                    .flex_none()
+                    .text_color(self.p.text)
+                    .child(crate::i18n::t(label)),
+            )
+            .child(
+                div().flex_1().min_w_0().child(
+                    Slider::new(
+                        format!("styler-page-{label}"),
+                        ((value - minimum) / span) as f32,
+                        &self.p,
+                    )
+                    .steps(span as u32)
+                    .keyboard(crate::i18n::t(label), shown.clone())
+                    .on_change(move |v, window, cx| {
+                        let _ = entity.update(cx, |this, cx| {
+                            this.tune(|tuning| set(tuning, minimum + f64::from(v) * span));
+                            this.apply_page_colors(window, cx);
+                        });
+                    }),
+                ),
+            )
+            .child(
+                div()
+                    .w(px(48.0))
+                    .flex_none()
+                    .flex()
+                    .justify_end()
+                    .text_color(self.p.text_tertiary)
+                    .child(shown),
+            )
+            .into_any_element()
+    }
+
+    fn page_pane(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let p = self.p;
+        let on = self.page_colors.is_some();
+        let tuning = self.page_colors.unwrap_or_default();
+        let entity = cx.entity().downgrade();
+        let switch = div()
+            .debug_selector(|| "styler-page-colors-row".into())
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .text_color(p.text)
+                    .child(crate::i18n::t("Colours of the open page")),
+            )
+            .child(named(
+                "styler-page-colors",
+                Toggle::new("styler-page-colors", on, &p)
+                    .label(crate::i18n::t("Colours of the open page"))
+                    .on_toggle(move |on, window, cx| {
+                        let _ = entity.update(cx, |this, cx| {
+                            this.page_colors = on.then(|| this.page_colors.unwrap_or_default());
+                            this.apply_page_colors(window, cx);
+                        });
+                    }),
+            ));
+        let caption = |text: &'static str| {
+            div()
+                .text_size(px(crate::primitives::tokens::type_size::caption()))
+                .line_height(px(crate::primitives::tokens::line_height::caption()))
+                .text_color(p.text_secondary)
+                .child(crate::i18n::t(text))
+        };
+        let head = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(self.group_label("Page", None))
+            .child(switch)
+            .child(caption(if on {
+                "This space takes its colours from the page you’re on. Private windows keep the space’s own."
+            } else {
+                "Turn on to let this space take its colours from the page you’re on."
+            }));
+        if !on {
+            return head.into_any_element();
+        }
+        let colors_entity = cx.entity().downgrade();
+        let colours = div()
+            .debug_selector(|| "styler-page-count-row".into())
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .w(px(84.0))
+                    .flex_none()
+                    .text_color(p.text)
+                    .child(crate::i18n::t("Colours")),
+            )
+            .child(
+                div().flex_1().min_w_0().child(
+                    (1..=MOST_COLORS)
+                        .fold(
+                            Segmented::new(
+                                "styler-page-count",
+                                tuning.colors.clamp(1, MOST_COLORS) - 1,
+                                &p,
+                            )
+                            .fill(true),
+                            |control, count| control.option(count.to_string(), None),
+                        )
+                        .on_select(move |index, window, cx| {
+                            let _ = colors_entity.update(cx, |this, cx| {
+                                this.tune(|tuning| tuning.colors = index + 1);
+                                this.apply_page_colors(window, cx);
+                            });
+                        }),
+                ),
+            );
+        let look = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(self.group_label("Look", None))
+            .child(self.page_slider(
+                "Strength",
+                tuning.mix,
+                0.0,
+                100.0,
+                "%",
+                |tuning, v| tuning.mix = v,
+                cx,
+            ))
+            .child(self.page_slider(
+                "Vividness",
+                tuning.vividness,
+                0.0,
+                PageColors::MOST_VIVIDNESS,
+                "%",
+                |tuning, v| tuning.vividness = v,
+                cx,
+            ))
+            .child(self.page_slider(
+                "Brightness",
+                tuning.brightness,
+                -PageColors::MOST_BRIGHTNESS,
+                PageColors::MOST_BRIGHTNESS,
+                "%",
+                |tuning, v| tuning.brightness = v,
+                cx,
+            ))
+            .child(colours);
+        let reset_entity = cx.entity().downgrade();
+        let reading = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .child(self.group_label("Reading the page", None))
+            .child(self.page_slider(
+                "Sensitivity",
+                tuning.sensitivity,
+                0.0,
+                100.0,
+                "%",
+                |tuning, v| tuning.sensitivity = v,
+                cx,
+            ))
+            .child(caption(
+                "Higher picks up colour from pages with only a little of it.",
+            ))
+            .child(self.page_slider(
+                "Fade",
+                tuning.fade_ms,
+                0.0,
+                PageColors::MOST_FADE_MS,
+                " ms",
+                |tuning, v| tuning.fade_ms = v,
+                cx,
+            ))
+            .child(
+                div().ml(px(-6.0)).child(named(
+                    "styler-page-defaults",
+                    TextButton::new("styler-page-defaults", "Default Tuning", &p)
+                        .look(TextLook::Panel)
+                        .pad(6.0)
+                        .on_click(move |_, window, cx| {
+                            let _ = reset_entity.update(cx, |this, cx| {
+                                this.page_colors = Some(PageColors::default());
+                                this.apply_page_colors(window, cx);
+                            });
+                        }),
+                )),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(16.0))
+            .child(head)
+            .child(look)
+            .child(reading)
+            .into_any_element()
+    }
+
     fn preset_images(&mut self) -> Vec<Arc<gpui::Image>> {
         if let Some((aspect, images)) = &self.presets
             && (aspect - self.aspect).abs() < 1e-3
@@ -1458,6 +1710,7 @@ impl Render for ThemeStyler {
             Tab::Photo => right.child(self.photo_pane(cx)),
             Tab::Pattern => right.child(self.pattern_pane(window, cx)),
             Tab::Effects => right.child(self.effects_pane(cx)),
+            Tab::Page => right.child(self.page_pane(cx)),
         };
         let tabs = {
             let entity = cx.entity().downgrade();
@@ -1476,6 +1729,7 @@ impl Render for ThemeStyler {
                         .option("Photo", None)
                         .option("Pattern", None)
                         .option("Effects", None)
+                        .option("Page", None)
                         .on_select(move |index, _, cx| {
                             let _ = entity.update(cx, |this, cx| {
                                 this.tab = Tab::ALL[index];

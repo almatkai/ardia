@@ -24,10 +24,13 @@ pub(super) fn shoot_the_theme_styler_in_light_and_dark() {
             .update(|cx| ardia_ui::theme_styler::open(&window, &profile, cx));
         shot.settle();
         shot.save(&format!("theme-styler-{mode}"), 0, 2000);
-        for (index, tab) in ["photo", "pattern", "effects"].into_iter().enumerate() {
+        for (index, tab) in ["photo", "pattern", "effects", "page"]
+            .into_iter()
+            .enumerate()
+        {
             let tabs = bounds_of(&mut shot, "styler-tabs");
             let at = gpui::point(
-                tabs.left() + tabs.size.width * ((index as f32 + 1.5) / 4.0),
+                tabs.left() + tabs.size.width * ((index as f32 + 1.5) / 5.0),
                 tabs.center().y,
             );
             click(&mut shot, at, 1);
@@ -47,6 +50,12 @@ pub(super) fn shoot_the_theme_styler_in_light_and_dark() {
                     ),
                     1,
                 );
+                shot.settle();
+            }
+            if tab == "page" {
+                shot.save(&format!("theme-styler-page-off-{mode}"), 0, 2000);
+                let switch = bounds_of(&mut shot, "styler-page-colors");
+                click(&mut shot, switch.center(), 1);
                 shot.settle();
             }
             shot.save(&format!("theme-styler-{tab}-{mode}"), 0, 2000);
