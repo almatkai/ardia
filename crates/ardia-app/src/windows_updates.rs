@@ -48,6 +48,10 @@ pub const INSTALLER_ARGS: [&str; 4] = [
 pub const FEED_DEADLINE: Duration = Duration::from_secs(30);
 pub const PREFS_FLUSH_AT_QUIT: Duration = Duration::from_secs(2);
 pub const DOWNLOAD_DEADLINE: Duration = Duration::from_secs(30 * 60);
+pub const RESUMES_WITHOUT_PROGRESS: u32 = 5;
+pub const MOST_RESUMES: u32 = 60;
+pub const RESUME_PAUSE: Duration = Duration::from_secs(5);
+pub const LONGEST_RESUME_PAUSE: Duration = Duration::from_secs(60);
 const PREFS_FLUSH_WAIT: Duration = Duration::from_secs(5);
 const MAX_IDENTITY_BYTES: u64 = 4096;
 const MAX_PREFS_BYTES: u64 = 64 * 1024;
@@ -274,6 +278,7 @@ pub fn fetch_following(
     transport: &dyn Transport,
     follows_redirects: bool,
     url: &str,
+    from: u64,
     deadline: Duration,
     sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
 ) -> Result<Result<u16, NetError>, Failure> {
@@ -284,7 +289,7 @@ pub fn fetch_following(
         if left.is_zero() {
             return Ok(Err(NetError::TimedOut));
         }
-        let fetched = match transport.fetch_into(current.as_str(), left, sink) {
+        let fetched = match transport.fetch_range_into(current.as_str(), from, left, sink) {
             Ok(fetched) => fetched,
             Err(error) => return Ok(Err(error)),
         };
@@ -313,6 +318,7 @@ pub fn fetch_capped(
         transport,
         follows_redirects,
         url,
+        0,
         FEED_DEADLINE,
         &mut |chunk| {
             if body.len() + chunk.len() > limit {
@@ -808,42 +814,107 @@ pub fn fetch_signed_file(
     file: &mut File,
     progress: &mut dyn FnMut(u64, u64),
 ) -> Result<(), Failure> {
-    let mut hasher = Sha256::new();
-    let mut written: u64 = 0;
-    let mut over = false;
-    let status = fetch_following(
+    fetch_signed_file_pausing(
         transport,
         follows_redirects,
         url,
-        DOWNLOAD_DEADLINE,
-        &mut |chunk| {
-            written += chunk.len() as u64;
-            if written > bytes {
-                over = true;
-                return Err(std::io::Error::other("larger than the signed size"));
+        bytes,
+        sha256,
+        file,
+        progress,
+        &mut std::thread::sleep,
+    )
+}
+
+enum Attempt {
+    Finished,
+    StartOver,
+    Dropped(String),
+}
+
+pub fn resume_pause(stalled: u32) -> Duration {
+    RESUME_PAUSE
+        .saturating_mul(stalled.max(1))
+        .min(LONGEST_RESUME_PAUSE)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn fetch_signed_file_pausing(
+    transport: &dyn Transport,
+    follows_redirects: bool,
+    url: &str,
+    bytes: u64,
+    sha256: &[u8; SHA256_BYTES],
+    file: &mut File,
+    progress: &mut dyn FnMut(u64, u64),
+    pause: &mut dyn FnMut(Duration),
+) -> Result<(), Failure> {
+    use std::io::{Seek, SeekFrom};
+    let io = |error: std::io::Error| Failure::Download(error.to_string());
+    let mut hasher = Sha256::new();
+    let mut written: u64 = 0;
+    let mut furthest: u64 = 0;
+    let mut stalled: u32 = 0;
+    let mut resumes: u32 = 0;
+    loop {
+        let from = written;
+        let mut over = false;
+        let status = fetch_following(
+            transport,
+            follows_redirects,
+            url,
+            from,
+            DOWNLOAD_DEADLINE,
+            &mut |chunk| {
+                if written + chunk.len() as u64 > bytes {
+                    over = true;
+                    return Err(std::io::Error::other("larger than the signed size"));
+                }
+                written += chunk.len() as u64;
+                hasher.update(chunk);
+                file.write_all(chunk)?;
+                progress(written, bytes);
+                Ok(())
+            },
+        )?;
+        let attempt = match status {
+            _ if over => return Err(Failure::Checksum),
+            Ok(status) if from > 0 && status == 200 => Attempt::StartOver,
+            Ok(status) if (200..300).contains(&status) && written == bytes => Attempt::Finished,
+            Ok(status) if (200..300).contains(&status) => {
+                Attempt::Dropped("the download ended early".to_owned())
             }
-            hasher.update(chunk);
-            file.write_all(chunk)?;
-            progress(written, bytes);
-            Ok(())
-        },
-    );
-    match status {
-        _ if over => Err(Failure::Checksum),
-        Err(failure) => Err(failure),
-        Ok(Ok(status)) if (200..300).contains(&status) => Ok(()),
-        Ok(Ok(status)) => Err(Failure::Download(format!("status {status}"))),
-        Ok(Err(error)) => Err(Failure::Download(describe_net(&error))),
+            Ok(status) => return Err(Failure::Download(format!("status {status}"))),
+            Err(error) => Attempt::Dropped(describe_net(&error)),
+        };
+        let problem = match attempt {
+            Attempt::Finished => break,
+            Attempt::StartOver => {
+                file.set_len(0).map_err(io)?;
+                file.seek(SeekFrom::Start(0)).map_err(io)?;
+                hasher = Sha256::new();
+                written = 0;
+                progress(0, bytes);
+                "the server can't resume a download".to_owned()
+            }
+            Attempt::Dropped(problem) => problem,
+        };
+        if written > furthest {
+            furthest = written;
+            stalled = 0;
+        } else {
+            stalled += 1;
+        }
+        resumes += 1;
+        if stalled >= RESUMES_WITHOUT_PROGRESS || resumes >= MOST_RESUMES {
+            return Err(Failure::Download(problem));
+        }
+        pause(resume_pause(stalled));
     }
-    .and_then(|()| {
-        (written == bytes && hasher.finalize()[..] == *sha256)
-            .then_some(())
-            .ok_or(Failure::Checksum)
-    })
-    .and_then(|()| {
-        file.sync_all()
-            .map_err(|error| Failure::Download(error.to_string()))
-    })
+    if hasher.finalize()[..] != *sha256 {
+        return Err(Failure::Checksum);
+    }
+    file.sync_all().map_err(io)
 }
 
 fn describe_net(error: &NetError) -> String {
@@ -1558,6 +1629,7 @@ mod tests {
                 &*slow,
                 test_feed().follows_redirects,
                 &started,
+                0,
                 Duration::from_millis(100),
                 &mut sink
             ),
@@ -1569,11 +1641,175 @@ mod tests {
                 &*slow,
                 test_feed().follows_redirects,
                 &started,
+                0,
                 Duration::ZERO,
                 &mut sink
             ),
             Ok(Err(NetError::TimedOut))
         );
+    }
+
+    struct Flaky {
+        body: Vec<u8>,
+        resumed: Vec<u8>,
+        cuts: Vec<usize>,
+        honours_ranges: bool,
+        froms: parking_lot::Mutex<Vec<u64>>,
+    }
+
+    impl Flaky {
+        fn new(body: &[u8], cuts: Vec<usize>, honours_ranges: bool) -> Flaky {
+            Flaky {
+                body: body.to_vec(),
+                resumed: body.to_vec(),
+                cuts,
+                honours_ranges,
+                froms: parking_lot::Mutex::new(Vec::new()),
+            }
+        }
+
+        fn froms(&self) -> Vec<u64> {
+            self.froms.lock().clone()
+        }
+    }
+
+    impl Transport for Flaky {
+        fn send(
+            &self,
+            _method: &str,
+            _url: &str,
+            _headers: &[(&str, String)],
+            _body: Option<Vec<u8>>,
+        ) -> Result<crate::net::Reply, NetError> {
+            Err(NetError::Unreachable("downloads stream".to_owned()))
+        }
+
+        fn fetch_range_into(
+            &self,
+            _url: &str,
+            from: u64,
+            _deadline: Duration,
+            sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
+        ) -> Result<crate::net::Fetched, NetError> {
+            let attempt = {
+                let mut froms = self.froms.lock();
+                froms.push(from);
+                froms.len() - 1
+            };
+            let resuming = from > 0 && self.honours_ranges;
+            let status = if resuming { 206 } else { 200 };
+            let fetched = crate::net::Fetched {
+                status,
+                location: None,
+            };
+            if from > 0 && !resuming {
+                return Ok(fetched);
+            }
+            let (source, start) = if resuming {
+                (&self.resumed, from as usize)
+            } else {
+                (&self.body, 0)
+            };
+            let end = self
+                .cuts
+                .get(attempt)
+                .copied()
+                .unwrap_or(source.len())
+                .clamp(start, source.len());
+            sink(&source[start..end]).map_err(|e| NetError::Unreachable(e.to_string()))?;
+            if end < source.len() {
+                return Err(NetError::Unreachable("connection reset".to_owned()));
+            }
+            Ok(fetched)
+        }
+    }
+
+    fn fetch_flaky(
+        transport: &Flaky,
+        signed: &[u8],
+    ) -> (Result<(), Failure>, Vec<u8>, Vec<Duration>) {
+        use std::io::{Seek, SeekFrom};
+        let mut file = tempfile::tempfile().unwrap();
+        let mut pauses = Vec::new();
+        let sha256: [u8; SHA256_BYTES] = Sha256::digest(signed).into();
+        let result = fetch_signed_file_pausing(
+            transport,
+            false,
+            "https://github.com/ardia-browser/ardia/releases/download/v1/Ardia-Setup.exe",
+            signed.len() as u64,
+            &sha256,
+            &mut file,
+            &mut |_, _| {},
+            &mut |wait| pauses.push(wait),
+        );
+        file.seek(SeekFrom::Start(0)).unwrap();
+        let mut kept = Vec::new();
+        file.read_to_end(&mut kept).unwrap();
+        (result, kept, pauses)
+    }
+
+    fn installer_bytes() -> Vec<u8> {
+        (0..1000u32).map(|n| (n * 7 % 251) as u8).collect()
+    }
+
+    #[test]
+    fn a_dropped_download_picks_up_at_the_byte_it_stopped_at() {
+        let installer = installer_bytes();
+        let flaky = Flaky::new(&installer, vec![300, 700], true);
+        let (result, kept, pauses) = fetch_flaky(&flaky, &installer);
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            kept, installer,
+            "the resumed pieces join into the signed file"
+        );
+        assert_eq!(flaky.froms(), vec![0, 300, 700]);
+        assert_eq!(pauses, vec![RESUME_PAUSE, RESUME_PAUSE]);
+    }
+
+    #[test]
+    fn a_server_that_ignores_ranges_starts_the_download_over() {
+        let installer = installer_bytes();
+        let flaky = Flaky::new(&installer, vec![300], false);
+        let (result, kept, _) = fetch_flaky(&flaky, &installer);
+        assert_eq!(result, Ok(()));
+        assert_eq!(
+            kept, installer,
+            "the first try's bytes are dropped, not doubled"
+        );
+        assert_eq!(flaky.froms(), vec![0, 300, 0]);
+    }
+
+    #[test]
+    fn resumed_bytes_still_have_to_match_the_signed_sha256() {
+        let installer = installer_bytes();
+        let mut flaky = Flaky::new(&installer, vec![300], true);
+        flaky.resumed[500] ^= 0xff;
+        let (result, _, _) = fetch_flaky(&flaky, &installer);
+        assert_eq!(result, Err(Failure::Checksum));
+    }
+
+    #[test]
+    fn a_download_that_gets_no_further_gives_up() {
+        let installer = installer_bytes();
+        let flaky = Flaky::new(&installer, vec![0; 100], true);
+        let (result, _, pauses) = fetch_flaky(&flaky, &installer);
+        assert_eq!(
+            result,
+            Err(Failure::Download("connection reset".to_owned()))
+        );
+        assert_eq!(flaky.froms().len(), RESUMES_WITHOUT_PROGRESS as usize);
+        assert_eq!(pauses.len(), RESUMES_WITHOUT_PROGRESS as usize - 1);
+        assert!(pauses.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert!(pauses.iter().all(|wait| *wait <= LONGEST_RESUME_PAUSE));
+    }
+
+    #[test]
+    fn a_server_that_resends_the_start_never_loops_forever() {
+        let installer = installer_bytes();
+        let flaky = Flaky::new(&installer, vec![300; 200], false);
+        let (result, _, _) = fetch_flaky(&flaky, &installer);
+        assert!(matches!(result, Err(Failure::Download(_))));
+        assert!(flaky.froms().len() <= 2 * RESUMES_WITHOUT_PROGRESS as usize);
     }
 
     #[test]
