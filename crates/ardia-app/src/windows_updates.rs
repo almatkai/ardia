@@ -19,6 +19,11 @@ use crate::desktop_update_worker::{SignedAsset, UpdateWorker, download_signed, p
 use crate::net::{NetError, Transport};
 
 pub const RELEASE_FEED: &str = "https://github.com/ardia-browser/ardia/releases/latest/download/";
+pub const WINDOWS_RELEASE_FEED: &str = match option_env!("ARDIA_WINDOWS_UPDATE_FEED") {
+    Some(feed) => feed,
+    None => RELEASE_FEED,
+};
+pub const BRAND_NAME: Option<&str> = option_env!("ARDIA_BRAND_NAME");
 pub const STABLE_FEED: &str = "windows-update-stable.feed";
 pub const NIGHTLY_FEED: &str = "windows-update-nightly.feed";
 pub const ENVELOPE_MAGIC: &[u8] = b"ardia-windows-update 1\n";
@@ -148,7 +153,7 @@ impl Feed {
         let base_override = base_override.filter(|base| is_valid_windows_published_under(base));
         Feed {
             follows_redirects: base_override.is_none(),
-            base: base_override.unwrap_or_else(|| RELEASE_FEED.to_owned()),
+            base: base_override.unwrap_or_else(|| WINDOWS_RELEASE_FEED.to_owned()),
             published_under: WINDOWS_PUBLISHED_UNDER.to_owned(),
             key: WINDOWS_UPDATE_PUBLIC_KEY,
         }
@@ -1585,13 +1590,19 @@ mod tests {
             "{:?}",
             std::str::from_utf8(ENVELOPE_MAGIC).unwrap()
         )));
+        if option_env!("ARDIA_WINDOWS_UPDATE_FEED").is_none() {
+            assert_eq!(
+                Feed::release(None).url(UpdateChannel::Nightly),
+                "https://github.com/ardia-browser/ardia/releases/latest/download/windows-update-nightly.feed"
+            );
+        }
         assert_eq!(
-            Feed::release(None).url(UpdateChannel::Nightly),
-            "https://github.com/ardia-browser/ardia/releases/latest/download/windows-update-nightly.feed"
+            Feed::release(None).url(UpdateChannel::Stable),
+            format!("{WINDOWS_RELEASE_FEED}windows-update-stable.feed")
         );
         assert_eq!(
             Feed::release(Some("ftp://elsewhere/".to_owned())).base,
-            RELEASE_FEED
+            WINDOWS_RELEASE_FEED
         );
         assert_eq!(
             Feed::release(Some("http://127.0.0.1:8080/".to_owned())).base,

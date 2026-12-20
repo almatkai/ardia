@@ -132,6 +132,17 @@ test("a release folder becomes the manifest installed Windows apps read", async 
   }
 });
 
+test("a fork lists its installers under its own release tags", async (t) => {
+  const dir = scratch(t);
+  writeRelease(dir, "0.1.2", 20002, ["x64"]);
+  const fork = "https://github.com/almatkai/ardia/releases/download/";
+  const manifest = JSON.parse(readFileSync(await writeWindowsManifest({ releaseDir: dir, version: "0.1.2", publishedUnder: fork, tagPrefix: "ardios-v" }), "utf8"));
+  assert.equal(manifest.x64.url, `${fork}ardios-v0.1.2/Ardia-0.1.2-windows-x64-setup.exe`);
+  assert.equal(manifest.arm64, undefined);
+  await assert.rejects(writeWindowsManifest({ releaseDir: dir, version: "0.1.2", tagPrefix: "../v" }), /isn't a release tag prefix/);
+  assert.equal(parseArguments(["--release-dir", dir, "--version", "0.1.2", "--key", "k.pem", "--tag-prefix", "ardios-v"]).tagPrefix, "ardios-v");
+});
+
 test("a release folder that isn't the release is refused", async (t) => {
   const dir = scratch(t);
   writeRelease(dir, "0.2.51-nightly.3");

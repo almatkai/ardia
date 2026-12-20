@@ -3,14 +3,40 @@ use ardia_crypto::Crypto;
 use crate::manifest::sha256_hex;
 use crate::{Channel, UpdateError, LINUX_UPDATE_PUBLIC_KEY, PUBLIC_KEY_BYTES, SHA256_BYTES, SIGNATURE_BYTES};
 
-pub const WINDOWS_PUBLISHED_UNDER: &str = "https://github.com/ardia-browser/ardia/releases/download/";
+pub const WINDOWS_PUBLISHED_UNDER: &str = match option_env!("ARDIA_WINDOWS_PUBLISHED_UNDER") {
+    Some(prefix) => prefix,
+    None => "https://github.com/ardia-browser/ardia/releases/download/",
+};
 pub const MAX_WINDOWS_MANIFEST_BYTES: usize = 64 * 1024;
 pub const MAX_WINDOWS_INSTALLER_BYTES: u64 = 1 << 30;
 pub const MAX_WINDOWS_BUILD: u64 = (1u64 << 53) - 1;
 pub const MAX_WINDOWS_URL_BYTES: usize = 512;
 pub const MAX_WINDOWS_PREFIX_BYTES: usize = 256;
 pub const MAX_WINDOWS_VERSION_BYTES: usize = 64;
-pub const WINDOWS_UPDATE_PUBLIC_KEY: [u8; PUBLIC_KEY_BYTES] = LINUX_UPDATE_PUBLIC_KEY;
+pub const WINDOWS_UPDATE_PUBLIC_KEY: [u8; PUBLIC_KEY_BYTES] = match option_env!("ARDIA_WINDOWS_UPDATE_KEY") {
+    Some(hex) => public_key_from_hex(hex),
+    None => LINUX_UPDATE_PUBLIC_KEY,
+};
+
+pub const fn public_key_from_hex(hex: &str) -> [u8; PUBLIC_KEY_BYTES] {
+    const fn nibble(digit: u8) -> u8 {
+        match digit {
+            b'0'..=b'9' => digit - b'0',
+            b'a'..=b'f' => digit - b'a' + 10,
+            b'A'..=b'F' => digit - b'A' + 10,
+            _ => panic!("an update key is hex digits only"),
+        }
+    }
+    let digits = hex.as_bytes();
+    assert!(digits.len() == 2 * PUBLIC_KEY_BYTES, "an update key is 64 hex digits");
+    let mut key = [0u8; PUBLIC_KEY_BYTES];
+    let mut at = 0;
+    while at < PUBLIC_KEY_BYTES {
+        key[at] = nibble(digits[2 * at]) << 4 | nibble(digits[2 * at + 1]);
+        at += 1;
+    }
+    key
+}
 
 pub use crate::UpdateCpu as WindowsCpu;
 
@@ -417,4 +443,39 @@ pub fn verify_windows_update<'a, C: Crypto>(
         build: parsed.build,
         installer,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fork_update_key_reads_from_hex_in_either_case() {
+        let hex: String = LINUX_UPDATE_PUBLIC_KEY
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(public_key_from_hex(&hex), LINUX_UPDATE_PUBLIC_KEY);
+        assert_eq!(public_key_from_hex(&hex.to_uppercase()), LINUX_UPDATE_PUBLIC_KEY);
+    }
+
+    #[test]
+    #[should_panic(expected = "64 hex digits")]
+    fn a_short_update_key_is_refused() {
+        public_key_from_hex("3a44");
+    }
+
+    #[test]
+    #[should_panic(expected = "hex digits only")]
+    fn a_non_hex_update_key_is_refused() {
+        public_key_from_hex(&"zz".repeat(PUBLIC_KEY_BYTES));
+    }
+
+    #[test]
+    fn a_fork_publishes_under_a_valid_prefix() {
+        assert!(is_valid_windows_published_under(WINDOWS_PUBLISHED_UNDER));
+        assert!(is_valid_windows_published_under(
+            "https://github.com/almatkai/ardia/releases/download/"
+        ));
+    }
 }
