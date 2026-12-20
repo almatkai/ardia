@@ -8,6 +8,8 @@ usage="usage: scripts/ardios-release.sh <main|nightly> [--publish] [--notes <fil
   Nothing leaves this Mac without --publish. With it, the DMG and the update zip go to the GitHub release
   ardios-v<version> on ARDIOS_REPO (a prerelease for a nightly), appcast.xml replaces the one on the
   ARDIOS_FEED_TAG release the app reads, and ardios.env is committed and pushed with the new version.
+  --publish runs only on the open release branch for that version, release/ardios-<x.y.z>, at origin's
+  tip (scripts/ardios-release-branch.sh).
   The update key is the Sparkle EdDSA key stored in the login keychain under ARDIOS_KEY_ACCOUNT
   (made once with generate_keys --account <account>); its public half is ARDIOS_PUBLIC_ED_KEY.
   Environment: ARDIACORE_FRAMEWORK picks the Chromium Framework to bundle (default: the newest cached
@@ -79,6 +81,15 @@ if [ "$publish" = 1 ]; then
   gh auth status >/dev/null 2>&1 || die "gh isn't signed in: run gh auth login"
   git -C "$root" fetch -q origin
   [ -n "$(git -C "$root" branch -r --contains "$commit" 2>/dev/null)" ] || die "push $commit first: the release tag points at it on GitHub"
+  release_branch="$(python3 -I "$root/scripts/ardios-release-train.py" branch "$version")"
+  on_branch="$(git -C "$root" symbolic-ref --quiet --short HEAD || true)"
+  [ "$on_branch" = "$release_branch" ] \
+    || die "Ardios $version ships only from $release_branch, and this is ${on_branch:-a detached HEAD} (.agents/skills/ardios-release-train/SKILL.md)"
+  open_branch="$("$root/scripts/ardios-release-branch.sh" current)" || exit 1
+  [ "$open_branch" = "$release_branch" ] \
+    || die "the open release branch is $open_branch, not $release_branch: releases go out in version order"
+  [ "$(git -C "$root" rev-parse "origin/$release_branch")" = "$commit" ] \
+    || die "$release_branch here isn't origin's tip: pull or push it first, so the release carries everything merged into it"
   if gh release view "$tag" -R "$ARDIOS_REPO" >/dev/null 2>&1; then die "$tag is already released"; fi
 fi
 
