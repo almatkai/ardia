@@ -146,8 +146,13 @@ fn an_empty_pinned_section_leaves_a_row_dropped_five_points_under_the_line_first
 }
 
 #[gpui::test]
-fn the_empty_top_apps_slot_takes_a_row_dropped_nine_points_above_the_line(cx: &mut TestAppContext) {
-    let (browser, tab) = dropped_by_the_line(cx, -9.);
+fn the_empty_top_apps_slot_takes_a_row_dropped_nine_points_above_the_space_row(
+    cx: &mut TestAppContext,
+) {
+    let browser = Browser::open(cx);
+    let (_, tab) = scene(&browser, cx, 0);
+    let space = browser.drawn(cx, "sidebar-space-title");
+    drag_row(&browser, cx, &tab, &[at_y(space, space.origin.y - px(9.))]);
     assert_eq!(pin_of(&browser, &tab), Some(TabPin::TILE));
     assert_eq!(pinned_rows(&browser), Vec::<TabId>::new());
 }

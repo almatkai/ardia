@@ -18,7 +18,7 @@ pub const TITLE_GAP: f32 = sidebar::DIA_ROW_TITLE_GAP;
 pub const TITLE_TO_ROWS: f32 = crate::sidebar::TILES_TO_LIST;
 
 pub fn wanted(space_count: usize, incognito: bool, quiet: bool, profile_hidden: bool) -> bool {
-    space_count >= 2 && !incognito && !quiet && !profile_hidden
+    space_count >= 1 && !incognito && !quiet && !profile_hidden
 }
 
 pub fn shown(c: &Chrome, profile: &ProfileId) -> bool {
@@ -159,7 +159,8 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
     let name = SharedString::from(name.to_owned());
     let height = sidebar::row_height();
     let lead = row_look::icon_size(c);
-    let foldable = !c.sections.pinned.is_empty();
+    let foldable =
+        !c.sections.pinned.is_empty() || crate::sidebar::live_folders::has_folders(c, profile);
     let folded = foldable && crate::sidebar::clear_divider::pinned_collapsed(c, profile);
     let open = matches!(&c.ui.menu, Some((MenuTarget::Space(id), _)) if id == profile);
     let menu_at = |id: ProfileId, emit: crate::msg::Emit| {
@@ -201,9 +202,9 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
             this.a11y_raw(
                 Role::Button,
                 crate::i18n::t(if folded {
-                    "Show Pinned Tabs"
+                    crate::sidebar::clear_divider::FOLD_TITLES.1
                 } else {
-                    "Hide Pinned Tabs"
+                    crate::sidebar::clear_divider::FOLD_TITLES.0
                 }),
             )
             .child(
@@ -310,17 +311,17 @@ mod tests {
     use super::wanted;
 
     #[test]
-    fn the_space_name_shows_once_the_browser_has_more_than_one_space() {
+    fn the_space_name_shows_from_the_first_space() {
         assert!(!wanted(0, false, false, false));
-        assert!(!wanted(1, false, false, false));
+        assert!(wanted(1, false, false, false));
         assert!(wanted(2, false, false, false));
         assert!(wanted(3, false, false, false));
     }
 
     #[test]
     fn the_space_name_stays_hidden_for_incognito_minimalism_or_a_hidden_profile() {
-        assert!(!wanted(2, true, false, false));
-        assert!(!wanted(2, false, true, false));
-        assert!(!wanted(2, false, false, true));
+        assert!(!wanted(1, true, false, false));
+        assert!(!wanted(1, false, true, false));
+        assert!(!wanted(1, false, false, true));
     }
 }
