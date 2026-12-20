@@ -10,7 +10,9 @@ use parking_lot::Mutex;
 use crate::control_approvals::StoredApproval;
 #[cfg(not(windows))]
 use crate::control_peer::Verdict;
-use crate::control_peer::{ControlPeer, HALF_HOUR_SECONDS, PeerToken, Policy, plain};
+use crate::control_peer::{
+    ControlPeer, HALF_HOUR_SECONDS, HOUR_SECONDS, PeerToken, Policy, is_for_others_key, plain,
+};
 use crate::coordinator::{AppCoordinator, ShellEffect};
 
 pub const ASK_SECONDS: f64 = 60.0;
@@ -32,6 +34,12 @@ pub const REMEMBER_CHOICES: &[(&str, Outcome)] = &[
     ("Always Allow", Outcome::Always),
     ("Don't Allow", Outcome::Deny),
 ];
+pub const RUNS_OTHERS: &str = "This program runs whatever it is given, so while it is allowed, anything it runs can control Ardia. It can be allowed for an hour at most.";
+pub const FOR_OTHERS_CHOICES: &[(&str, Outcome)] = &[
+    ("Allow Once", Outcome::Once),
+    ("Allow for 1 Hour", Outcome::Hour),
+    ("Don't Allow", Outcome::Deny),
+];
 pub const ONCE_CHOICES: &[(&str, Outcome)] = &[
     ("Allow Once", Outcome::Once),
     ("Don't Allow", Outcome::Deny),
@@ -41,6 +49,7 @@ pub const ONCE_CHOICES: &[(&str, Outcome)] = &[
 pub enum Outcome {
     Once,
     HalfHour,
+    Hour,
     Always,
     Deny,
     Unshown,
@@ -57,6 +66,7 @@ pub fn doorbell_outcome_field(outcome: Outcome) -> Option<&'static str> {
     Some(match outcome {
         Outcome::Once => "cli_socket_doorbell_once",
         Outcome::HalfHour => "cli_socket_doorbell_half_hour",
+        Outcome::Hour => "cli_socket_doorbell_hour",
         Outcome::Always => "cli_socket_doorbell_always",
         Outcome::Deny => "cli_socket_doorbell_deny",
         Outcome::Unshown => "cli_socket_doorbell_unshown",
@@ -66,6 +76,22 @@ pub fn doorbell_outcome_field(outcome: Outcome) -> Option<&'static str> {
         Outcome::Unsaved => "cli_socket_doorbell_unsaved",
         Outcome::Full | Outcome::Quiet | Outcome::Off => return None,
     })
+}
+
+pub fn choices_for(key: Option<&str>) -> &'static [(&'static str, Outcome)] {
+    match key {
+        Some(key) if is_for_others_key(key) => FOR_OTHERS_CHOICES,
+        Some(_) => REMEMBER_CHOICES,
+        None => ONCE_CHOICES,
+    }
+}
+
+fn until_after(outcome: Outcome, now: f64) -> Option<f64> {
+    match outcome {
+        Outcome::HalfHour => Some(now + HALF_HOUR_SECONDS),
+        Outcome::Hour => Some(now + HOUR_SECONDS),
+        _ => None,
+    }
 }
 
 pub fn refusal(outcome: Outcome) -> &'static str {
@@ -132,6 +158,7 @@ pub struct Question {
     pub path: String,
     pub identifier: String,
     pub remember: bool,
+    pub for_others: bool,
     pub deadline: f64,
     pub(crate) asked_under: crate::counted::Carried,
 }
@@ -155,13 +182,16 @@ impl Question {
                 .map(|i| plain(i, 120))
                 .unwrap_or_default(),
             remember: ask.key.is_some(),
+            for_others: ask.key.as_deref().is_some_and(is_for_others_key),
             deadline: ask.deadline,
             asked_under: ask.asked_under.clone(),
         }
     }
 
     pub fn choices(&self) -> &'static [(&'static str, Outcome)] {
-        if self.remember {
+        if self.for_others {
+            FOR_OTHERS_CHOICES
+        } else if self.remember {
             REMEMBER_CHOICES
         } else {
             ONCE_CHOICES
@@ -189,7 +219,9 @@ impl Question {
             format!("{who}\n{path}")
         };
         let mut lines = vec![who, WHAT_IT_CAN_DO.to_owned()];
-        if !self.remember {
+        if self.for_others {
+            lines.push(RUNS_OTHERS.to_owned());
+        } else if !self.remember {
             lines.push(ONLY_ONCE.to_owned());
         }
         lines.join("\n\n")
@@ -324,11 +356,12 @@ impl Doorbell {
         save: impl FnOnce(StoredApproval) -> bool,
     ) -> (bool, Vec<Ended>) {
         let mut out = Vec::new();
-        let answerable = matches!(
-            outcome,
-            Outcome::Once | Outcome::HalfHour | Outcome::Always | Outcome::Deny | Outcome::Unshown
-        );
-        let Some(ask) = self.asks.get(&id).cloned().filter(|_| answerable) else {
+        let Some(ask) = self.asks.get(&id).cloned().filter(|ask| {
+            outcome == Outcome::Unshown
+                || choices_for(ask.key.as_deref())
+                    .iter()
+                    .any(|(_, offered)| *offered == outcome)
+        }) else {
             return (false, out);
         };
         if ask.connections.is_empty() || !alive(&ask.token) {
@@ -356,7 +389,7 @@ impl Doorbell {
             }
             _ => {}
         }
-        let until = (outcome == Outcome::HalfHour).then_some(now + HALF_HOUR_SECONDS);
+        let until = until_after(outcome, now);
         let saved = ask
             .key
             .as_deref()
@@ -400,7 +433,7 @@ impl Doorbell {
         now: f64,
         alive: impl Fn(&PeerToken) -> bool,
     ) -> Option<StoredApproval> {
-        if !matches!(outcome, Outcome::HalfHour | Outcome::Always) {
+        if !matches!(outcome, Outcome::HalfHour | Outcome::Hour | Outcome::Always) {
             return None;
         }
         let ask = self
@@ -408,7 +441,13 @@ impl Doorbell {
             .get(&id)
             .filter(|a| a.deadline > now && !a.connections.is_empty() && alive(&a.token))?;
         let key = ask.key.as_deref()?;
-        let until = (outcome == Outcome::HalfHour).then_some(now + HALF_HOUR_SECONDS);
+        if !choices_for(Some(key))
+            .iter()
+            .any(|(_, offered)| *offered == outcome)
+        {
+            return None;
+        }
+        let until = until_after(outcome, now);
         Some(ask.peer.approval(key, now, until))
     }
 
@@ -1090,9 +1129,12 @@ impl AppCoordinator {
             ardia_telemetry::counts::count("cli_socket_approvals_undone");
             undo(orphan);
         }
-        let refresh = ended
-            .iter()
-            .any(|e| matches!(e.outcome, Outcome::HalfHour | Outcome::Always));
+        let refresh = ended.iter().any(|e| {
+            matches!(
+                e.outcome,
+                Outcome::HalfHour | Outcome::Hour | Outcome::Always
+            )
+        });
         self.deliver(&gate, ended);
         if refresh {
             self.post(|me| me.refresh_settings_values(vec![SettingsQuery::ControlApprovals]));
@@ -1981,6 +2023,55 @@ mod tests {
         assert_eq!(q.answer_for(PromptResult::Chose(Some(5))), None);
         assert_eq!(q.answer_for(PromptResult::Unshown), Some(Outcome::Unshown));
         assert_eq!(prompt_text("a\u{2028}b", 5), "ab");
+    }
+
+    #[test]
+    fn a_program_that_runs_others_can_be_allowed_for_an_hour_but_never_always() {
+        let python = ControlPeer {
+            signer: Signer::Apple,
+            ..peer("com.apple.python3")
+        };
+        let key = python.approval_key();
+        let mut bell = Doorbell::default();
+        let q = asked(bell.ring(1, &python, key.clone(), token(7), 100.0));
+        assert!(q.for_others);
+        assert_eq!(
+            q.titles(),
+            vec!["Allow Once", "Allow for 1 Hour", "Don't Allow"]
+        );
+        assert_eq!(q.cancel_choice(), 2);
+        assert!(q.message().ends_with(RUNS_OTHERS));
+        assert_eq!(
+            q.answer_for(PromptResult::Chose(Some(1))),
+            Some(Outcome::Hour)
+        );
+        for refused in [Outcome::Always, Outcome::HalfHour] {
+            assert_eq!(bell.approval_for(q.ask, refused, 101.0, |_| true), None);
+            let (ok, ended) = bell.answer(q.ask, refused, 101.0, |_| true, |_| true);
+            assert!(!ok && ended.is_empty(), "{refused:?}");
+        }
+        let mut saved = None;
+        let (ok, ended) = bell.answer(
+            q.ask,
+            Outcome::Hour,
+            110.0,
+            |_| true,
+            |a| {
+                saved = Some(a);
+                true
+            },
+        );
+        assert!(ok);
+        let saved = saved.expect("saved");
+        assert_eq!(Some(saved.key.clone()), key);
+        assert_eq!(saved.until, Some(110.0 + HOUR_SECONDS));
+        assert!(saved.live(110.0 + HOUR_SECONDS - 1.0));
+        assert!(!saved.live(110.0 + HOUR_SECONDS));
+        assert!(ended.iter().all(|e| e.admit && e.outcome == Outcome::Hour));
+        let normal = peer("agent");
+        let q = asked(bell.ring(2, &normal, normal.approval_key(), token(8), 200.0));
+        let (ok, _) = bell.answer(q.ask, Outcome::Hour, 201.0, |_| true, |_| true);
+        assert!(!ok, "a program Ardia can remember isn't offered an hour");
     }
 
     #[test]

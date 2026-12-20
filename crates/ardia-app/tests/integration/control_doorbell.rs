@@ -267,6 +267,50 @@ fn half_hour_approvals_expire_and_ask_again() {
 }
 
 #[test]
+fn a_program_that_runs_others_allowed_for_an_hour_comes_straight_back_in_until_it_ends() {
+    let python = program(
+        Signer::Apple,
+        "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python",
+        "com.apple.python3",
+    );
+    let rig = Rig::with_peer(Policy::default(), python);
+    let got = rig.ask_status();
+    let question = rig.question();
+    assert!(question.for_others);
+    let hour = question
+        .choices()
+        .iter()
+        .position(|(_, outcome)| *outcome == Outcome::Hour)
+        .expect("Allow for 1 Hour");
+    let before = now_seconds();
+    rig.app
+        .answer_control_peer(question.ask, PromptResult::Chose(Some(hour)));
+    assert!(rig.reply(&got).expect("a reply")["result"].is_object());
+    let saved = load(rig.file(), now_seconds()).entries;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].key, "for-others:apple:com.apple.python3");
+    let until = saved[0].until.expect("an hour at most");
+    assert!(until >= before + 3600.0 - 1.0 && until <= now_seconds() + 3600.0 + 1.0);
+    let again = rig.ask_status();
+    assert!(rig.reply(&again).expect("a reply")["result"].is_object());
+    assert!(
+        !rig.app
+            .take_effects()
+            .iter()
+            .any(|e| matches!(e, ShellEffect::AskControlPeer { .. }))
+    );
+    let mut forever = saved[0].clone();
+    forever.until = None;
+    let forever = serde_json::to_vec(&[forever]).expect("json");
+    std::fs::write(rig.file().join(FILE_NAME), forever).expect("write");
+    let got = rig.ask_status();
+    let question = rig.question();
+    rig.app
+        .answer_control_peer(question.ask, PromptResult::Unshown);
+    refused_with(rig.reply(&got), Outcome::Unshown);
+}
+
+#[test]
 fn dont_allow_refuses_and_stays_quiet_for_the_next_try() {
     let rig = Rig::new(Policy::default());
     let got = rig.ask_status();
@@ -315,7 +359,7 @@ fn allow_once(rig: &Rig, question: &Question) {
 }
 
 #[test]
-fn a_relay_or_code_host_can_only_be_let_in_once_and_asks_again_next_time() {
+fn a_relay_or_code_host_is_never_always_allowed_and_allow_once_asks_again_next_time() {
     let mut rows = Vec::new();
     let mut rememberable = Vec::new();
     for peer in [
@@ -355,10 +399,11 @@ fn a_relay_or_code_host_can_only_be_let_in_once_and_asks_again_next_time() {
         rig.app
             .answer_control_peer(asked_again.ask, PromptResult::Unshown);
         refused_with(rig.reply(&again), Outcome::Unshown);
-        let once_only = !question.remember
-            && !asked_again.remember
-            && offered == ["Allow Once", "Don't Allow"]
-            && saved == 0;
+        let at_most_an_hour = [&question, &asked_again].iter().all(|q| {
+            q.for_others && q.titles() == ["Allow Once", "Allow for 1 Hour", "Don't Allow"]
+                || !q.remember && q.titles() == ["Allow Once", "Don't Allow"]
+        });
+        let once_only = at_most_an_hour && saved == 0;
         rows.push(format!(
             "{} {shown}: offered {offered:?}, saved {saved}",
             if once_only { "ok  " } else { "FAIL" }
@@ -391,7 +436,7 @@ impl PeerSource for RealPeers {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn macos_nc_reaching_the_socket_is_named_by_its_signature_and_only_ever_let_in_once() {
+fn macos_nc_reaching_the_socket_is_named_by_its_signature_and_never_always_allowed() {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let rig = Rig::new(Policy::default());
@@ -417,7 +462,7 @@ fn macos_nc_reaching_the_socket_is_named_by_its_signature_and_only_ever_let_in_o
     assert_eq!(question.name, "nc");
     assert_eq!(question.identifier, "com.apple.nc");
     assert_eq!(question.signed_by, "Part of macOS, signed by Apple");
-    assert!(!question.remember);
+    assert!(question.for_others);
     allow_once(&rig, &question);
     let mut stdout = nc.stdout.take().expect("stdout");
     let (send, got) = std::sync::mpsc::channel();
