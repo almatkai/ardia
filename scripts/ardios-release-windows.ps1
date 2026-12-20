@@ -61,6 +61,17 @@ function Get-NativeLines([scriptblock]$Command) {
 
 function Say([string]$Message) { Write-Host "==> $Message" }
 
+function Send-ReleaseFiles([string]$Tag, [string]$Repo, [string[]]$Files, [int]$Attempts = 4) {
+  for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+    if ((Invoke-Native { & gh release upload $Tag -R $Repo @Files --clobber }) -eq 0) { return $true }
+    if ($attempt -lt $Attempts) {
+      Write-Host "upload to $Tag failed (try $attempt of $Attempts), trying again in $(15 * $attempt)s"
+      Start-Sleep -Seconds (15 * $attempt)
+    }
+  }
+  $false
+}
+
 function Read-ArdiosEnv([string]$Path) {
   $values = @{}
   foreach ($line in Get-Content -LiteralPath $Path) {
@@ -216,7 +227,7 @@ if ((Invoke-Native { & gh release view $tag -R $repo *> $null }) -ne 0) {
   if ($channel -eq "nightly") { $create += "--prerelease" }
   if ((Invoke-Native { & gh @create }) -ne 0) { throw "couldn't make $tag" }
 }
-if ((Invoke-Native { & gh release upload $tag -R $repo $setup "$setup.sha256" --clobber }) -ne 0) { throw "couldn't upload $setupName" }
+if (-not (Send-ReleaseFiles $tag $repo @($setup, "$setup.sha256"))) { throw "couldn't upload $setupName" }
 $body = (Get-NativeLines { & gh release view $tag -R $repo --json body -q .body }) -join "`n"
 if ($body -notmatch "## Windows") {
   $notes = Join-Path $dist "notes-with-windows.md"
@@ -235,7 +246,7 @@ if ($body -notmatch "## Windows") {
 if ((Invoke-Native { & gh release view $ardios.ARDIOS_FEED_TAG -R $repo *> $null }) -ne 0) {
   throw "$($ardios.ARDIOS_FEED_TAG) doesn't exist on ${repo}: publish the Mac half once first"
 }
-if ((Invoke-Native { & gh release upload $ardios.ARDIOS_FEED_TAG -R $repo @feeds --clobber }) -ne 0) { throw "couldn't upload the update feed" }
+if (-not (Send-ReleaseFiles $ardios.ARDIOS_FEED_TAG $repo $feeds)) { throw "couldn't upload the update feed" }
 
 if ($Lane) {
   Say "Record $version in ardios.env"
