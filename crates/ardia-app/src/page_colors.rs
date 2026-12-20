@@ -5,14 +5,16 @@ use ardia_state::{Action, TabId};
 use ardia_theme::page_palette::{PagePalette, extract};
 
 use crate::coordinator::AppCoordinator;
-use crate::tab_pictures::{PictureFit, may_picture};
+use crate::tab_pictures::may_picture;
 
 pub const WEBKIT_SCALE: f64 = 0.1;
 pub const SAMPLE_SIDE: u32 = 160;
 
 pub fn rgba_pixels(bytes: &[u8]) -> Option<image::RgbaImage> {
     #[cfg(target_os = "macos")]
-    if let Some(mut bgra) = crate::tab_pictures::decode_thumbnail_bgra(bytes, PictureFit::Shrink) {
+    if let Some(mut bgra) =
+        crate::tab_pictures::decode_thumbnail_bgra(bytes, crate::tab_pictures::PictureFit::Shrink)
+    {
         for pixel in bgra.pixels_mut() {
             pixel.0.swap(0, 2);
         }
