@@ -67,6 +67,9 @@ pub fn is_password_app_action(action: &str) -> bool {
 }
 pub const GPU_RELAUNCH_ACTION: &str = "gpuAccess.relaunch";
 pub const GPU_LATER_ACTION: &str = "gpuAccess.later";
+pub const PASSKEY_SIGN_IN_ACTION: &str = "passkeySignIn";
+pub const PASSKEY_SIGN_IN_DONE: &str = "passkeySignIn.done";
+pub const PASSKEY_SIGN_IN_CANCEL: &str = "passkeySignIn.cancel";
 
 pub fn toast_buttons(action: &str) -> Vec<(&'static str, String)> {
     if action.starts_with(PASSWORD_APP_OPEN) {
@@ -79,6 +82,12 @@ pub fn toast_buttons(action: &str) -> Vec<(&'static str, String)> {
         return vec![
             ("Copy Command", PASSWORD_APP_COPY.to_owned()),
             ("Dismiss", PASSWORD_APP_DISMISS.to_owned()),
+        ];
+    }
+    if action == PASSKEY_SIGN_IN_ACTION {
+        return vec![
+            ("Done", PASSKEY_SIGN_IN_DONE.to_owned()),
+            ("Cancel", PASSKEY_SIGN_IN_CANCEL.to_owned()),
         ];
     }
     if action == GPU_RELAUNCH_ACTION {

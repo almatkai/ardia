@@ -50,6 +50,9 @@ fn launch_stamped(doc: &Value, state: &ardia_state::state::BrowserState) -> Valu
             .entry("pageColorTheme")
             .or_insert_with(|| json!(false));
         settings
+            .entry("passkeySignInBrowser")
+            .or_insert_with(|| json!("auto"));
+        settings
             .entry("tabStripMode")
             .or_insert_with(|| json!("classic"));
     }

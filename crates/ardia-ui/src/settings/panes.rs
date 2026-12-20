@@ -3053,6 +3053,20 @@ fn custom_control(view: &SettingsWindowView, row: &'static Row, which: Custom) -
                 vec![set("searchEngine", value.to_owned())]
             })
         }
+        Custom::PasskeySignInBrowser => {
+            let current = settings.passkey_sign_in_browser.clone();
+            let installed = view.host.passkey_sign_in_choices();
+            let automatic = match installed.first() {
+                Some((_, name)) => crate::i18n::tf("Automatic ({browser})", &[("browser", name)]),
+                None => crate::i18n::t("Automatic").to_string(),
+            };
+            let mut options = vec![("auto".to_owned(), automatic)];
+            options.extend(installed);
+            options.push(("off".to_owned(), crate::i18n::t("Off").to_string()));
+            raw_choice_popup(view, row, &current, options, 180., false, |value| {
+                vec![set("passkeySignInBrowser", value.to_owned())]
+            })
+        }
         Custom::DefaultProfile => {
             let current = settings.default_profile_id.clone();
             let options = view

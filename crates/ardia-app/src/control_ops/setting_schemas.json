@@ -1256,6 +1256,15 @@
   "synced": true
  },
  {
+  "key": "passkeySignInBrowser",
+  "schema": {
+   "type": "string"
+  },
+  "default": "auto",
+  "writable": true,
+  "synced": false
+ },
+ {
   "key": "adaptiveDarkModeSites",
   "schema": {
    "type": "object",

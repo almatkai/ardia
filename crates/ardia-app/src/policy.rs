@@ -691,6 +691,13 @@ impl AppCoordinator {
                     && self.internal_page_of(&t.id).is_none()
                     && (t.url.starts_with("http://") || t.url.starts_with("https://"))
             }),
+            "signInWithBrowser" => {
+                tab.is_some_and(|t| {
+                    !t.profile_id.is_incognito()
+                        && self.internal_page_of(&t.id).is_none()
+                        && crate::passkey_sign_in::signs_in(&t.url)
+                }) && crate::passkey_sign_in::chosen_in(state).is_some()
+            }
             "openInApp" => tab.is_some_and(|t| {
                 !t.profile_id.is_incognito() && self.installed_app_for(&t.id).is_some()
             }),
