@@ -123,7 +123,7 @@ fn a_fresh_browser_shows_the_row_of_its_only_space(cx: &mut TestAppContext) {
         assert_no_header_chip(&browser, cx, width);
         for selector in [
             "sidebar-space-title",
-            "sidebar-space-person-name",
+            "sidebar-space-person",
             "sidebar-space-name",
         ] {
             let bounds = browser
@@ -131,5 +131,9 @@ fn a_fresh_browser_shows_the_row_of_its_only_space(cx: &mut TestAppContext) {
                 .unwrap_or_else(|| panic!("{selector} missing at {width} pt"));
             assert!(bounds.size.width > px(0.0));
         }
+        assert!(
+            browser.bounds(cx, "sidebar-space-person-name").is_none(),
+            "a single profile shows its badge without repeating its name at {width} pt"
+        );
     }
 }

@@ -117,15 +117,17 @@ fn person_label(
         .when(open, |this| this.bg(p.toolbar_pressed))
         .hover(move |style| style.bg(p.row_hover))
         .children(glyph.map(|(_, glyph)| glyph))
-        .child(
-            div()
-                .debug_selector(|| "sidebar-space-person-name".into())
-                .min_w_0()
-                .truncate()
-                .text_size(px(size))
-                .text_color(p.text_secondary)
-                .child(owner.name.clone()),
-        )
+        .when(people(c.state).len() >= 2, |this| {
+            this.child(
+                div()
+                    .debug_selector(|| "sidebar-space-person-name".into())
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(size))
+                    .text_color(p.text_secondary)
+                    .child(owner.name.clone()),
+            )
+        })
         .on_key_down(|event: &gpui::KeyDownEvent, _, cx| {
             if crate::primitives::controls::presses_focused_button(&event.keystroke) {
                 cx.stop_propagation();
