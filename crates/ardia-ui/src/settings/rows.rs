@@ -625,14 +625,6 @@ pub const AFTER_CLOSING_ACROSS: Cards = &[
         "Goes back to the tab you used before, like Arc.",
     ),
 ];
-const PAGE_COLORS: Cards = &[
-    ("false", "Space's own colors", "The theme you picked stays."),
-    (
-        "true",
-        "Colors of the page",
-        "The space takes on the open page's colors.",
-    ),
-];
 const SPACE_LOOK: Cards = &[
     (
         "true",
@@ -1060,9 +1052,6 @@ pub const ROWS: &[Row] = &[
         .keys("adaptive dark mode dark websites dark pages force dark dark reader night mode invert darken web content safari color scheme"),
     row("appearance.spaceLookFollowsProfile", Appearance, "Look", "Switching profiles in a space", CardChoice("spaceLookFollowsProfile", SPACE_LOOK))
         .keys("space look follows across profiles person name icon theme color style settings shared same one style every profile switch"),
-    row("appearance.pageColorTheme", Appearance, "Look", "Space colors", CardChoice("pageColorTheme", PAGE_COLORS))
-        .explains("Ardia looks at the page once it loads and picks its strongest colors. Private windows keep their look.")
-        .keys("dynamic theme page colors adaptive color from website content poster tint sidebar matches page colour chameleon"),
     row("appearance.interfaceStyle", Appearance, "Look", "Interface style", CardChoice("interfaceStyle", STYLES))
         .says("Glass uses Liquid Glass. Classic is flat, like Dia.")
         .keys("liquid glass glass classic flat translucent transparency glow frosted")

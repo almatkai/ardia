@@ -1247,15 +1247,6 @@
   "synced": true
  },
  {
-  "key": "pageColorTheme",
-  "schema": {
-   "type": "boolean"
-  },
-  "default": false,
-  "writable": true,
-  "synced": true
- },
- {
   "key": "passkeySignInBrowser",
   "schema": {
    "type": "string"
