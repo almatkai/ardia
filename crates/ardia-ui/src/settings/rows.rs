@@ -142,6 +142,7 @@ pub enum Custom {
     Version,
     OfficialPlugins,
     PasswordManager,
+    PasskeySignInBrowser,
     AutoUpdate,
     UpdateChannel,
     ShareDiagnostics,
@@ -862,6 +863,9 @@ pub const ROWS: &[Row] = &[
     row("profiles.passwordManager", Profiles, "Passwords and autofill", "Password manager", Control::Custom(C::PasswordManager))
         .says("Ardia's own, a plugin, or none for an extension.")
         .keys("password manager passwords app passkeys verification codes"),
+    row("profiles.passkeySignInBrowser", Profiles, "Passwords and autofill", "Passkey sign-in browser", Control::Custom(C::PasskeySignInBrowser))
+        .explains("Sign In with this browser opens the site in its small window, where its passkeys and Touch ID work, and brings the sign-in back to Ardia. Only browsers Apple lets use passkeys are listed; Safari and Arc can't hand a sign-in over.")
+        .keys("passkeys passkey touch id face id icloud keychain webauthn sign in with chrome brave edge another browser login account security key"),
     row("profiles.offerToSavePasswords", Profiles, "Passwords and autofill", "Save and fill passwords", Control::Custom(C::ProfileFlag(Flag::PasswordsOffered)))
         .says("Offers to save logins and fills saved ones.")
         .keys("password manager logins credentials keychain"),

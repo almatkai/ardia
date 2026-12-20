@@ -1004,6 +1004,12 @@ impl AppCoordinator {
             BridgeCommand::App(Command::EmailPageLocation) => {
                 self.email_page_location(&need_tab()?)
             }
+            BridgeCommand::App(Command::SignInWithBrowser) => {
+                let aimed = arg
+                    .map(TabId::new)
+                    .filter(|aimed| self.store().snapshot().tab(aimed.as_str()).is_some());
+                self.sign_in_with_browser(&aimed.map_or_else(need_tab, Ok)?)
+            }
             BridgeCommand::App(Command::TaskManager) => {
                 self.chrome_command(run_window, IDC_TASK_MANAGER)
             }

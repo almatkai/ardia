@@ -436,6 +436,7 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
             sep(),
             command("Save Page As…", "savePage").item(),
             command("Install Page as App…", "installPageAsApp").item(),
+            command("Sign In with Another Browser…", "signInWithBrowser").item(),
             submenu(
                 "Share",
                 vec![command("Share…", "share").key("s", OPT | CMD).item(), sep()],

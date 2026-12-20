@@ -30,6 +30,7 @@ pub fn home(command: Command) -> CommandHome {
         | TaskManager
         | CaretBrowsing
         | EmailPageLocation
+        | SignInWithBrowser
         | MinimizeAll
         | ArrangeInFront
         | CaptureVisiblePage
