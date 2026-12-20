@@ -163,8 +163,11 @@ if (-not $Engine) {
 }
 if (-not $UboDir) {
   $git = (Get-Command git -ErrorAction Stop).Source
-  $bash = @("..\bin\bash.exe", "..\..\bin\bash.exe", "..\usr\bin\bash.exe") |
-    ForEach-Object { Join-Path (Split-Path -Parent $git) $_ } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  $gitHomes = @((Split-Path -Parent $git), ((& git --exec-path) -replace '/', '\'))
+  $bash = $gitHomes | ForEach-Object {
+    $gitHome = $_
+    @("..\bin\bash.exe", "..\..\bin\bash.exe", "..\usr\bin\bash.exe", "..\..\..\bin\bash.exe") | ForEach-Object { Join-Path $gitHome $_ }
+  } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
   if (-not $bash) { throw "bundling uBlock Origin needs Git Bash next to $git, or pass -UboDir" }
   $env:UBO_VENDOR_DIR = (Join-Path $work "ubo-vendor").Replace('\', '/')
   $env:UBO_LOCKED = "1"
