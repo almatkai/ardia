@@ -292,6 +292,7 @@ impl BoostPanel {
                 div().debug_selector(|| "boost-js-switch".into()).child(
                     Toggle::new("boost-js-toggle", boost.js_enabled, &self.p)
                         .panel()
+                        .tab_stop(false)
                         .label("Run JavaScript")
                         .on_toggle(move |_, _, cx| {
                             let _ = panel.update(cx, |this, cx| this.toggle_script(cx));

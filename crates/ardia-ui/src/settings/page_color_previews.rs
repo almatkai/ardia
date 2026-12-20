@@ -1,14 +1,12 @@
 use std::time::Duration;
 
 use gpui::prelude::FluentBuilder;
-use gpui::{
-    Animation, AnimationExt, AnyElement, Hsla, IntoElement, ParentElement, Styled, div, relative,
-};
+use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div, relative};
 
 use crate::look::Palette;
+use crate::primitives::ambient;
 use crate::scale::px;
 use crate::settings::mini_window::{CARD_INNER_RADIUS, Look};
-use crate::settings::strip_mode_previews::{still, still_probe};
 
 pub const LOOP: Duration = Duration::from_millis(4000);
 pub const SWITCH_AT: [f32; 2] = [0.2, 0.7];
@@ -24,7 +22,7 @@ const POSTER_WIDTH: f32 = 0.34;
 const PAGE_LINES: [f32; 3] = [0.9, 0.7, 0.8];
 const LINE: f32 = 4.;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Colors {
     own_theme: Hsla,
     first_page: Hsla,
@@ -144,20 +142,34 @@ fn scene(c: Colors, follows: bool, mix: f32) -> gpui::Div {
         )
 }
 
-pub fn preview(p: &Palette, follows: bool) -> AnyElement {
-    let c = colors(p);
-    let body = div().relative().size_full().child(still_probe());
-    if still() {
-        return body.child(scene(c, follows, 0.)).into_any_element();
+#[derive(Clone, Copy, PartialEq)]
+struct Playing {
+    colors: Colors,
+    follows: bool,
+}
+
+fn loop_id(follows: bool) -> &'static str {
+    if follows {
+        "page-colors-follow"
+    } else {
+        "page-colors-own"
     }
-    body.with_animation(
-        if follows {
-            "page-colors-follow"
-        } else {
-            "page-colors-own"
-        },
-        Animation::new(LOOP).repeat(),
-        move |this, t| this.child(scene(c, follows, second_page(t))),
+}
+
+fn draw_playing(playing: &Playing, window: &mut gpui::Window, cx: &mut gpui::App) -> AnyElement {
+    let elapsed = ambient::looping(loop_id(playing.follows), None, window, cx);
+    let mix = second_page(ambient::phase(elapsed, LOOP));
+    scene(playing.colors, playing.follows, mix).into_any_element()
+}
+
+pub fn preview(p: &Palette, follows: bool) -> AnyElement {
+    let colors = colors(p);
+    let style = gpui::StyleRefinement::default().relative().size_full();
+    ambient::isolated(
+        loop_id(follows),
+        style,
+        Playing { colors, follows },
+        draw_playing,
     )
     .into_any_element()
 }

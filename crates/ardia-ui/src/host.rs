@@ -1,3 +1,4 @@
+use crate::window::swipe_overlay::{PageSwipe, SwipeHaptic, SwipeList};
 use std::sync::Arc;
 
 use ardia_engine::{
@@ -11,6 +12,11 @@ use gpui::{AnyWindowHandle, App, ExternalWindowHandle, Image, Window};
 
 pub use crate::onboarding::OnboardingRecord;
 use crate::pages::reader::ReaderStatus;
+pub use dispatched_new_tab::DispatchedNewTab;
+
+mod dispatched_new_tab;
+
+pub type PipTabs = smallvec::SmallVec<[TabId; 1]>;
 
 pub const SETTINGS_WINDOW_ID: &str = "settings";
 
@@ -75,6 +81,7 @@ pub enum UpdateCommand {
     SetAutomatic(bool),
     SetChannel(UpdateChannel),
     Check,
+    PrepareInstall,
     Install,
 }
 
@@ -269,9 +276,20 @@ pub enum HostCommand {
 pub trait UiHost: Send + Sync + 'static {
     fn store(&self) -> &Arc<BrowserStore>;
     fn dispatch(&self, action: Action);
+    fn dispatch_new_tab(
+        &self,
+        window: WindowId,
+        tab: ardia_state::NewTab,
+    ) -> Option<DispatchedNewTab> {
+        self.dispatch(Action::NewTab { window, tab });
+        None
+    }
     fn pop_out_top_app(&self, source: Arc<ardia_state::tabs::Tab>);
     fn send(&self, cmd: HostCommand);
     fn note_typed_navigation(&self, _tab_id: &TabId, _url: &str) {}
+    fn opens_as_child_popup(&self, _window: &WindowId) -> bool {
+        false
+    }
     fn note_bar_load(&self, _tab_id: &TabId) {}
     fn is_launch_card(&self, _tab_id: &TabId) -> bool {
         false
@@ -438,6 +456,8 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
+    fn media_pip_tabs(&self) -> PipTabs;
+
     fn media_pip_open(&self, _tab_id: &TabId) -> bool {
         false
     }
@@ -540,6 +560,10 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
+    fn favicon_revision(&self) -> u64 {
+        0
+    }
+
     fn pinned_backdrop(
         &self,
         icon: &crate::primitives::favicon::Favicon,
@@ -584,21 +608,23 @@ pub trait UiHost: Send + Sync + 'static {
         false
     }
 
-    fn page_full_screen_takes_window(&self, tab_id: &TabId) -> bool {
-        let _ = tab_id;
+    fn page_full_screen_takes_window(&self, _tab_id: &TabId) -> bool {
         true
     }
 
-    fn act_window_full_screen(&self, window_id: WindowId, on: bool) {
-        let _ = (window_id, on);
-    }
+    fn act_window_full_screen(&self, _window_id: WindowId, _on: bool) {}
 
     fn move_window_to_display(&self, window_id: WindowId, display: String) {
         let _ = (window_id, display);
     }
 
-    fn window_transitions(&self, window_id: &WindowId) -> u64 {
-        let _ = window_id;
+    fn can_exit_page_full_screen(&self, _window: &gpui::Window) -> bool {
+        true
+    }
+
+    fn will_exit_page_full_screen(&self) {}
+
+    fn window_transitions(&self, _window_id: &WindowId) -> u64 {
         0
     }
 
@@ -734,12 +760,24 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
+    fn show_popup_menu(
+        &self,
+        items: Vec<NativeMenuItem>,
+        _bounds: gpui::Bounds<gpui::Pixels>,
+    ) -> Option<futures::channel::oneshot::Receiver<Option<String>>> {
+        self.show_menu(items)
+    }
+
     fn native_menus(&self) -> bool {
         false
     }
 
     fn native_popovers(&self) -> bool {
         false
+    }
+
+    fn prepare_native_popovers(&self) -> bool {
+        self.native_popovers()
     }
 
     fn show_popover(
@@ -941,14 +979,13 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
-    fn take_page_swipes(
-        &self,
-        _window_id: &WindowId,
-    ) -> Vec<crate::window::swipe_overlay::PageSwipe> {
+    fn take_page_swipes(&self, _window_id: &WindowId) -> Vec<PageSwipe> {
         Vec::new()
     }
 
-    fn note_swipe_list(&self, _window_id: &WindowId, _open: bool) {}
+    fn cancel_pending_page_swipes(&self, _: &WindowId) {}
+
+    fn note_swipe_list(&self, _: &WindowId, _: SwipeList) {}
 
     fn take_user_zooms(&self, _window_id: &WindowId) -> Vec<TabId> {
         Vec::new()
@@ -963,7 +1000,7 @@ pub trait UiHost: Send + Sync + 'static {
         false
     }
 
-    fn swipe_haptic(&self, _haptic: crate::window::swipe_overlay::SwipeHaptic) {}
+    fn swipe_haptic(&self, _haptic: SwipeHaptic) {}
 
     fn frozen_picture(&self, _window_id: &WindowId) -> Option<Arc<Image>> {
         None
@@ -1085,6 +1122,8 @@ pub trait UiHost: Send + Sync + 'static {
         false
     }
 
+    fn take_keyboard_from_page(&self, _window: AnyWindowHandle) {}
+
     fn focus_page(&self, tab_id: TabId) -> Option<bool> {
         let _ = tab_id;
         None
@@ -1099,15 +1138,15 @@ pub trait UiHost: Send + Sync + 'static {
         Vec::new()
     }
 
-    fn set_meadow_alpha(&self, alpha: f64) {
-        let _ = alpha;
-    }
+    fn set_meadow_alpha(&self, _alpha: f64) {}
 
     fn close_meadow(&self) {}
 
     fn app_active(&self) -> bool {
         true
     }
+
+    fn window_activation_changed(&self) {}
 
     fn watch_sidebar_edge(
         &self,
@@ -1141,9 +1180,7 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
-    fn update_command(&self, command: UpdateCommand) {
-        let _ = command;
-    }
+    fn update_command(&self, _command: UpdateCommand) {}
 
     fn pending_update(&self) -> Option<PendingUpdate> {
         None

@@ -227,7 +227,7 @@ fn layered_rasters_use_device_pixels_up_to_the_cap_and_stay_premultiplied() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "@almatkai until 2027-06-30: opt-in layered raster timing, cargo test --release -p ardia-ui layered_raster_timing -- --ignored --nocapture"]
 fn layered_raster_timing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("checker.png");

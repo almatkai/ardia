@@ -16,7 +16,7 @@ use crate::look::Palette;
 use crate::msg::{Emit, Msg};
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{
-    ButtonKind, PopUp, PushButton, Segmented, Slider, StepperButton, TextButton, TextLook,
+    ButtonKind, PopUp, PushButton, Segmented, Slider, StepperButton,
 };
 use crate::primitives::icons::Icon;
 use crate::primitives::theme_bridge::hsla;
@@ -523,6 +523,7 @@ impl ThemeStyler {
                             });
                         };
                         if !crate::primitives::pop_up_menu::show_native(
+                            None,
                             &host,
                             &choices,
                             window,
@@ -548,7 +549,7 @@ impl ThemeStyler {
                 .child(
                     div()
                         .h(px(116.0))
-                        .rounded(px(crate::primitives::tokens::radius::tile()))
+                        .rounded(px(crate::primitives::tokens::radius::control()))
                         .border(px(1.0))
                         .border_color(p.hairline)
                         .bg(p.control)
@@ -591,9 +592,8 @@ impl ThemeStyler {
                         .on_click(cx.listener(|this, _, window, cx| this.choose_photo(window, cx))),
                 ))
                 .child(
-                    TextButton::new("styler-photo-remove", "Remove", &p)
-                        .look(TextLook::Panel)
-                        .pad(6.0)
+                    PushButton::new("styler-photo-remove", "Remove", &p)
+                        .kind(ButtonKind::QuietLink)
                         .on_click(cx.listener(|this, _, window, cx| this.clear_photo(window, cx))),
                 ),
         )
@@ -970,7 +970,7 @@ impl ThemeStyler {
         div()
             .id("styler-wheel")
             .debug_selector(|| "styler-wheel".into())
-            .a11y(Role::Slider, crate::i18n::t("Colour wheel"))
+            .a11y(Role::Slider, crate::i18n::t("Color wheel"))
             .aria_value(format!(
                 "{}° {}%",
                 (h * 360.0).round() as i32,
@@ -1110,7 +1110,7 @@ impl Render for ThemeStyler {
             .relative()
             .w(px(LEFT))
             .h(px(height))
-            .rounded(px(crate::primitives::tokens::radius::tile()))
+            .rounded(px(crate::primitives::tokens::radius::control()))
             .overflow_hidden()
             .bg(p.control)
             .cursor_crosshair()
@@ -1144,7 +1144,7 @@ impl Render for ThemeStyler {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(crate::primitives::tokens::radius::tile()))
+                    .rounded(px(crate::primitives::tokens::radius::control()))
                     .border(px(1.0))
                     .border_color(p.hairline),
             )
@@ -1396,7 +1396,7 @@ impl Render for ThemeStyler {
             .flex_col()
             .gap(px(6.0))
             .child(self.group_label(
-                "Colour",
+                "Color",
                 Some(format!("{} {}", crate::i18n::t("Point"), self.selected + 1)),
             ))
             .child(
@@ -1415,7 +1415,7 @@ impl Render for ThemeStyler {
                             .child(
                                 div()
                                     .flex_1()
-                                    .rounded(px(crate::primitives::tokens::radius::tile()))
+                                    .rounded(px(crate::primitives::tokens::radius::control()))
                                     .bg(hsla(self.art.points[self.selected].color.to_rgba()))
                                     .border(px(1.0))
                                     .border_color(p.hairline),
@@ -1472,7 +1472,7 @@ impl Render for ThemeStyler {
                 .child(
                     Segmented::new("styler-tabs", selected, &p)
                         .fill(true)
-                        .option("Colour", None)
+                        .option("Color", None)
                         .option("Photo", None)
                         .option("Pattern", None)
                         .option("Effects", None)
@@ -1526,9 +1526,8 @@ impl Render for ThemeStyler {
                     .gap(px(2.0))
                     .ml(px(-6.0))
                     .child(
-                        TextButton::new("styler-reset", "Reset", &p)
-                            .look(TextLook::Panel)
-                            .pad(6.0)
+                        PushButton::new("styler-reset", "Reset", &p)
+                            .kind(ButtonKind::QuietLink)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.art = preset(0);
                                 this.selected = 0;
@@ -1536,9 +1535,8 @@ impl Render for ThemeStyler {
                             })),
                     )
                     .child(
-                        TextButton::new("styler-shuffle", "Shuffle", &p)
-                            .look(TextLook::Panel)
-                            .pad(6.0)
+                        PushButton::new("styler-shuffle", "Shuffle", &p)
+                            .kind(ButtonKind::QuietLink)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.shuffled();
                                 this.apply(window, cx);

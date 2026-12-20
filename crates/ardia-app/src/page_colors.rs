@@ -11,8 +11,7 @@ pub const WEBKIT_SCALE: f64 = 0.1;
 pub const SAMPLE_SIDE: u32 = 160;
 
 pub fn rgba_pixels(bytes: &[u8]) -> Option<image::RgbaImage> {
-    #[cfg(target_os = "macos")]
-    if let Some(mut bgra) = crate::tab_pictures::decode_thumbnail_bgra(bytes, PictureFit::Shrink) {
+    if let Some(mut bgra) = crate::platform::decode_thumbnail_bgra(bytes, PictureFit::Shrink) {
         for pixel in bgra.pixels_mut() {
             pixel.0.swap(0, 2);
         }
