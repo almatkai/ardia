@@ -306,5 +306,8 @@ sed -i '' -e "s/^ARDIOS_VERSION=.*/ARDIOS_VERSION=$version/" -e "s/^ARDIOS_BUILD
 git -C "$root" add "$env_file"
 git -C "$root" commit -q -m "chore(ardios): release $version (build $build)"
 git -C "$root" push -q origin HEAD
+say "Clean up the build: its files are on GitHub now"
+rm -rf "$dist"
+python3 -I "$root/scripts/agent/sweep-targets.py" --repo "$root" --only "$root" --idle-hours 0 || true
 say "Released Ardios $version: https://github.com/$ARDIOS_REPO/releases/tag/$tag"
 say "Windows: on a Windows PC, git pull and run scripts/ardios-release-windows.ps1 -Publish to add its installer and update feed"
