@@ -135,8 +135,28 @@ if (-not (Test-Path -LiteralPath $Key -PathType Leaf)) {
 }
 if ($Publish) {
   if ((Invoke-Native { & gh auth status *> $null }) -ne 0) { throw "gh isn't signed in: run gh auth login" }
-  & git -C $root fetch -q origin
+  & git -C $root fetch -q --prune origin
   if (-not (& git -C $root branch -r --contains $commit)) { throw "push $commit first: the release points at it on GitHub" }
+  $python = (Get-Command python -ErrorAction SilentlyContinue).Source
+  if (-not $python) { throw "publishing checks the release train with scripts/ardios-release-train.py: install Python 3" }
+  $trainScript = Join-Path $root "scripts\ardios-release-train.py"
+  $releaseBranch = "$(& $python -I $trainScript branch $version)".Trim()
+  $onBranch = "$(& git -C $root symbolic-ref --quiet --short HEAD)".Trim()
+  if ($onBranch -ne $releaseBranch) {
+    $here = if ($onBranch) { $onBranch } else { "a detached HEAD" }
+    throw "Ardios $version ships only from $releaseBranch, and this is $here (.agents/skills/ardios-release-train/SKILL.md)"
+  }
+  if ("$(& git -C $root rev-parse "origin/$releaseBranch")".Trim() -ne $commit) {
+    throw "$releaseBranch here isn't origin's tip: pull or push it first, so the release carries everything merged into it"
+  }
+  if ($Lane) {
+    $mainVersion = (Get-NativeLines { & git -C $root show origin/main:ardios.env } | Where-Object { $_ -match '^ARDIOS_VERSION=' }) -replace '^ARDIOS_VERSION=', ''
+    $releaseRefs = Get-NativeLines { & git -C $root for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/release/ardios-*' }
+    $open = @($releaseRefs | & $python -I $trainScript open "$mainVersion".Trim() | Where-Object { $_ })
+    if ($open.Count -ne 1 -or $open[0].Trim() -ne $releaseBranch) {
+      throw "the open release branch is $($open -join ', '), not ${releaseBranch}: releases go out in version order"
+    }
+  }
   $listed = Get-NativeLines { & gh release view $tag -R $repo --json assets -q ".assets[].name" }
   if ($listed -match "windows-x64-setup\.exe$") { throw "$tag already has a Windows installer" }
 }
