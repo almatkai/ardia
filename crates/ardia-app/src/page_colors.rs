@@ -23,16 +23,23 @@ pub fn rgba_pixels(bytes: &[u8]) -> Option<image::RgbaImage> {
         .then(|| image::imageops::thumbnail(&image, SAMPLE_SIDE, SAMPLE_SIDE))
 }
 
-pub fn palette_of(bytes: &[u8]) -> Vec<ardia_theme::RgbaColor> {
-    rgba_pixels(bytes).map_or_else(Vec::new, |image| {
-        extract(image.as_raw(), image.width(), image.height())
-    })
+pub fn palette_of(bytes: &[u8]) -> (Vec<ardia_theme::RgbaColor>, f64) {
+    rgba_pixels(bytes).map_or_else(
+        || (Vec::new(), 0.0),
+        |image| extract(image.as_raw(), image.width(), image.height()),
+    )
+}
+
+fn space_wants_page_colors(state: &ardia_state::BrowserState, tab: &TabId) -> bool {
+    state
+        .tab(tab.as_str())
+        .is_some_and(|listed| state.page_colors(listed.window_id.as_str()).is_some())
 }
 
 impl AppCoordinator {
     pub(crate) fn sample_page_colors(&self, tab: &TabId) {
         let state = self.store.snapshot();
-        if !state.settings.page_color_theme || !may_picture(&state, tab) {
+        if !space_wants_page_colors(&state, tab) || !may_picture(&state, tab) {
             return;
         }
         let Some(url) = state.tab(tab.as_str()).map(|listed| listed.url.clone()) else {
@@ -48,9 +55,9 @@ impl AppCoordinator {
                 "ardia-page-colors",
                 crate::counted::token(),
                 move || {
-                    let colors = palette_of(&bytes);
+                    let (colors, colorful) = palette_of(&bytes);
                     if let Some(me) = me.upgrade() {
-                        me.post(move |me| me.page_colors_found(taken, url, colors));
+                        me.post(move |me| me.page_colors_found(taken, url, colors, colorful));
                     }
                 },
             );
@@ -70,7 +77,13 @@ impl AppCoordinator {
         });
     }
 
-    fn page_colors_found(&self, tab: TabId, url: String, colors: Vec<ardia_theme::RgbaColor>) {
+    fn page_colors_found(
+        &self,
+        tab: TabId,
+        url: String,
+        colors: Vec<ardia_theme::RgbaColor>,
+        colorful: f64,
+    ) {
         let state = self.store.snapshot();
         let Some(listed) = state.tab(tab.as_str()) else {
             return;
@@ -78,19 +91,20 @@ impl AppCoordinator {
         if listed.url != url || !may_picture(&state, &tab) {
             return;
         }
-        if listed
-            .live
-            .page_palette
-            .as_ref()
-            .is_some_and(|known| known.url == url && known.colors == colors)
-        {
+        if listed.live.page_palette.as_ref().is_some_and(|known| {
+            known.url == url && known.colors == colors && known.colorful == colorful
+        }) {
             return;
         }
         ardia_telemetry::counts::count("page_colors_sampled");
         self.dispatch_quietly(Action::UpdatePage {
             tab,
             update: PageUpdate {
-                page_palette: Some(Some(Arc::new(PagePalette { url, colors }))),
+                page_palette: Some(Some(Arc::new(PagePalette {
+                    url,
+                    colors,
+                    colorful,
+                }))),
                 ..PageUpdate::default()
             },
         });

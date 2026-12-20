@@ -13,7 +13,13 @@ usage="usage: scripts/ardios-release.sh <main|nightly> [--publish] [--notes <fil
   The update key is the Sparkle EdDSA key stored in the login keychain under ARDIOS_KEY_ACCOUNT
   (made once with generate_keys --account <account>); its public half is ARDIOS_PUBLIC_ED_KEY.
   Environment: ARDIACORE_FRAMEWORK picks the Chromium Framework to bundle (default: the newest cached
-  engine); ARDIOS_ALLOW_DIRTY=1 builds uncommitted changes (never with --publish)."
+  engine); ARDIOS_ALLOW_DIRTY=1 builds uncommitted changes (never with --publish).
+  Signing: ad hoc unless ARDIOS_SIGN_IDENTITY (a Developer ID Application identity in the keychain) and
+  ARDIOS_PROVISIONING_PROFILE (the Developer ID profile for dev.ardia.browser) are both set. Then
+  scripts/ardios-sign.sh signs, notarizes and staples the app, the DMG is signed and notarized too, and a
+  profile granting com.apple.developer.web-browser.public-key-credential turns on iCloud Keychain passkeys.
+  ARDIOS_NOTARY_PROFILE names the notarytool keychain profile (default ardios); ARDIOS_NOTARIZE=0 skips
+  notarization for a local build (never with --publish)."
 
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 die() { echo "error: $*" >&2; exit 1; }
@@ -72,6 +78,20 @@ dist="$root/dist/ardios/$version"
 commit="$(git -C "$root" rev-parse HEAD)"
 
 [ "$(uname -m)" = arm64 ] || die "Ardios builds for Apple Silicon on an Apple Silicon Mac"
+sign_identity="${ARDIOS_SIGN_IDENTITY:-}"
+provisioning_profile="${ARDIOS_PROVISIONING_PROFILE:-}"
+developer_id=0
+if [ -n "$sign_identity" ] || [ -n "$provisioning_profile" ]; then
+  [ -n "$sign_identity" ] && [ -n "$provisioning_profile" ] \
+    || die "Developer ID signing needs both ARDIOS_SIGN_IDENTITY and ARDIOS_PROVISIONING_PROFILE"
+  [ -f "$provisioning_profile" ] || die "no provisioning profile at $provisioning_profile"
+  identities="$(security find-identity -v -p codesigning)"
+  [[ "$identities" == *"$sign_identity"* ]] || die "the keychain has no signing identity '$sign_identity'"
+  [[ "$sign_identity" =~ ^[0-9A-F]{40}$ || "$sign_identity" == "Developer ID Application:"* ]] \
+    || die "ARDIOS_SIGN_IDENTITY must be a Developer ID Application identity (its name or SHA-1)"
+  [ "$publish" = 0 ] || [ "${ARDIOS_NOTARIZE:-1}" != 0 ] || die "a published Ardios is notarized: drop ARDIOS_NOTARIZE=0"
+  developer_id=1
+fi
 dirty="$(git -C "$root" status --porcelain --untracked-files=no)"
 if [ -n "$dirty" ]; then
   [ "$publish" = 0 ] && [ "${ARDIOS_ALLOW_DIRTY:-0}" = 1 ] || { echo "$dirty" >&2; die "commit these first: a release builds a commit"; }
@@ -149,9 +169,14 @@ put ACReleaseNotesURL -string "https://github.com/$ARDIOS_REPO/releases"
 put ACFeedbackURL -string "https://github.com/$ARDIOS_REPO/issues/new?body=%s"
 plutil -lint -s "$plist" || die "Info.plist doesn't read"
 
-say "Sign ad hoc"
-codesign --force --deep --sign - "$app" > "$dist/codesign.log" 2>&1 || { cat "$dist/codesign.log" >&2; die "signing failed"; }
-codesign --verify --deep --strict "$app" || die "the signed app doesn't verify"
+if [ "$developer_id" = 1 ]; then
+  say "Sign with Developer ID"
+  "$root/scripts/ardios-sign.sh" "$app" "$dist/signing" "$sign_identity" "$provisioning_profile"
+else
+  say "Sign ad hoc"
+  codesign --force --deep --sign - "$app" > "$dist/codesign.log" 2>&1 || { cat "$dist/codesign.log" >&2; die "signing failed"; }
+  codesign --verify --deep --strict "$app" || die "the signed app doesn't verify"
+fi
 
 say "Zip and sign the update"
 zip="$dist/$stem.zip"
@@ -165,6 +190,14 @@ shasum -a 256 "$zip" | awk '{ print $1 }' > "$dist/$stem.zip.sha256"
 say "Disk image"
 dmg="$dist/$stem.dmg"
 "$root/scripts/ardios-dmg.sh" "$app" "$dmg" > /dev/null
+if [ "$developer_id" = 1 ]; then
+  . "$root/scripts/release/lib.sh"
+  sign_as "$sign_identity" "$dmg" > /dev/null
+  if [ "${ARDIOS_NOTARIZE:-1}" != 0 ]; then
+    NOTARY_PROFILE="${ARDIOS_NOTARY_PROFILE:-ardios}" "$root/scripts/release/notarize.sh" "$dmg" "$dist/signing" \
+      > "$dist/signing/notarize-dmg.log" 2>&1 || { tail -20 "$dist/signing/notarize-dmg.log" >&2; die "the DMG's notarization failed"; }
+  fi
+fi
 shasum -a 256 "$dmg" | awk '{ print $1 }' > "$dmg.sha256"
 
 say "Install guide"
@@ -238,7 +271,11 @@ else
     fi
     echo
     echo "## First install"
-    echo "Download \`$stem.dmg\`, open it and drag Ardios onto the Applications folder. Ardios isn't signed by Apple yet, so macOS asks once: the step-by-step guide with pictures is \`$guide_name\` below."
+    if [ "$developer_id" = 1 ]; then
+      echo "Download \`$stem.dmg\`, open it and drag Ardios onto the Applications folder. Ardios is signed with Developer ID and notarized by Apple, so it opens like any other app."
+    else
+      echo "Download \`$stem.dmg\`, open it and drag Ardios onto the Applications folder. Ardios isn't signed by Apple yet, so macOS asks once: the step-by-step guide with pictures is \`$guide_name\` below."
+    fi
     echo
     echo "After that, Ardios updates itself: Ardios › Check for Updates."
     echo

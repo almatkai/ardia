@@ -152,6 +152,7 @@ pub mod page_scroll_direction;
 pub mod page_swipe;
 mod page_window_drag;
 pub mod page_zoom;
+pub mod passkey_sign_in;
 pub mod password_app_pairing;
 #[cfg(test)]
 mod password_saving_tests;

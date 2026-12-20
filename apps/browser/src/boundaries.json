@@ -2907,6 +2907,17 @@
       "detected": false
     },
     {
+      "id": "other-app:passkey-sign-in-browser",
+      "source": "other-app",
+      "guard": "Sign In with another browser launches only an installed Chromium browser whose code is signed by a team and carries com.apple.developer.web-browser.public-key-credential, in a fresh 0700 scratch profile that is removed afterwards; its DevTools pipe is fds 3 and 4 of that child only (no port), frames are NUL-delimited JSON dropped when they don't parse and the pipe closes past 64 MiB; cookies come only from that scratch profile, each needs a non-empty name and domain, sameSite, priority and partition keys are rewritten to the engine's form, batches stay at 500 for ac_cookies_import, values are zeroized after the write, and private profiles never take them",
+      "checks": [
+        "crates/ardia-app/src/passkey_sign_in/browsers.rs#pub fn grants_browser_passkeys",
+        "crates/ardia-app/src/passkey_sign_in/devtools_pipe.rs#const MAX_MESSAGE_BYTES",
+        "crates/ardia-app/src/passkey_sign_in/cookies.rs#pub fn wire"
+      ],
+      "detected": false
+    },
+    {
       "id": "import:chromium-secrets-linux-windows",
       "source": "import",
       "guard": "GPUI Chromium import on Linux and Windows: Local State is read as a regular file of at most 16 MiB, its os_crypt.encrypted_key must be base64 starting with DPAPI and unseal for this user to exactly 32 bytes; v10 values on Windows open only through AES-256-GCM with a 12-byte nonce and a matching tag, v20 (app-bound) and unknown prefixes are refused, Linux v10 tries Chromium's built-in and empty keys then the keyring key and v11 only the keyring key, both as AES-128-CBC with PKCS#7 checked; a cookie's host digest must match, and keyring answers over 256 KiB are refused",
