@@ -1,15 +1,24 @@
 use std::collections::VecDeque;
 use std::fs::File;
-use std::io::{Read, Write};
+#[cfg(unix)]
+use std::io::Read;
+use std::io::Write;
+#[cfg(unix)]
 use std::os::fd::{FromRawFd, RawFd};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::process::Child;
+#[cfg(unix)]
+use std::process::{Command, Stdio};
+#[cfg(unix)]
+use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+#[cfg(unix)]
 const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug)]
@@ -51,6 +60,7 @@ pub fn split_frames(buffer: &mut Vec<u8>) -> Vec<Value> {
     frames
 }
 
+#[cfg(unix)]
 fn pipe_pair() -> std::io::Result<(RawFd, RawFd)> {
     let mut fds = [0 as RawFd; 2];
     if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
@@ -68,6 +78,7 @@ fn pipe_pair() -> std::io::Result<(RawFd, RawFd)> {
     Ok((high[0], high[1]))
 }
 
+#[cfg(unix)]
 fn read_loop(mut from_browser: File, sender: Sender<Incoming>) {
     let mut buffer = Vec::new();
     let mut chunk = vec![0u8; 64 * 1024];
@@ -91,6 +102,15 @@ fn read_loop(mut from_browser: File, sender: Sender<Incoming>) {
 }
 
 impl DevtoolsPipe {
+    #[cfg(not(unix))]
+    pub fn launch(_binary: &Path, _args: &[String]) -> Result<Self, PipeError> {
+        Err(PipeError::Launch(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "signing in through another browser works only on macOS and Linux for now",
+        )))
+    }
+
+    #[cfg(unix)]
     pub fn launch(binary: &Path, args: &[String]) -> Result<Self, PipeError> {
         let (browser_reads, we_write) = pipe_pair().map_err(PipeError::Launch)?;
         let (we_read, browser_writes) = pipe_pair().map_err(PipeError::Launch)?;
