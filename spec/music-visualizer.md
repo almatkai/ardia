@@ -2,7 +2,7 @@
 
 ## Scope and settings
 
-The passive audio data path, Glow, Dots, Breathing, Sparks, Beam and the playing-tab equalizer are implemented. Lava and the track waveform are follow-up renderers, not simulated detail.
+The passive audio data path, Glow, Dots, Breathing, Sparks, Beam, Lava, the playing-tab equalizer and the track waveform in the sidebar player are implemented.
 
 All settings are global and opt-in:
 
@@ -59,6 +59,18 @@ Protected audio gives every band the same gentle level: Sparks throws no sparks 
 The equalizer uses four rounded bars in place of the playing tab's unmuted speaker glyph, retaining the original mute control, and a soft tint behind its row content.
 
 The Space ladder starts at the effective window space/page colour hue, then adds 6 degrees per stop, with saturation `[78, 82, 86, 90, 95]%` and lightness `[46, 56, 65, 76, 89]%`. Near-grey spaces stay low saturation. Cover palettes use `page_palette::extract` and `PageColors::picked`, cached with bounded artwork entries and evicted with them. Missing or neutral artwork falls back to Space.
+
+## Lava
+
+GPUI has no app-facing custom fragment shader or metaball primitive, so Lava (`styles::paint_lava`) approximates merging with soft GPUI box shadows: one wide base light on the card's top edge, the shared card light at 60% strength, and for each of seven drops spread from bass (left) to highs (right) a round drop plus a smaller neck light partway back to the card. Overlapping blurs read as drops joining each other and the card. That is a fixed 22 lights per frame. Louder bands make a drop bigger and lift it higher; each drop has its own slow rise and fall from fixed per-drop phases and speeds on `frame.seconds`. A drop's colour comes from the palette by height: the bass shade at the card, lighter higher up. Drops are clipped to the card's width and 110 points above it, inside the sidebar stage and behind the tab list. Like the other rising styles, Reduce Motion shows the static card light instead.
+
+## Track waveform
+
+With `playerTrackWave` on and a known duration, the sidebar player's top row grows by 18 points (a 16-point waveform plus a 2-point gap) and every dependent layout follows it: `player_height`, the reserved shared slot, the visualizer layer, the controls, volume pill, chips, close button and hover zone. The remaining time moves into the title row, right-aligned on the title, and the trailing time-left control is hidden while playing. Live streams and calls hide the waveform and keep the existing layout.
+
+The app cannot know the whole track in advance, so the UI records loudness as playback passes. A thread-local `WaveBook` keeps at most 12 tracks, each a fixed 200-slot buffer keyed by a hash of the tab, title, artist and duration, and evicts the least recently used track. Only the slot under the playhead records, once per spectrum sample. Unrecorded parts draw a flat baseline.
+
+The shape is drawn as one-point columns snapped to device pixels, so it reads as one filled shape without per-frame paths. The played part uses the palette on a gradient that brightens towards the playhead; the unplayed part is white at 22% (black at 16% in light mode). The playhead is a white dot with a soft palette glow that swells slightly with bass, and columns within about 3% of the playhead mix in the live spectrum. Hovering shows a time tooltip; clicking seeks through the existing `MediaAction::SeekTo` command. The hit area is a `Slider` labelled "Track position" with its time as the value. It sits beside the row's "Back to Tab" button rather than inside it. Reduce Motion keeps the waveform and seeking but drops the pulse and the live region.
 
 ## Verification
 
