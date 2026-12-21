@@ -27,6 +27,8 @@
   const interval = globalThis.setInterval;
   const clear = globalThis.clearInterval;
   const NativeBytes = Uint8Array;
+  const MediaElement = globalThis.HTMLMediaElement;
+  const Weak = globalThis.WeakRef;
   const getter = (proto, key) => {
     for (let p = proto; p; p = Object.getPrototypeOf(p)) {
       const descriptor = Object.getOwnPropertyDescriptor(p, key);
@@ -43,7 +45,7 @@
   const sampleRate = getter(contextProto, "sampleRate");
   let timer = null, media = null, stream = null, context = null, source = null, analyser = null;
   let bytes = null, edges = null, stopped = false, unavailable = false;
-  const latest = { seq: 0, state: "silent", b: new Array(32).fill(0) };
+  const latest = { seq: 0, state: "silent", b: new Array(32).fill(0), lost: false };
   let documents = [document], discovered = [];
   const mediaEvents = ["play", "pause", "ended", "volumechange", "emptied", "loadedmetadata"];
   const repickTicks = 30;
@@ -52,6 +54,26 @@
   const listen = (doc, on) => {
     for (const type of mediaEvents) apply(on ? add : remove, doc, [type, retap, true]);
     for (const type of inputEvents) apply(on ? add : remove, doc, [type, activate, true]);
+  };
+  const mostKept = 32;
+  let kept = globalThis.__ardiaSpectrumKept || [];
+  const watch = (element, on) => {
+    for (const type of mediaEvents) apply(on ? add : remove, element, [type, retap, true]);
+  };
+  const keptElements = () => {
+    kept = kept.filter((ref) => ref.deref());
+    return kept.map((ref) => ref.deref()).filter(Boolean);
+  };
+  const adopt = (element) => {
+    if (stopped || !Weak || !MediaElement || !(element instanceof MediaElement)) return false;
+    const known = keptElements();
+    if (known.includes(element) || known.length >= mostKept) return false;
+    kept.push(new Weak(element));
+    globalThis.__ardiaSpectrumKept = kept;
+    watch(element, true);
+    sincePick = 0;
+    tap();
+    return true;
   };
   const discover = (doc, depth) => {
     if (depth > 4 || discovered.length >= 32 || discovered.includes(doc)) return;
@@ -87,13 +109,18 @@
     const previous = documents;
     documents = discovered;
     discovered = previous;
-    let best = null, area = -1;
-    for (const doc of documents) for (const candidate of apply(query, doc, ["video,audio"])) {
-      if (read(candidate, "paused") || read(candidate, "ended") || read(candidate, "muted") || !(read(candidate, "volume") > 0)) continue;
+    let best = null, area = -1, playing = false;
+    const candidates = keptElements();
+    for (const doc of documents) candidates.push(...apply(query, doc, ["video,audio"]));
+    for (const candidate of candidates) {
+      if (read(candidate, "paused") || read(candidate, "ended")) continue;
+      playing = true;
+      if (read(candidate, "muted") || !(read(candidate, "volume") > 0)) continue;
       const rect = apply(rectOf, candidate, []);
       const next = rect.width * rect.height;
       if (next > area) { best = candidate; area = next; }
     }
+    latest.lost = !playing;
     return best;
   };
   const tap = (force = false) => {
@@ -162,14 +189,19 @@
     if (state === "suspended") try { apply(resume, context, []).catch(() => {}); } catch {}
   };
   listen(document, true);
+  for (const element of keptElements()) watch(element, true);
+  globalThis.__ardiaSpectrumAdopt = adopt;
   globalThis.__ardiaSpectrumRead = () => latest;
   globalThis.__ardiaSpectrumStop = () => {
     stopped = true;
     if (timer !== null && clear) apply(clear, globalThis, [timer]);
     timer = null;
     for (const doc of documents) listen(doc, false);
+    for (const element of keptElements()) watch(element, false);
+    globalThis.__ardiaSpectrumKept = kept;
     documents.length = discovered.length = 0;
     release();
+    delete globalThis.__ardiaSpectrumAdopt;
     delete globalThis.__ardiaSpectrumRead;
     delete globalThis.__ardiaSpectrumStop;
   };

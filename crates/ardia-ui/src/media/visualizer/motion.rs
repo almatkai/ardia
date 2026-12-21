@@ -33,6 +33,18 @@ impl VisualizerFrame {
         self.bands[first..last].iter().sum::<f32>() / (last - first) as f32
     }
 
+    pub fn tuned(&self, tuning: &super::Tuning) -> Self {
+        let louder = |level: f32| (level * tuning.sensitivity).clamp(0.0, 1.0);
+        Self {
+            bands: self.bands.map(louder),
+            peaks: self.peaks.map(louder),
+            average: louder(self.average),
+            opacity: self.opacity * tuning.brightness,
+            seconds: self.seconds * f64::from(tuning.speed),
+            ..*self
+        }
+    }
+
     pub fn softened(&self) -> Self {
         const KERNEL: [f32; 5] = [0.0625, 0.25, 0.375, 0.25, 0.0625];
         Self {
@@ -55,6 +67,11 @@ fn between(levels: &[f32; BANDS], position: f32) -> f32 {
     let low = index.floor() as usize;
     let high = (low + 1).min(BANDS - 1);
     levels[low] + (levels[high] - levels[low]) * index.fract()
+}
+
+fn swell(band: usize, seconds: f32) -> f32 {
+    let at = band as f32 / (BANDS - 1) as f32;
+    0.16 + 0.08 * (seconds * 1.1 + at * 5.0).sin() + 0.05 * (seconds * 1.9 - at * 8.0).sin()
 }
 
 #[derive(Default)]
@@ -95,14 +112,12 @@ impl Smoothing {
         let phase = source
             .started
             .map_or(0.0, |at| now.saturating_duration_since(at).as_secs_f32());
-        let gentle = if reduced {
-            0.10
-        } else {
-            0.10 + 0.025 * (phase * 1.8).sin()
-        };
+        let gentle = 0.10;
         let mut average = 0.0;
         for i in 0..BANDS {
-            let target = if fallback {
+            let target = if fallback && !reduced {
+                swell(i, phase)
+            } else if fallback {
                 gentle
             } else if live {
                 f32::from(source.bands[i]) / 255.0
@@ -187,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn unavailable_and_missing_frames_breathe_without_fake_frequency_detail() {
+    fn unavailable_and_missing_frames_drift_in_a_slow_uneven_swell() {
         let now = crate::sidebar::motion_clock::now();
         for source in [
             Spectrum {
@@ -200,9 +215,26 @@ mod tests {
                 ..source(now)
             },
         ] {
-            let frame = Smoothing::default().step(source, now + Duration::from_secs(1), false);
-            assert!(frame.fallback && frame.average > 0.0 && frame.average < 0.15);
-            assert!(frame.bands.iter().all(|band| *band == frame.bands[0]));
+            let mut smoothing = Smoothing::default();
+            let mut frame = VisualizerFrame::default();
+            let mut fastest = 0.0_f32;
+            for step in 0..120 {
+                let at = now + Duration::from_secs(1) + Duration::from_millis(33) * step;
+                let next = smoothing.step(source, at, false);
+                if step > 30 {
+                    fastest = fastest.max((next.bands[7] - frame.bands[7]).abs());
+                }
+                frame = next;
+            }
+            assert!(frame.fallback && frame.average > 0.1 && frame.average < 0.3);
+            let (low, high) = frame
+                .bands
+                .iter()
+                .fold((1.0_f32, 0.0_f32), |(low, high), band| {
+                    (low.min(*band), high.max(*band))
+                });
+            assert!(high - low > 0.1, "never one flat level across the width");
+            assert!(high < 0.4 && fastest < 0.02, "slow, with no invented beats");
         }
     }
 

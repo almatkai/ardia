@@ -661,7 +661,7 @@ pub fn animated_speaker_glyph(
         .into_any_element()
 }
 
-fn speaker(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
+fn speaker(c: &Chrome, tab: &Tab, hovered: bool) -> Option<AnyElement> {
     let mute = ardia_state::mute::mute_state(c.state, tab);
     let shown = tab.live.audible || mute.is_some();
     let frame = crate::sidebar::tab_badge_motion::speaker(
@@ -676,7 +676,9 @@ fn speaker(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
     let (w, h) = STATUS_GLYPH_FRAME;
     let slot_w = c.points(w);
     let slot_h = c.look.icon_points(h);
-    let glyph = crate::media::visualizer::equalizer(c, tab)
+    let glyph = (!hovered)
+        .then(|| crate::media::visualizer::equalizer(c, tab))
+        .flatten()
         .unwrap_or_else(|| animated_speaker_glyph(frame, c.points(12.), c.p.text_tab));
     let content = if shown {
         speaker_badge(
@@ -1158,7 +1160,7 @@ pub fn tab_row(c: &Chrome, tab: &Arc<Tab>, depth: usize) -> AnyElement {
         None => this
             .child(icon_slot(c, tab, active, &favicon, marks, lift))
             .children(pip_button(c, tab))
-            .children(speaker(c, tab))
+            .children(speaker(c, tab, hovered))
             .child(title_element_with(c, tab, active, title.clone(), marks))
             .child(close_slot(c, tab, active, renaming, hovered)),
         Some(look) => this
@@ -1173,7 +1175,7 @@ pub fn tab_row(c: &Chrome, tab: &Arc<Tab>, depth: usize) -> AnyElement {
                     .opacity(1.0 - look.shown)
                     .child(icon_slot(c, tab, active, &favicon, marks, lift))
                     .children(pip_button(c, tab))
-                    .children(speaker(c, tab))
+                    .children(speaker(c, tab, hovered))
                     .child(title_element_with(c, tab, active, title, marks))
                     .child(close_slot(c, tab, active, renaming, hovered)),
             )
@@ -1587,12 +1589,15 @@ fn pane_speaker(
     shown: bool,
     side: f32,
     ink: gpui::Hsla,
+    hovered: bool,
 ) -> Option<AnyElement> {
     if !frame.visible() {
         return None;
     }
     let width = side + PANE_SPEAKER_PAD;
-    let glyph = crate::media::visualizer::equalizer(c, tab)
+    let glyph = (!hovered)
+        .then(|| crate::media::visualizer::equalizer(c, tab))
+        .flatten()
         .unwrap_or_else(|| animated_speaker_glyph(frame, c.points(11.), ink));
     let content = if shown {
         speaker_badge(
@@ -1772,6 +1777,7 @@ fn split_pane(
                 speaker_shown,
                 icon_size,
                 ink,
+                hovered,
             ))
         })
         .child(title)

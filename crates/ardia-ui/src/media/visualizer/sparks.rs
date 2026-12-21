@@ -7,7 +7,8 @@ use super::palette::VisualizerPalette;
 use super::soft_light;
 use super::styles::Stage;
 
-pub const CAPACITY: usize = 64;
+pub const CAPACITY: usize = 103;
+const USUAL: f32 = 64.0;
 const PER_SECOND: f32 = 60.0;
 const LONGEST_EMISSION: f32 = 0.05;
 const DRAG: f32 = 0.3;
@@ -52,7 +53,7 @@ impl Default for SparkPool {
 }
 
 impl SparkPool {
-    pub fn step(&mut self, frame: &VisualizerFrame) {
+    pub fn step(&mut self, frame: &VisualizerFrame, amount: f32) {
         let dt = (frame.seconds - self.seconds).max(0.0) as f32;
         self.seconds = frame.seconds;
         if frame.opacity <= 0.0 || frame.still {
@@ -78,15 +79,15 @@ impl SparkPool {
             self.owed = 0.0;
             return;
         }
-        self.owed += dt.min(LONGEST_EMISSION) * frame.mean(0.6, 1.0) * PER_SECOND;
+        self.owed += dt.min(LONGEST_EMISSION) * frame.mean(0.6, 1.0) * PER_SECOND * amount;
         while self.owed >= 1.0 {
             self.owed -= 1.0;
-            self.emit();
+            self.emit(((USUAL * amount) as usize).min(CAPACITY));
         }
     }
 
-    fn emit(&mut self) {
-        if self.lit == CAPACITY {
+    fn emit(&mut self, most: usize) {
+        if self.lit >= most {
             return;
         }
         self.sparks[self.lit] = Spark {
@@ -114,6 +115,7 @@ impl SparkPool {
         stage: &Stage,
         palette: VisualizerPalette,
         opacity: f32,
+        height: f32,
         window: &mut Window,
     ) {
         for spark in &self.sparks[..self.lit] {
@@ -123,7 +125,7 @@ impl SparkPool {
             let radius = px(spark.radius);
             let center: gpui::Point<Pixels> = point(
                 stage.x(spark.at) + px(spark.drift),
-                stage.horizon - px(spark.rise),
+                stage.horizon - px(spark.rise * height),
             );
             let dot = Bounds::new(
                 center - point(radius, radius),
@@ -152,7 +154,7 @@ mod tests {
     fn played(level: f32, seconds: f64, fps: f64) -> SparkPool {
         let mut pool = SparkPool::default();
         for i in 0..=(seconds * fps) as u32 {
-            pool.step(&frame(level, f64::from(i) / fps));
+            pool.step(&frame(level, f64::from(i) / fps), 1.0);
         }
         pool
     }
@@ -162,7 +164,7 @@ mod tests {
         let mut pool = SparkPool::default();
         let mut most = 0;
         for i in 0..60 * 20 {
-            pool.step(&frame(1.0, f64::from(i) / 60.0));
+            pool.step(&frame(1.0, f64::from(i) / 60.0), 1.0);
             assert!(pool.lit <= CAPACITY);
             most = most.max(pool.lit);
         }
@@ -173,7 +175,7 @@ mod tests {
     fn a_long_gap_neither_bursts_nor_keeps_old_sparks() {
         let mut pool = played(1.0, 3.0, 60.0);
         assert!(pool.lit > 10);
-        pool.step(&frame(1.0, 3600.0));
+        pool.step(&frame(1.0, 3600.0), 1.0);
         assert!(pool.lit <= 3, "{} sparks burst out at once", pool.lit);
     }
 
@@ -184,14 +186,14 @@ mod tests {
         let mut pool = SparkPool::default();
         for i in 0..120 {
             bass.seconds = f64::from(i) / 60.0;
-            pool.step(&bass);
+            pool.step(&bass, 1.0);
         }
         assert_eq!(pool.lit, 0);
         let mut highs = frame(0.0, 2.0);
         highs.bands[BANDS * 3 / 4..].fill(1.0);
         for i in 0..60 {
             highs.seconds = 2.0 + f64::from(i) / 60.0;
-            pool.step(&highs);
+            pool.step(&highs, 1.0);
         }
         assert!(pool.lit > 0);
     }
@@ -199,18 +201,18 @@ mod tests {
     #[test]
     fn sparks_drift_up_fade_out_and_die() {
         let mut pool = SparkPool::default();
-        pool.step(&frame(1.0, 0.0));
-        pool.step(&frame(1.0, 0.05));
+        pool.step(&frame(1.0, 0.0), 1.0);
+        pool.step(&frame(1.0, 0.05), 1.0);
         let born = pool.sparks[0];
         assert!(pool.lit > 0 && born.alpha() < 0.01);
-        pool.step(&frame(0.0, 0.05 + f64::from(born.life) / 2.0));
+        pool.step(&frame(0.0, 0.05 + f64::from(born.life) / 2.0), 1.0);
         let middle = pool.sparks[0];
         assert!(middle.rise > born.rise + 10.0);
         assert!(middle.alpha() > 0.8);
-        pool.step(&frame(0.0, 0.05 + f64::from(born.life) * 0.95));
+        pool.step(&frame(0.0, 0.05 + f64::from(born.life) * 0.95), 1.0);
         let late = pool.sparks[0];
         assert!(late.rise > middle.rise && late.alpha() < 0.2);
-        pool.step(&frame(0.0, 5.0));
+        pool.step(&frame(0.0, 5.0), 1.0);
         assert_eq!(pool.lit, 0);
     }
 
@@ -232,19 +234,25 @@ mod tests {
         ] {
             let mut pool = SparkPool::default();
             for i in 0..120 {
-                pool.step(&VisualizerFrame {
-                    seconds: f64::from(i) / 60.0,
-                    ..quiet
-                });
+                pool.step(
+                    &VisualizerFrame {
+                        seconds: f64::from(i) / 60.0,
+                        ..quiet
+                    },
+                    1.0,
+                );
             }
             assert_eq!(pool.lit, 0);
         }
         let mut pool = played(1.0, 2.0, 60.0);
         assert!(pool.lit > 0);
-        pool.step(&VisualizerFrame {
-            opacity: 0.0,
-            ..frame(1.0, 2.1)
-        });
+        pool.step(
+            &VisualizerFrame {
+                opacity: 0.0,
+                ..frame(1.0, 2.1)
+            },
+            1.0,
+        );
         assert_eq!(pool.lit, 0, "a restart never shows sparks from before");
     }
 

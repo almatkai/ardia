@@ -1,4 +1,5 @@
 mod cdp;
+mod detached;
 #[cfg(test)]
 mod tests;
 
@@ -11,6 +12,8 @@ use ardia_ui::media::visualizer::spectrum::SpectrumChannel;
 use futures::channel::oneshot;
 
 use crate::coordinator::AppCoordinator;
+
+const MOST_EQUALIZERS: usize = 4;
 
 #[derive(Debug)]
 pub(crate) struct TapControl {
@@ -57,32 +60,35 @@ impl AppCoordinator {
                         media
                             .book
                             .sidebar_player_tab(&state, &window.id, &window.profile_id);
-                    let primary = primary.or_else(|| {
-                        if !state.settings.playing_tab_equalizer {
-                            return None;
-                        }
-                        let candidates: Vec<TabId> = media
+                    let shown = state.settings.music_visualizer != MusicVisualizer::Off
+                        || state.settings.player_track_wave;
+                    let mut heard: Vec<TabId> = primary.filter(|_| shown).into_iter().collect();
+                    if state.settings.playing_tab_equalizer {
+                        let mut rows: Vec<(f64, TabId)> = media
                             .book
                             .sessions
-                            .keys()
-                            .filter(|id| {
-                                state.tab(id.as_str()).is_some_and(|tab| {
-                                    tab.window_id == window.id
-                                        && (state.settings.playing_now_across_profiles
-                                            || tab.profile_id == window.profile_id)
-                                })
+                            .iter()
+                            .filter(|(id, session)| {
+                                session.now.is_playing()
+                                    && state.tab(id.as_str()).is_some_and(|tab| {
+                                        tab.window_id == window.id
+                                            && (state.settings.playing_now_across_profiles
+                                                || tab.profile_id == window.profile_id)
+                                    })
                             })
-                            .cloned()
+                            .map(|(id, session)| (session.played_at, id.clone()))
                             .collect();
-                        media.book.player_tab_for(&candidates, None)
-                    });
-                    if let Some(tab) = primary
-                        && state
+                        rows.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+                        heard.extend(rows.into_iter().take(MOST_EQUALIZERS).map(|(_, id)| id));
+                    }
+                    for tab in heard {
+                        if state
                             .tab(tab.as_str())
                             .is_some_and(|tab| super::can_report_media(tab))
-                        && media.book.session(&tab).is_some_and(|s| s.now.is_playing())
-                    {
-                        wanted.insert(tab);
+                            && media.book.session(&tab).is_some_and(|s| s.now.is_playing())
+                        {
+                            wanted.insert(tab);
+                        }
                     }
                 }
             }
