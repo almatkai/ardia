@@ -138,8 +138,8 @@ fn spectrum_tap_follows_settings_playback_selection_and_window_visibility() {
     fixture.patch("playingTabEqualizer", true);
     assert_eq!(
         fixture.commands(INSTALL),
-        6,
-        "equalizer works without the player card"
+        7,
+        "without the player card the equalizer hears both playing tabs"
     );
     fixture.patch("playingTabEqualizer", false);
 }
@@ -443,4 +443,29 @@ fn a_page_that_stalls_keeps_its_tap_and_a_dead_one_gives_up() {
     }
     assert!(channel.snapshot().unavailable);
     fixture.patch("musicVisualizer", "off");
+}
+
+#[test]
+fn every_playing_tab_is_heard_for_its_own_equalizer_up_to_a_limit() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let fixture = Fixture::new(6);
+    let world = &fixture.world;
+    fixture.patch("musicVisualizer", "glow");
+    for tab in &world.hidden[..2] {
+        fixture.playing(tab, "playing");
+    }
+    let taps = || world.app.bridge.lock().media.spectrum_taps.len();
+    assert_eq!(taps(), 1, "the card alone needs one tab");
+    fixture.patch("playingTabEqualizer", true);
+    assert_eq!(taps(), 2);
+    for tab in &world.hidden[..2] {
+        assert!(world.app.spectrum_channel(tab).unwrap().snapshot().running);
+    }
+    for tab in &world.hidden[2..] {
+        fixture.playing(tab, "playing");
+    }
+    assert!((4..=5).contains(&taps()), "{} tabs polled", taps());
+    fixture.patch("musicVisualizer", "off");
+    fixture.patch("playingTabEqualizer", false);
+    assert_eq!(taps(), 0);
 }

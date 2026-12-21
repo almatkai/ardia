@@ -36,24 +36,36 @@ const LAVA_CARD: f32 = 0.6;
 
 pub(super) struct Stage {
     card: Bounds<Pixels>,
+    covered: Pixels,
     left: Pixels,
     width: Pixels,
     pub(super) horizon: Pixels,
 }
 
 impl Stage {
-    pub(super) fn new(card: Bounds<Pixels>, trailing: f32) -> Self {
+    pub(super) fn new(card: Bounds<Pixels>, covered: f32) -> Self {
         let inset = ardia_theme::layout::sidebar::INSET;
         Self {
             card,
+            covered: px(covered),
             left: card.left() - px(inset),
-            width: card.size.width + px(inset * 2.0 + trailing),
+            width: card.size.width + px(inset * 2.0),
             horizon: card.top() - px(HORIZON_GAP),
         }
     }
 
     pub(super) fn x(&self, position: f32) -> Pixels {
         self.left + self.width * position
+    }
+
+    fn uncovered(&self, window: &mut Window, paint: impl FnOnce(&mut Window)) {
+        if self.covered <= Pixels::ZERO {
+            return paint(window);
+        }
+        let mut bounds = window.content_mask().bounds;
+        let floor = (self.card.top() - self.covered).max(bounds.top());
+        bounds.size.height = floor - bounds.top();
+        window.with_content_mask(Some(ContentMask { bounds }), paint);
     }
 
     fn lit(&self, window: &mut Window, paint: impl FnOnce(&mut Window)) {
@@ -200,7 +212,9 @@ pub(super) fn paint_sparks(
             0.85
         });
         paint_card_light(frame, palette, stage.card, 0.8, window);
-        sparks.paint(stage, palette, frame.opacity, tuning.height, window);
+        stage.uncovered(window, |window| {
+            sparks.paint(stage, palette, frame.opacity, tuning.height, window);
+        });
     });
 }
 
@@ -240,7 +254,7 @@ pub(super) fn paint_dots(
     tuning: &Tuning,
     window: &mut Window,
 ) {
-    stage.lit(window, |window| {
+    stage.uncovered(window, |window| {
         let top = window.content_mask().bounds.top();
         let rows = (DOT_ROWS as f32 * tuning.height).round().max(1.0);
         let radius = px(DOT * tuning.detail / 2.0);

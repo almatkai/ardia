@@ -40,7 +40,7 @@ Same-origin child documents are scanned with bounded traversal (four levels, at 
 
 Many players, Yandex Music among them, play through a `new Audio()` that never joins the document, so no document scan can see it. When a playing session has had no playing element for 500 ms the tap reports `lost`, and the app looks for media elements with `Runtime.queryObjects` on `HTMLMediaElement.prototype`, keeps only real nodes (at most 32), and hands each to the isolated world through `DOM.resolveNode`. The engine detaches its DevTools session as soon as no call is pending, which would drop every object id between steps, so one unresolved evaluation is held open until the hand-over ends. That query makes the page collect garbage, so it runs at most four times per tap, at 500 ms, 3 s, 10 s and 30 s, and the elements found are kept as weak references. A muted player is not `lost`.
 
-The app starts a tap only when an enabled feature can use a playing session and a browser window showing that session's UI is visible. The sidebar-selected session leads; the equalizer can also use the current profile's playing session when the player card is hidden. Polls run about every 33 ms, never overlap, and ignore unchanged sequence numbers. A lost context gets one reinstall; persistent failure stops polling until the feature/session is restarted. A read that times out because the page is busy is skipped, and only 25 in a row count as failure. Cancellation interrupts pending work and runs the isolated stop function. A replacement run waits for the old run's teardown, preventing an old stop from stopping a new tap.
+The app starts a tap only when an enabled feature can use a playing session and a browser window showing that session's UI is visible. The card and the waveform use the sidebar-selected session. The equalizer listens to every playing tab of the window, at most the four most recently started, so each playing tab shows its own bars; a playing tab beyond that keeps its speaker icon. Polls run about every 33 ms, never overlap, and ignore unchanged sequence numbers. A lost context gets one reinstall; persistent failure stops polling until the feature/session is restarted. A read that times out because the page is busy is skipped, and only 25 in a row count as failure. Cancellation interrupts pending work and runs the isolated stop function. A replacement run waits for the old run's teardown, preventing an old stop from stopping a new tap.
 
 Samples go into a per-coordinator `SpectrumBook`, never `ardia_state`, persistence or sync. Per-tab channels notify only their mounted visualizer views. Payloads accept exactly 32 integers in 0–255 or an unavailable marker. Consent-gated telemetry contains tap/unavailable counts only, never samples, URLs, titles, artwork or reason text.
 
@@ -52,7 +52,7 @@ Samples go into a per-coordinator `SpectrumBook`, never `ardia_state`, persisten
 - `Smoothing::step(Spectrum, now, reduced)` produces a fixed-size `VisualizerFrame`: smoothed bands, held/falling peaks, average, opacity, fallback, frame-request and Reduce Motion (`still`) state, and `seconds`, the motion-clock time that slow movement reads.
 - `VisualizerPalette` supplies the five colour stops.
 - `VisualizerSurface` selects a card style, the equalizer or a row tint.
-- `RenderOptions` carries the surface, the palette and `trailing`, the width the other sessions' chips take beside the card, so light still spans the whole sidebar.
+- `RenderOptions` carries the surface, the palette and the style's adjustments (`Tuning`).
 - `SparkPool` is the only per-style state. It lives in the view and steps from `VisualizerFrame::seconds`.
 - `paint(options, frame, sparks, bounds, window)` paints only; later styles add a match arm and painter without changing capture, polling, storage or smoothing.
 
@@ -71,13 +71,17 @@ The horizon light is a row of at most 75 vertical strips, ten gradient quads eac
 
 Protected audio gives every band the same gentle level: Sparks throws no sparks and Beam keeps its slow sweep over the dim light. With Reduce Motion on, all four rising styles show Glow's static card tint.
 
-The equalizer uses four rounded bars in place of the playing tab's unmuted speaker glyph, retaining the original mute control, and a soft tint behind its row content.
+The equalizer draws each bar against that band's own recent quietest and loudest levels (forgotten over about 1.6 s, and never a range under 0.18), because loud mastered music otherwise pins all four bars to the top. It uses four rounded bars in place of the playing tab's unmuted speaker glyph, retaining the original mute control, and a soft tint behind its row content. Bars and tint take the most vivid colour of the tab's icon (the yellow of Yandex Music's star, not its black backdrop); a black-and-white icon uses the text colour, and a tab without an icon image uses the visualizer's palette. While the pointer is on the row the bars give way to the speaker icon, so the mute button is plain to see.
 
 The Space ladder starts at the effective window space/page colour hue, then adds 6 degrees per stop, with saturation `[78, 82, 86, 90, 95]%` and lightness `[46, 56, 65, 76, 89]%`. Near-grey spaces stay low saturation. Cover palettes use `page_palette::extract` and `PageColors::picked`, cached with bounded artwork entries and evicted with them. Missing or neutral artwork falls back to Space.
 
 ## Lava
 
 GPUI has no app-facing custom fragment shader or metaball primitive, so Lava (`styles::paint_lava`) approximates merging with soft GPUI box shadows: one wide base light on the card's top edge, the shared card light at 60% strength, and for each of seven drops spread from bass (left) to highs (right) a round drop plus a smaller neck light partway back to the card. Overlapping blurs read as drops joining each other and the card. That is a fixed 22 lights per frame. Louder bands make a drop bigger and lift it higher; each drop has its own slow rise and fall from fixed per-drop phases and speeds on `frame.seconds`. A drop's colour comes from the palette by height: the bass shade at the card, lighter higher up. Drop centres stay within 110 points of the card and only the sidebar stage clips them, so a soft edge is never cut into a straight line; they sit behind the tab list. Like the other rising styles, Reduce Motion shows the static card light instead.
+
+## Several players
+
+Other sessions rest as a stack beneath the card: up to three 5-point edges, each 6 points narrower per side than the one above, cut off where the card begins so nothing shows through it. Hovering opens the card and the edges grow into full rows below it in the same movement; a row click makes that session lead. Rows take clicks only once the card has settled, and while the pointer rests on the card's play button the stack stays closed so the button does not move away. Glow follows the card, because it is the card's own light. Every other style stays where it rests: the opening card slides over it, and dots and sparks under the card are not drawn, so they never show through its text.
 
 ## Track waveform
 

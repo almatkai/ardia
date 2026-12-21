@@ -140,9 +140,9 @@ impl Render for PreviewView {
         let view = cx.entity();
         let frame = self.frame;
         let options = RenderOptions {
+            covered: 0.0,
             surface: VisualizerSurface::Card(self.style),
             palette: self.palette,
-            trailing: 0.0,
             tuning: self.tuning,
         };
         canvas(

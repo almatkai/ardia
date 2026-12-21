@@ -157,6 +157,25 @@ fn music_visualizer_equalizer_replaces_only_the_unmuted_playing_speaker_when_ena
     assert!(browser.bounds(cx, "media-speaker-glyph").is_none());
     assert!(browser.bounds(cx, "playing-tab-tint").is_some());
     assert!(browser.bounds(cx, "sidebar-player").is_none());
+    let bars = browser.drawn(cx, "playing-tab-equalizer");
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_move(bars.center(), None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    browser.redraw(cx);
+    assert!(
+        browser.bounds(cx, "playing-tab-equalizer").is_none(),
+        "the pointer on the row brings the mute icon back"
+    );
+    assert!(browser.bounds(cx, "media-speaker-glyph").is_some());
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_move(
+        bars.center() + gpui::point(gpui::px(500.0), gpui::px(200.0)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    visual.run_until_parked();
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "playing-tab-equalizer").is_some());
     browser.patch(
         cx,
         ardia_state::settings::SettingsPatch::new().set("playingTabEqualizer", false),
@@ -445,6 +464,45 @@ fn music_visualizer_dots_fade_with_height_over_fourteen_columns(cx: &mut TestApp
         brightest.background.as_solid().unwrap().l > under.background.as_solid().unwrap().l + 0.05,
         "a lighter peak dot hangs above the fallen column"
     );
+}
+
+#[gpui::test]
+fn music_visualizer_light_stays_in_place_while_the_player_opens_over_it(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let song = Playback::start(cx, "dots");
+    let dots = |lights: Lights, top: f32| {
+        lights
+            .quads
+            .into_iter()
+            .filter(|quad| quad.round && quad.bounds.size.width.0 < 20.0)
+            .map(|quad| (quad.bounds.left().0 as i32, quad.bounds.top().0 as i32))
+            .filter(|(_, y)| (*y as f32) < top)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let scale = song.scale(cx);
+    let resting = dots(song.hear(cx, &[128; 32], 1000), f32::MAX);
+    let card = song.browser.drawn(cx, "sidebar-player");
+    let mut visual = gpui::VisualTestContext::from_window(song.browser.handle.into(), cx);
+    visual.simulate_mouse_move(card.center(), None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    let lights = song.hear(cx, &[128; 32], 1000);
+    let open = song.browser.drawn(cx, "sidebar-player");
+    let top = f32::from(open.top()) * scale;
+    assert!(open.top() < card.top() - gpui::px(40.0), "the card is open");
+    let behind = lights.quads.iter().filter(|quad| {
+        let at = (quad.bounds.left().0 as i32, quad.bounds.top().0 as i32);
+        quad.round && resting.contains(&at)
+    });
+    for quad in behind {
+        let shown = quad.bounds.intersect(&quad.mask);
+        assert!(
+            shown.is_empty() || shown.bottom().0 <= top + 1.0,
+            "a dot shows through the open card"
+        );
+    }
+    let above = dots(lights, top - 20.0);
+    assert!(!above.is_empty());
+    assert!(above.is_subset(&resting), "opening the card moved the dots");
 }
 
 #[gpui::test]
