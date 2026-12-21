@@ -1471,6 +1471,93 @@ fn reserved_slot(c: &Chrome, profile: &ProfileId, docked: bool) -> Option<AnyEle
     Some(slot_frame(window, profile, docked, room))
 }
 
+fn visualizer_layer(c: &Chrome, profile: &ProfileId, shared: bool) -> Option<AnyElement> {
+    if c.state.settings.music_visualizer == ardia_state::settings::MusicVisualizer::Off
+        || !c.state.settings.sidebar_media_controls
+    {
+        return None;
+    }
+    let players = shown_players(c, profile);
+    let (_, tab, _) = players.first()?;
+    let light = crate::media::visualizer::card(c, tab, true)?;
+    let siblings = Siblings::of(players.len() - 1, card_width(c));
+    let key = motion_key(c.window.id.as_str(), profile, shared);
+    let now = crate::sidebar::motion_clock::now();
+    let (height, shrink) = with_motion(&key, |motion| {
+        let progress = motion.progress(now);
+        (
+            card_height(progress, motion.slot_expanded()),
+            siblings.chips_width() * (1.0 - progress.clamp(0.0, 1.0)),
+        )
+    });
+    Some(
+        div()
+            .absolute()
+            .left_0()
+            .right(px(shrink))
+            .bottom_0()
+            .h(px(height))
+            .child(light)
+            .into_any_element(),
+    )
+}
+
+pub fn page_visualizer(c: &Chrome, profile: &ProfileId, docked: bool) -> Option<AnyElement> {
+    if shares_card(c) || hides_card_while_creating(c) {
+        return None;
+    }
+    let light = visualizer_layer(c, profile, false)?;
+    Some(
+        div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom(px(if docked {
+                crate::sidebar::docked_footer()
+            } else {
+                SLOT_PAD
+            }))
+            .child(light)
+            .into_any_element(),
+    )
+}
+
+pub fn shared_visualizer(
+    c: &Chrome,
+    position: f32,
+    docked_of: impl Fn(&ProfileId) -> bool,
+) -> Option<AnyElement> {
+    if !shares_card(c)
+        || c.state.settings.music_visualizer == ardia_state::settings::MusicVisualizer::Off
+    {
+        return None;
+    }
+    let order = ardia_state::people::space_order(c.state, &c.window.profile_id);
+    let slot = lead_slot(position, order.len());
+    let profile = order.get(slot)?;
+    let at = stationary_at(c, profile, slot, position);
+    if !at.visible {
+        return None;
+    }
+    let light = visualizer_layer(c, profile, true)?;
+    let docked = docked_of(profile);
+    let inset = ardia_theme::layout::sidebar::INSET;
+    let width = c.layout.sidebar_width;
+    Some(
+        div()
+            .absolute()
+            .left(px(inset + (slot as f32 - position) * width + at.dx))
+            .w(px((width - 2.0 * inset).max(0.0)))
+            .bottom(px((if docked {
+                crate::sidebar::docked_footer()
+            } else {
+                SLOT_PAD
+            }) - at.dy))
+            .child(light)
+            .into_any_element(),
+    )
+}
+
 pub fn shared_card(
     c: &Chrome,
     position: f32,

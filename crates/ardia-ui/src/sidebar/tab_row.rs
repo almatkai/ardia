@@ -634,6 +634,7 @@ pub fn animated_speaker_glyph(
         Icon::SpeakerSlash
     };
     div()
+        .debug_selector(|| "media-speaker-glyph".into())
         .relative()
         .size(px(size))
         .flex()
@@ -675,7 +676,8 @@ fn speaker(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
     let (w, h) = STATUS_GLYPH_FRAME;
     let slot_w = c.points(w);
     let slot_h = c.look.icon_points(h);
-    let glyph = animated_speaker_glyph(frame, c.points(12.), c.p.text_tab);
+    let glyph = crate::media::visualizer::equalizer(c, tab)
+        .unwrap_or_else(|| animated_speaker_glyph(frame, c.points(12.), c.p.text_tab));
     let content = if shown {
         speaker_badge(
             c,
@@ -1124,6 +1126,7 @@ pub fn tab_row(c: &Chrome, tab: &Arc<Tab>, depth: usize) -> AnyElement {
         Vec::new()
     };
     let row = paint_row(row, fill, glow, !renaming, Some(hovered))
+        .children(crate::media::visualizer::row_tint(c, tab))
         .when_some(container, |this, mark| {
             this.child(
                 row_look::container_wash(mark, row_look::chrome_radius()).debug_selector({
@@ -1589,7 +1592,8 @@ fn pane_speaker(
         return None;
     }
     let width = side + PANE_SPEAKER_PAD;
-    let glyph = animated_speaker_glyph(frame, c.points(11.), ink);
+    let glyph = crate::media::visualizer::equalizer(c, tab)
+        .unwrap_or_else(|| animated_speaker_glyph(frame, c.points(11.), ink));
     let content = if shown {
         speaker_badge(
             c,
@@ -1743,6 +1747,8 @@ fn split_pane(
         .on_mouse_down(MouseButton::Middle, middle_press(c, tab))
         .on_mouse_up(MouseButton::Middle, middle_release(c, tab))
         .on_mouse_up_out(MouseButton::Middle, middle_cancel(c, tab))
+        .relative()
+        .children(crate::media::visualizer::row_tint(c, tab))
         .when(leads.favicon, |this| {
             let favicon = c.favicon(tab);
             let lift = row_look::favicon_lift(c.look, &favicon);
