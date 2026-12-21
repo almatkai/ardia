@@ -92,15 +92,26 @@ fn music_visualizer_frames_light_the_card_then_fade_and_stop(cx: &mut TestAppCon
         cx.run_until_parked();
     }
     let before = browser.update(cx, |view, _, cx| view.pane_render_counts(cx));
+    let host_revision = browser.host.signal().revision();
     channel.note(
         &serde_json::json!({"b": vec![120; 32]}),
         crate::sidebar::motion_clock::now(),
     );
     cx.run_until_parked();
+    let after = browser.update(cx, |view, _, cx| view.pane_render_counts(cx));
     assert_eq!(
-        browser.update(cx, |view, _, cx| view.pane_render_counts(cx)),
-        before,
-        "audio frames notify only the visualizer view"
+        after[0].1, before[0].1,
+        "audio frames never rebuild tab-list parts"
+    );
+    assert_eq!(
+        after[1..],
+        before[1..],
+        "audio frames never redraw the page or strip panes"
+    );
+    assert_eq!(
+        browser.host.signal().revision(),
+        host_revision,
+        "only the per-tab visualizer signal changes"
     );
     channel.set_running(false, now);
     browser.redraw(cx);
