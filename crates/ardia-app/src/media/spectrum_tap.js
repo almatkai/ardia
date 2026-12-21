@@ -45,7 +45,9 @@
   let bytes = null, edges = null, stopped = false, unavailable = false;
   const latest = { seq: 0, state: "silent", b: new Array(32).fill(0) };
   let documents = [document], discovered = [];
-  const mediaEvents = ["play", "emptied", "loadedmetadata"];
+  const mediaEvents = ["play", "pause", "ended", "volumechange", "emptied", "loadedmetadata"];
+  const repickTicks = 30;
+  let sincePick = 0;
   const inputEvents = ["pointerdown", "keydown"];
   const listen = (doc, on) => {
     for (const type of mediaEvents) apply(on ? add : remove, doc, [type, retap, true]);
@@ -126,7 +128,10 @@
   const tick = () => {
     if (stopped) return;
     try {
-      tap();
+      if (++sincePick >= repickTicks) {
+        sincePick = 0;
+        tap();
+      }
       if (unavailable) return;
       let any = false;
       if (analyser && bytes) apply(frequencies, analyser, [bytes]);
@@ -147,7 +152,9 @@
     }
   };
   const retap = (event) => {
-    if (!stopped && event.isTrusted) try { tap(true); } catch { unavailableOnce("capture-denied"); }
+    if (stopped || !event.isTrusted) return;
+    sincePick = 0;
+    try { tap(true); } catch { unavailableOnce("capture-denied"); }
   };
   const activate = (event) => {
     if (stopped || !event.isTrusted || !context || !resume) return;
@@ -166,6 +173,7 @@
     delete globalThis.__ardiaSpectrumRead;
     delete globalThis.__ardiaSpectrumStop;
   };
+  tap();
   tick();
   if (interval) timer = apply(interval, globalThis, [tick, 1000 / 30]);
   return true;

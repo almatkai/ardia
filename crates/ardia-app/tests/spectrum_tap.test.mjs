@@ -165,6 +165,8 @@ test("isolated spectrum retaps and resumes only on trusted media and input event
   for (const type of ["play", "emptied", "loadedmetadata"]) document.dispatch(type);
   assert.equal(state.captures.length, 4);
   assert.equal(state.closed, 3);
+  for (const type of ["pause", "ended", "volumechange"]) document.dispatch(type);
+  assert.equal(state.captures.length, 7, "pausing, ending or muting picks the element again at once");
   tick();
   assert.equal(state.forbidden, 0);
   sandbox.__ardiaSpectrumStop();
@@ -194,6 +196,8 @@ test("isolated spectrum reaches same-origin child media and releases detached fr
   assert.equal(child.listeners.get("play").length, 1);
   document.frames = [];
   tick();
+  assert.equal(child.listeners.get("play").length, 1, "the page is not searched on every frame");
+  for (let i = 0; i < 30; i++) tick();
   assert.equal(child.listeners.get("play").length, 0);
   assert.equal(state.closed, 1);
   sandbox.__ardiaSpectrumStop();
