@@ -742,6 +742,44 @@
   "synced": true
  },
  {
+  "key": "musicVisualizer",
+  "schema": {
+   "type": "string",
+   "enum": ["off", "glow", "dots", "breathing", "sparks", "beam", "lava"]
+  },
+  "default": "off",
+  "writable": true,
+  "synced": true
+ },
+ {
+  "key": "musicVisualizerColors",
+  "schema": {
+   "type": "string",
+   "enum": ["space", "cover"]
+  },
+  "default": "space",
+  "writable": true,
+  "synced": true
+ },
+ {
+  "key": "playingTabEqualizer",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": false,
+  "writable": true,
+  "synced": true
+ },
+ {
+  "key": "playerTrackWave",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": false,
+  "writable": true,
+  "synced": true
+ },
+ {
   "key": "commandScrollZoom",
   "schema": {
    "type": "boolean"

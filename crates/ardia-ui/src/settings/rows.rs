@@ -1072,6 +1072,14 @@ pub const ROWS: &[Row] = &[
         .says("How the selected pinned tile looks.")
         .keys("ring outline outlined border fill filled top apps pinned tile pinned tab selected tile active tile white ring classic")
         .when(When::Outlines, ""),
+    row("appearance.musicVisualizer", Appearance, "Look", "Music visualizer", Popup("musicVisualizer", &[("off", "Off"), ("glow", "Glow"), ("dots", "Dots"), ("breathing", "Breathing"), ("sparks", "Sparks"), ("beam", "Beam"), ("lava", "Lava")]))
+        .keys("music audio spectrum player glow"),
+    row("appearance.musicVisualizerColors", Appearance, "Look", "Visualizer colours", Popup("musicVisualizerColors", &[("space", "Space colour"), ("cover", "Cover art")]))
+        .keys("music audio spectrum palette artwork"),
+    row("appearance.playingTabEqualizer", Appearance, "Look", "Equalizer on the playing tab", Toggle("playingTabEqualizer"))
+        .keys("music audio spectrum speaker"),
+    row("appearance.playerTrackWave", Appearance, "Look", "Track waveform in the player", Toggle("playerTrackWave"))
+        .keys("music audio spectrum waveform"),
     row("appearance.appIcon", Appearance, "Look", "App Icon", Control::Custom(C::AppIcon))
         .says(APP_ICON_PLACES)
         .keys("dock icon taskbar icon window icon logo")
