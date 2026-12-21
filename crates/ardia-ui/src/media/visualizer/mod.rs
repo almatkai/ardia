@@ -1,6 +1,8 @@
 pub mod motion;
 pub mod palette;
+pub mod sparks;
 pub mod spectrum;
+pub(crate) mod styles;
 
 use std::sync::Arc;
 
@@ -18,7 +20,9 @@ use crate::window::chrome::Chrome;
 
 use motion::{Smoothing, VisualizerFrame};
 use palette::VisualizerPalette;
+use sparks::SparkPool;
 use spectrum::SpectrumChannel;
+use styles::Stage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VisualizerSurface {
@@ -28,9 +32,10 @@ pub enum VisualizerSurface {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct RenderOptions {
-    surface: VisualizerSurface,
-    palette: VisualizerPalette,
+pub struct RenderOptions {
+    pub surface: VisualizerSurface,
+    pub palette: VisualizerPalette,
+    pub trailing: f32,
 }
 
 pub fn palette_for(c: &Chrome, tab: &Tab) -> VisualizerPalette {
@@ -49,12 +54,12 @@ pub fn palette_for(c: &Chrome, tab: &Tab) -> VisualizerPalette {
     )
 }
 
-pub fn card(c: &Chrome, tab: &Tab, visible: bool) -> Option<AnyElement> {
+pub fn card(c: &Chrome, tab: &Tab, visible: bool, trailing: f32) -> Option<AnyElement> {
     let style = c.state.settings.music_visualizer;
     if !visible || !c.state.settings.sidebar_media_controls || style == MusicVisualizer::Off {
         return None;
     }
-    element(c, tab, VisualizerSurface::Card(style))
+    element(c, tab, VisualizerSurface::Card(style), trailing)
 }
 
 pub fn equalizer_enabled(c: &Chrome, tab: &Tab) -> bool {
@@ -68,17 +73,17 @@ pub fn equalizer_enabled(c: &Chrome, tab: &Tab) -> bool {
 
 pub fn equalizer(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
     equalizer_enabled(c, tab)
-        .then(|| element(c, tab, VisualizerSurface::Equalizer))
+        .then(|| element(c, tab, VisualizerSurface::Equalizer, 0.0))
         .flatten()
 }
 
 pub fn row_tint(c: &Chrome, tab: &Tab) -> Option<AnyElement> {
     equalizer_enabled(c, tab)
-        .then(|| element(c, tab, VisualizerSurface::RowTint))
+        .then(|| element(c, tab, VisualizerSurface::RowTint, 0.0))
         .flatten()
 }
 
-fn element(c: &Chrome, tab: &Tab, surface: VisualizerSurface) -> Option<AnyElement> {
+fn element(c: &Chrome, tab: &Tab, surface: VisualizerSurface, trailing: f32) -> Option<AnyElement> {
     let channel = c.host.media_spectrum(&tab.id)?;
     Some(
         VisualizerSlot {
@@ -87,6 +92,7 @@ fn element(c: &Chrome, tab: &Tab, surface: VisualizerSurface) -> Option<AnyEleme
             options: RenderOptions {
                 surface,
                 palette: palette_for(c, tab),
+                trailing,
             },
         }
         .into_any_element(),
@@ -120,6 +126,7 @@ impl RenderOnce for VisualizerSlot {
                     channel: self.channel,
                     options,
                     smoothing: Smoothing::default(),
+                    sparks: SparkPool::default(),
                     _link: link,
                 }
             });
@@ -137,6 +144,7 @@ struct VisualizerView {
     channel: Arc<SpectrumChannel>,
     options: RenderOptions,
     smoothing: Smoothing,
+    sparks: SparkPool,
     _link: HostLink,
 }
 
@@ -154,9 +162,19 @@ impl Render for VisualizerView {
             });
         }
         let options = self.options;
+        if options.surface == VisualizerSurface::Card(MusicVisualizer::Sparks) {
+            self.sparks.step(&frame);
+        }
+        let view = cx.entity();
         let selector = match options.surface {
             VisualizerSurface::Card(MusicVisualizer::Glow) => "music-visualizer-glow",
-            VisualizerSurface::Card(_) => "music-visualizer-pending",
+            VisualizerSurface::Card(MusicVisualizer::Dots) => "music-visualizer-dots",
+            VisualizerSurface::Card(MusicVisualizer::Breathing) => "music-visualizer-breathing",
+            VisualizerSurface::Card(MusicVisualizer::Sparks) => "music-visualizer-sparks",
+            VisualizerSurface::Card(MusicVisualizer::Beam) => "music-visualizer-beam",
+            VisualizerSurface::Card(MusicVisualizer::Off | MusicVisualizer::Lava) => {
+                "music-visualizer-pending"
+            }
             VisualizerSurface::Equalizer => "playing-tab-equalizer",
             VisualizerSurface::RowTint => "playing-tab-tint",
         };
@@ -169,9 +187,9 @@ impl Render for VisualizerView {
             .child(
                 canvas(
                     |_, _, _| {},
-                    move |bounds, _, window, _| {
+                    move |bounds, _, window, cx| {
                         if window.is_visible() && frame.opacity > 0.0 {
-                            paint(options.surface, &frame, options.palette, bounds, window);
+                            paint(options, &frame, &view.read(cx).sparks, bounds, window);
                         }
                     },
                 )
@@ -181,25 +199,40 @@ impl Render for VisualizerView {
 }
 
 pub fn paint(
-    surface: VisualizerSurface,
+    options: RenderOptions,
     frame: &VisualizerFrame,
-    palette: VisualizerPalette,
+    sparks: &SparkPool,
     bounds: Bounds<Pixels>,
     window: &mut Window,
 ) {
     if frame.opacity <= 0.0 {
         return;
     }
+    let RenderOptions {
+        surface,
+        palette,
+        trailing,
+    } = options;
     match surface {
-        VisualizerSurface::Card(style) => match style {
-            MusicVisualizer::Glow => paint_glow(frame, palette, bounds, window),
-            MusicVisualizer::Off
-            | MusicVisualizer::Dots
-            | MusicVisualizer::Breathing
-            | MusicVisualizer::Sparks
-            | MusicVisualizer::Beam
-            | MusicVisualizer::Lava => {}
-        },
+        VisualizerSurface::Card(MusicVisualizer::Off | MusicVisualizer::Lava) => {}
+        VisualizerSurface::Card(style) => {
+            let stage = Stage::new(bounds, trailing);
+            match style {
+                MusicVisualizer::Dots if !frame.still => {
+                    styles::paint_dots(&stage, frame, palette, window);
+                }
+                MusicVisualizer::Breathing if !frame.still => {
+                    styles::paint_breathing(&stage, frame, palette, window);
+                }
+                MusicVisualizer::Sparks if !frame.still => {
+                    styles::paint_sparks(&stage, frame, sparks, palette, window);
+                }
+                MusicVisualizer::Beam if !frame.still => {
+                    styles::paint_beam(&stage, frame, palette, window);
+                }
+                _ => paint_card_light(frame, palette, bounds, 1.0, window),
+            }
+        }
         VisualizerSurface::Equalizer => paint_equalizer(frame, palette, bounds, window),
         VisualizerSurface::RowTint => {
             let core = Bounds::new(
@@ -237,10 +270,11 @@ fn soft_light(window: &mut Window, bounds: Bounds<Pixels>, color: Hsla, blur: f3
     );
 }
 
-fn paint_glow(
+fn paint_card_light(
     frame: &VisualizerFrame,
     palette: VisualizerPalette,
     bounds: Bounds<Pixels>,
+    strength: f32,
     window: &mut Window,
 ) {
     let clip = Bounds::new(
@@ -250,7 +284,7 @@ fn paint_glow(
     window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
         for i in 0..7 {
             let f = i as f32 / 6.0;
-            let energy = frame.at(f);
+            let energy = frame.at(f) * strength;
             let width = px(30.0 + energy * 34.0);
             let height = px(20.0 + energy * 30.0);
             let x = bounds.left() + px(14.0) + (bounds.size.width - px(28.0)).max(px(0.0)) * f;

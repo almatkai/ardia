@@ -14,15 +14,47 @@ pub struct VisualizerFrame {
     pub opacity: f32,
     pub fallback: bool,
     pub moving: bool,
+    pub still: bool,
+    pub seconds: f64,
 }
 
 impl VisualizerFrame {
     pub fn at(&self, position: f32) -> f32 {
-        let index = position.clamp(0.0, 1.0) * (BANDS - 1) as f32;
-        let low = index.floor() as usize;
-        let high = (low + 1).min(BANDS - 1);
-        self.bands[low] + (self.bands[high] - self.bands[low]) * index.fract()
+        between(&self.bands, position)
     }
+
+    pub fn peak_at(&self, position: f32) -> f32 {
+        between(&self.peaks, position)
+    }
+
+    pub fn mean(&self, from: f32, to: f32) -> f32 {
+        let first = ((from.clamp(0.0, 1.0) * BANDS as f32) as usize).min(BANDS - 1);
+        let last = ((to.clamp(0.0, 1.0) * BANDS as f32).ceil() as usize).max(first + 1);
+        self.bands[first..last].iter().sum::<f32>() / (last - first) as f32
+    }
+
+    pub fn softened(&self) -> Self {
+        const KERNEL: [f32; 5] = [0.0625, 0.25, 0.375, 0.25, 0.0625];
+        Self {
+            bands: std::array::from_fn(|i| {
+                KERNEL
+                    .iter()
+                    .enumerate()
+                    .map(|(k, weight)| {
+                        self.bands[(i + k).saturating_sub(2).min(BANDS - 1)] * weight
+                    })
+                    .sum()
+            }),
+            ..*self
+        }
+    }
+}
+
+fn between(levels: &[f32; BANDS], position: f32) -> f32 {
+    let index = position.clamp(0.0, 1.0) * (BANDS - 1) as f32;
+    let low = index.floor() as usize;
+    let high = (low + 1).min(BANDS - 1);
+    levels[low] + (levels[high] - levels[low]) * index.fract()
 }
 
 #[derive(Default)]
@@ -40,6 +72,8 @@ impl Smoothing {
             now.saturating_duration_since(last).as_secs_f32()
         });
         self.last = Some(now);
+        self.frame.seconds += f64::from(dt);
+        self.frame.still = reduced;
         let fresh = source
             .received
             .is_some_and(|at| now.saturating_duration_since(at) < STALE);
@@ -189,6 +223,30 @@ mod tests {
         assert!(!first.moving && !second.moving);
         assert!((first.average - 180.0 / 255.0).abs() < 0.001);
         assert_eq!(smoothing.step(Spectrum::default(), now, true).opacity, 0.0);
+    }
+
+    #[test]
+    fn softening_spreads_a_spike_without_adding_energy() {
+        let mut frame = VisualizerFrame::default();
+        frame.bands[10] = 1.0;
+        let soft = frame.softened();
+        assert_eq!(soft.bands[10], 0.375);
+        assert_eq!(soft.bands[9], soft.bands[11]);
+        assert!((soft.bands.iter().sum::<f32>() - 1.0).abs() < 0.0001);
+        let level = VisualizerFrame {
+            bands: [0.4; BANDS],
+            ..VisualizerFrame::default()
+        };
+        assert!(
+            level
+                .softened()
+                .bands
+                .iter()
+                .all(|band| (band - 0.4).abs() < 0.0001)
+        );
+        assert_eq!(frame.mean(0.0, 0.25), 0.0);
+        assert_eq!(frame.mean(0.25, 0.5), 0.125);
+        assert_eq!(frame.mean(1.0, 1.0), 0.0);
     }
 
     #[test]
