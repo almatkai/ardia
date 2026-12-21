@@ -303,50 +303,44 @@ pub(super) fn paint_lava(
 ) {
     let card = stage.card;
     let width = points(card.size.width);
-    let reach = Bounds::from_corners(
-        point(card.left(), card.top() - px(LAVA_REACH)),
-        point(card.right(), card.bottom()),
-    );
     stage.lit(window, |window| {
-        window.with_content_mask(Some(ContentMask { bounds: reach }), |window| {
+        soft_light(
+            window,
+            Bounds::new(
+                point(card.left() + px(LAVA_SIDE), card.top() - px(5.0)),
+                size(
+                    (card.size.width - px(2.0 * LAVA_SIDE)).max(px(0.0)),
+                    px(12.0),
+                ),
+            ),
+            palette
+                .at(0.0)
+                .opacity((0.32 + frame.average * 0.3) * frame.opacity),
+            9.0,
+        );
+        for i in 0..LAVA_DROPS {
+            let f = i as f32 / (LAVA_DROPS - 1) as f32;
+            let energy = frame.at(f);
+            let drop = drop_at(i, energy, width, frame.seconds);
+            let x = card.left() + px(drop.x);
+            let neck = drop.radius * 0.6;
             soft_light(
                 window,
-                Bounds::new(
-                    point(card.left() + px(LAVA_SIDE), card.top() - px(5.0)),
-                    size(
-                        (card.size.width - px(2.0 * LAVA_SIDE)).max(px(0.0)),
-                        px(12.0),
-                    ),
-                ),
+                circle(x, card.top() - px(drop.rise * 0.45), neck),
                 palette
-                    .at(0.0)
-                    .opacity((0.32 + frame.average * 0.3) * frame.opacity),
-                9.0,
+                    .at(drop.shade * 0.45)
+                    .opacity((0.22 + energy * 0.3) * frame.opacity),
+                neck * 1.4,
             );
-            for i in 0..LAVA_DROPS {
-                let f = i as f32 / (LAVA_DROPS - 1) as f32;
-                let energy = frame.at(f);
-                let drop = drop_at(i, energy, width, frame.seconds);
-                let x = card.left() + px(drop.x);
-                let neck = drop.radius * 0.6;
-                soft_light(
-                    window,
-                    circle(x, card.top() - px(drop.rise * 0.45), neck),
-                    palette
-                        .at(drop.shade * 0.45)
-                        .opacity((0.22 + energy * 0.3) * frame.opacity),
-                    neck * 1.4,
-                );
-                soft_light(
-                    window,
-                    circle(x, card.top() - px(drop.rise), drop.radius),
-                    palette
-                        .at(drop.shade)
-                        .opacity((0.38 + energy * 0.5) * frame.opacity),
-                    drop.radius * 0.7,
-                );
-            }
-        });
+            soft_light(
+                window,
+                circle(x, card.top() - px(drop.rise), drop.radius),
+                palette
+                    .at(drop.shade)
+                    .opacity((0.38 + energy * 0.5) * frame.opacity),
+                drop.radius * 0.7,
+            );
+        }
         paint_card_light(frame, palette, card, LAVA_CARD, window);
     });
 }

@@ -1763,6 +1763,12 @@ fn card(
     let fill = visible.then(|| surface(c, radius::panel(), step.want));
     let close_host = Arc::clone(c.host);
     let close_tab = tab_id.clone();
+    let button_slot = BUTTON + close_corner_inset() - TRAILING_INSET;
+    let title_slot = if wave && show_time_left {
+        button_slot * ramp(step.p, 0.0, 0.5)
+    } else {
+        button_slot
+    };
     let room = if trailing_time {
         div()
             .px(px(space::XS))
@@ -1828,12 +1834,13 @@ fn card(
                             div()
                                 .debug_selector(|| "sidebar-player-close-slot".into())
                                 .relative()
-                                .min_w(px(BUTTON + close_corner_inset() - TRAILING_INSET))
+                                .min_w(px(title_slot))
+                                .when(wave, |this| this.w(px(title_slot)))
                                 .h(px(BUTTON))
                                 .flex()
                                 .items_center()
                                 .justify_end()
-                                .child(div().invisible().child(room))
+                                .when(!wave, |this| this.child(div().invisible().child(room)))
                                 .child(
                                     div()
                                         .debug_selector(|| "sidebar-player-close".into())
@@ -1879,7 +1886,7 @@ fn card(
                         div()
                             .absolute()
                             .left(px(lead))
-                            .right(px(BUTTON + close_corner_inset() + TRAILING_INSET))
+                            .right(px(2.0 * TRAILING_INSET))
                             .top(px((top - column) / 2.0 + column - WAVE_HEIGHT))
                             .h(px(WAVE_HEIGHT))
                             .child(track_wave::track_wave(c, key, &tab, &session)),

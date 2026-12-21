@@ -168,11 +168,19 @@ fn music_visualizer_lava_paints_only_when_selected_and_fades_after_frames_stop(
         })
         .collect();
     assert_eq!(drops.len(), LAVA_LIGHTS);
+    let card_top = browser.update(cx, |_, window, _| card.top().scale(window.scale_factor()));
     for shadow in &drops {
         let mask = shadow.content_mask.bounds;
         assert!(
-            mask.top() >= reach.top() - ScaledPixels(0.5),
+            shadow.bounds.top() >= reach.top() - ScaledPixels(0.5),
             "drops stay within reach of the card"
+        );
+        assert!(
+            shadow.bounds.center().y >= card_top
+                || mask.top() < reach.top() - ScaledPixels(8.0)
+                    && mask.left() < reach.left() - ScaledPixels(0.5)
+                    && mask.right() > reach.right() + ScaledPixels(0.5),
+            "no straight cut through a drop at the card's edges"
         );
         assert!(
             mask.left() >= reach.left() - inset - ScaledPixels(0.5)
@@ -180,7 +188,6 @@ fn music_visualizer_lava_paints_only_when_selected_and_fades_after_frames_stop(
             "lava stays inside the sidebar"
         );
     }
-    let card_top = browser.update(cx, |_, window, _| card.top().scale(window.scale_factor()));
     assert!(
         drops
             .iter()
@@ -232,6 +239,10 @@ fn track_wave_shows_only_with_the_setting_and_a_known_duration(cx: &mut TestAppC
     assert!(wave.bottom() < card.bottom());
     assert!(card.contains(&wave.center()));
     assert!((time.right() - wave.right()).abs() < crate::scale::px(1.0));
+    assert!(
+        points(card.right() - wave.right()) < 10.0,
+        "nothing beside a playing waveform holds it short of the card's edge"
+    );
     assert!((points(plain_card.size.height) - ROW_HEIGHT).abs() < 0.5);
     assert!((points(card.size.height) - (ROW_HEIGHT + WAVE_ROW)).abs() < 0.5);
     assert!(
@@ -335,6 +346,29 @@ fn track_wave_records_only_played_positions_while_audio_arrives(cx: &mut TestApp
     assert_eq!(wave.recorded(), 2);
     assert!(wave.level(later).is_some_and(|level| level < 0.5));
     assert!((later + 1..track_wave::SLOTS).all(|slot| wave.level(slot).is_none()));
+}
+
+#[gpui::test]
+fn the_time_makes_room_for_the_play_button_while_paused(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let (browser, music) = playing_song(cx, Some(DURATION));
+    set(
+        &browser,
+        cx,
+        SettingsPatch::new().set("playerTrackWave", true),
+    );
+    let playing = browser.drawn(cx, "sidebar-player-wave");
+    let mut paused = song(Some(DURATION));
+    paused.playback = crate::media::session::Playback::Paused;
+    browser
+        .host
+        .set_now_playing(&music, Some(paused), crate::media::mini_player::now_ms());
+    browser.redraw(cx);
+    let card = browser.drawn(cx, "sidebar-player");
+    let time = browser.drawn(cx, "sidebar-player-time");
+    let wave = browser.drawn(cx, "sidebar-player-wave");
+    assert!(points(card.right() - time.right()) >= 24.0);
+    assert_eq!(wave.size.width, playing.size.width);
 }
 
 fn wave_columns(

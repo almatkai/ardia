@@ -35,6 +35,8 @@ const LIVE_SPREAD: f32 = 0.03;
 const FRESH: Duration = Duration::from_millis(300);
 const BLEND: f32 = 0.35;
 const LOW_BANDS: usize = 12;
+const PEAK_FLOOR: f32 = 0.35;
+const CONTRAST: f32 = 2.5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TrackKey(u64);
@@ -96,6 +98,10 @@ impl TrackWave {
             .copied()
             .unwrap_or(false)
             .then(|| self.levels[slot])
+    }
+
+    pub fn peak(&self) -> f32 {
+        self.levels.iter().copied().fold(PEAK_FLOOR, f32::max)
     }
 
     pub fn recorded(&self) -> usize {
@@ -172,6 +178,10 @@ pub fn loudness(bands: &[u8; BANDS]) -> f32 {
         slice.iter().map(|band| f32::from(*band)).sum::<f32>() / (slice.len() as f32 * 255.0)
     };
     (level(&bands[..LOW_BANDS]) * 1.25 + level(&bands[LOW_BANDS..]) * 0.6).min(1.0)
+}
+
+pub fn against_peak(level: f32, peak: f32) -> f32 {
+    (level / peak).clamp(0.0, 1.0).powf(CONTRAST)
 }
 
 fn live_loudness(frame: &VisualizerFrame) -> f32 {
@@ -445,15 +455,19 @@ fn paint_wave(painted: &Painted, bounds: gpui::Bounds<Pixels>, window: &mut Wind
     let left = f32::from(bounds.left());
     let span = f32::from(bounds.size.width);
     let snap = |x: f32| (x * scale).round() / scale;
+    let peak = painted.wave.peak();
     let live_level = if painted.live {
-        live_loudness(&painted.frame)
+        against_peak(live_loudness(&painted.frame), peak)
     } else {
         0.0
     };
     let head = painted.head;
     for i in 0..columns {
         let p = (i as f32 + 0.5) / columns as f32;
-        let base = painted.wave.shape(p).unwrap_or(FLAT);
+        let base = painted
+            .wave
+            .shape(p)
+            .map_or(FLAT, |level| against_peak(level, peak).max(FLAT));
         let level = if painted.live {
             let near = (-((head - p) / LIVE_SPREAD).powi(2)).exp() * painted.frame.opacity;
             base * (1.0 - near) + live_level.max(base * 0.6) * near
@@ -623,6 +637,20 @@ mod tests {
         assert!(loudness(&bass) > loudness(&highs));
         assert_eq!(loudness(&[0; BANDS]), 0.0);
         assert_eq!(loudness(&[255; BANDS]), 1.0);
+    }
+
+    #[test]
+    fn a_quiet_verse_draws_much_lower_than_the_loudest_part_of_its_track() {
+        let start = Instant::now();
+        let mut wave = TrackWave::default();
+        assert_eq!(wave.peak(), PEAK_FLOOR);
+        wave.record(0.1, 0.6, start);
+        wave.record(0.5, 0.9, start + Duration::from_millis(33));
+        assert_eq!(wave.peak(), 0.9);
+        assert_eq!(against_peak(0.9, wave.peak()), 1.0);
+        let verse = against_peak(0.6, wave.peak());
+        assert!(verse < 0.45 && verse > 0.25);
+        assert!(against_peak(0.05, PEAK_FLOOR) < 0.05);
     }
 
     #[test]
