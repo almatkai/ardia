@@ -1947,6 +1947,7 @@ mod tests {
                 path: "/usr/bin/ardia".into(),
                 identifier: "ardia".into(),
                 remember,
+                for_others: false,
                 deadline: 0.0,
                 asked_under: crate::counted::carried(),
             };
