@@ -28,6 +28,7 @@ pub mod subpages;
 pub mod sync_sheets;
 pub mod theme_section;
 pub mod updates;
+pub mod visualizer_previews;
 
 const RESULTS_LIST: &str = "settings:results";
 

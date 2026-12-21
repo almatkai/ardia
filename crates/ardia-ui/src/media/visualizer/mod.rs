@@ -316,11 +316,7 @@ fn paint_equalizer(
     let height = bounds.size.height.min(px(12.0));
     let origin = bounds.center() - point(width / 2.0, height / 2.0);
     for (i, at) in [0.05, 0.3, 0.55, 0.85].into_iter().enumerate() {
-        let level = if frame.fallback {
-            frame.average
-        } else {
-            frame.at(at)
-        };
+        let level = frame.at(at);
         let h = px(2.0) + (height - px(2.0)) * (level * 1.5).min(1.0);
         let bar = Bounds::new(
             point(

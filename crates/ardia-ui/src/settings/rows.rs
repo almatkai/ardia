@@ -182,6 +182,7 @@ pub enum Custom {
     HighContrast,
     AfterClosing,
     TabStripMode,
+    MusicVisualizer,
     CommandBarPlacement,
     CommandBarOnClick,
     BookmarksBar,
@@ -308,6 +309,7 @@ impl Row {
                         | Custom::TabLayout
                         | Custom::AfterClosing
                         | Custom::TabStripMode
+                        | Custom::MusicVisualizer
                         | Custom::CommandBarPlacement
                         | Custom::ShortcutList
                         | Custom::PluginList
@@ -979,17 +981,17 @@ pub const ROWS: &[Row] = &[
     row("tabs.playingNowAcrossProfiles", Tabs, "Tabs and Top Apps", "Keep Playing now across profiles", Toggle("playingNowAcrossProfiles"))
         .explains("Media playing in one profile shows in every profile's sidebar.")
         .keys("playing now now playing media card media controls sidebar player music spotify youtube spaces every profile"),
-    row("tabs.musicVisualizer", Tabs, "Tabs and Top Apps", "Music visualizer", Popup("musicVisualizer", &[("off", "Off"), ("glow", "Glow"), ("dots", "Dots"), ("breathing", "Breathing"), ("sparks", "Sparks"), ("beam", "Beam"), ("lava", "Lava")]))
-        .keys("music audio spectrum player glow"),
-    row("tabs.musicVisualizerColors", Tabs, "Tabs and Top Apps", "Visualizer colours", Popup("musicVisualizerColors", &[("space", "Space colour"), ("cover", "Cover art")]))
-        .keys("music audio spectrum palette artwork"),
-    row("tabs.playingTabEqualizer", Tabs, "Tabs and Top Apps", "Equalizer on the playing tab", Toggle("playingTabEqualizer"))
-        .keys("music audio spectrum speaker"),
-    row("tabs.playerTrackWave", Tabs, "Tabs and Top Apps", "Track waveform in the player", Toggle("playerTrackWave"))
-        .keys("music audio spectrum waveform"),
     row("tabs.videoUpscaling", Tabs, "Tabs and Top Apps", "Video upscaling", Toggle("videoUpscaling"))
         .says("Sharpens low-resolution video in the tab you're watching, on Apple silicon.")
         .keys("super resolution sharpen video quality"),
+    row("tabs.musicVisualizer", Tabs, "Music visualizer", "Music visualizer", Control::Custom(C::MusicVisualizer))
+        .keys("music audio spectrum player glow dots breathing sparks beam lava"),
+    row("tabs.musicVisualizerColors", Tabs, "Music visualizer", "Visualizer colours", Popup("musicVisualizerColors", &[("space", "Space colour"), ("cover", "Cover art")]))
+        .keys("music audio spectrum palette artwork"),
+    row("tabs.playingTabEqualizer", Tabs, "Music visualizer", "Equalizer on the playing tab", Toggle("playingTabEqualizer"))
+        .keys("music audio spectrum speaker"),
+    row("tabs.playerTrackWave", Tabs, "Music visualizer", "Track waveform in the player", Toggle("playerTrackWave"))
+        .keys("music audio spectrum waveform"),
     row("tabs.newTabOpens", Tabs, "New tabs", "New tab opens", Control::Custom(C::NewTabOpens))
         .says("Command Bar opens over the page when you press ⌘T, like Arc.")
         .keys("new tab page command bar cmd t"),

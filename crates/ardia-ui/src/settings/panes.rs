@@ -1752,6 +1752,48 @@ fn tab_strip_mode(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
     form_field(view, row, body)
 }
 
+fn music_visualizer(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
+    use crate::settings::visualizer_previews::{PER_ROW, STYLES, preview};
+    let current = view.state.settings.music_visualizer;
+    let gap = px(16.);
+    div()
+        .id(SharedString::from(format!("setting:{}", row.id)))
+        .debug_selector(move || format!("setting:{}", row.id))
+        .role(crate::primitives::a11y::Role::RadioGroup)
+        .rounded(px(GROUP_RADIUS))
+        .when(view.flashing(row.id), |this| {
+            this.bg(search_flash(&view.look.p).opacity(view.flash_glow(row.id)))
+        })
+        .flex()
+        .flex_col()
+        .gap(gap)
+        .children(STYLES.chunks(PER_ROW).map(|styles| {
+            div()
+                .flex()
+                .gap(gap)
+                .children(styles.iter().map(|(style, title)| {
+                    picture_card(
+                        view,
+                        Card {
+                            id: SharedString::from(format!("card:{}:{}", row.id, style.key())),
+                            title,
+                            caption: SharedString::default(),
+                            selected: *style == current,
+                            height: PICTURE_LARGE,
+                            picture: preview(&view.look.p, *style),
+                            msg: if *style == current {
+                                Msg::Noop
+                            } else {
+                                set("musicVisualizer", style.key())
+                            },
+                        },
+                    )
+                }))
+                .children((styles.len()..PER_ROW).map(|_| div().flex_1().min_w_0()))
+        }))
+        .into_any_element()
+}
+
 pub const CONTAINER_INDICATORS: [(&str, &str, &str); 3] = [
     ("tint", "Tint", "The tab takes on the container color."),
     ("lines", "Lines", "A colored line marks the tab."),
@@ -3289,6 +3331,7 @@ fn custom_control(view: &SettingsWindowView, row: &'static Row, which: Custom) -
         | Custom::Buttons
         | Custom::AfterClosing
         | Custom::TabStripMode
+        | Custom::MusicVisualizer
         | Custom::CommandBarPlacement
         | Custom::ShortcutList
         | Custom::PluginList
@@ -3616,6 +3659,7 @@ fn standalone(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
         Control::Custom(Custom::TabLayout) => tab_layout(view, row),
         Control::Custom(Custom::AfterClosing) => after_closing(view, row),
         Control::Custom(Custom::TabStripMode) => tab_strip_mode(view, row),
+        Control::Custom(Custom::MusicVisualizer) => music_visualizer(view, row),
         Control::Custom(Custom::CommandBarPlacement) => command_bar_placement(view, row),
         Control::Custom(Custom::ShortcutList) => shortcut_list(view),
         Control::Custom(Custom::PluginList) => plugin_list(view, row),

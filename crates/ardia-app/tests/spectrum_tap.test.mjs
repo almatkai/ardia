@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = readFileSync(process.env.SPECTRUM_TAP_PATH || new URL("../src/media/spectrum_tap.js", import.meta.url), "utf8");
 
-function page({ denied = false, contextMissing = false, captureMissing = false, emptyStream = false, protectedMedia = false, playing = true, frameMedia = false } = {}) {
+function page({ denied = false, contextMissing = false, captureMissing = false, emptyStream = false, protectedMedia = false, playing = true, frameMedia = false, detached = false } = {}) {
   const state = { level: 160, contexts: [], captures: [], connections: [], disconnected: 0, stopped: 0, closed: 0, resumed: 0, forbidden: 0, bins: null };
   const intervals = new Map();
   class EventTarget {
@@ -93,8 +93,11 @@ function page({ denied = false, contextMissing = false, captureMissing = false, 
     document.media = [small, muted];
     document.frames = [new HTMLIFrameElement(child), new HTMLIFrameElement(null)];
   }
+  if (detached) document.media = [muted];
   const listeners = document.listeners;
+  if (detached) muted._paused = true;
   const sandbox = {
+    WeakRef,
     document, Document, EventTarget, Element, HTMLMediaElement, HTMLIFrameElement,
     AudioContext: contextMissing ? undefined : AudioContext, AudioNode, AnalyserNode, MediaStream, MediaStreamTrack,
     setInterval(fn, ms) { assert.ok(ms >= 30 && ms <= 35); const id = intervals.size + 1; intervals.set(id, fn); return id; },
@@ -118,12 +121,12 @@ test("isolated spectrum captures only the largest audible element without changi
   assert.equal(state.forbidden, 0);
   assert.equal(large.paused, false);
   assert.equal(large.volume, 1);
-  assert.deepEqual(read(), { seq: 1, state: "ok", b: Array(32).fill(160) });
+  assert.deepEqual(read(), { seq: 1, state: "ok", b: Array(32).fill(160), lost: false });
   tick();
   assert.equal(read().seq, 2);
   state.level = 0;
   tick();
-  assert.deepEqual(read(), { seq: 3, state: "silent", b: Array(32).fill(0) });
+  assert.deepEqual(read(), { seq: 3, state: "silent", b: Array(32).fill(0), lost: false });
   tick(); tick();
   assert.equal(read().seq, 3, "one final silent frame, not repeated zeros");
   sandbox.__ardiaSpectrumStop();
@@ -211,7 +214,7 @@ test("isolated spectrum starts silent and reinstallation replaces and releases t
   silent.sandbox.__ardiaSpectrumStop();
   const { state, install, sandbox, intervals, listeners } = page();
   const before = Object.keys(sandbox).filter((key) => key.startsWith("__ardia"));
-  assert.deepEqual(before.sort(), ["__ardiaSpectrumRead", "__ardiaSpectrumStop"]);
+  assert.deepEqual(before.sort(), ["__ardiaSpectrumAdopt", "__ardiaSpectrumRead", "__ardiaSpectrumStop"]);
   assert.equal(install(), true);
   assert.equal(state.closed, 1);
   assert.equal(state.stopped, 2);
@@ -219,4 +222,39 @@ test("isolated spectrum starts silent and reinstallation replaces and releases t
   assert.equal(listeners.get("play").length, 1);
   sandbox.__ardiaSpectrumStop();
   assert.equal(listeners.get("play").length, 0);
+});
+
+test("isolated spectrum asks for a player the page keeps out of the document and follows it once adopted", () => {
+  const { sandbox, state, large, read, tick, install } = page({ detached: true });
+  assert.equal(read().lost, true);
+  assert.equal(state.captures.length, 0);
+  assert.equal(sandbox.__ardiaSpectrumAdopt({}), false);
+  assert.equal(sandbox.__ardiaSpectrumAdopt(large), true);
+  assert.equal(sandbox.__ardiaSpectrumAdopt(large), false, "adopted once");
+  assert.equal(state.captures[0], large);
+  tick();
+  assert.equal(read().state, "ok");
+  assert.equal(read().lost, false);
+  large._paused = true;
+  large.dispatch("pause");
+  assert.equal(read().lost, true);
+  large._paused = false;
+  large.dispatch("play");
+  assert.equal(read().lost, false);
+  sandbox.__ardiaSpectrumStop();
+  assert.equal(large.listeners.get("play").length, 0);
+  assert.equal(sandbox.__ardiaSpectrumAdopt, undefined);
+  const captures = state.captures.length;
+  assert.equal(install(), true);
+  assert.equal(state.captures.length, captures + 1, "a restart keeps the player without another search");
+  assert.equal(read().lost, false);
+  sandbox.__ardiaSpectrumStop();
+});
+
+test("a muted player is not reported as lost", () => {
+  const { sandbox, read, large } = page({ detached: true });
+  large._muted = true;
+  sandbox.__ardiaSpectrumAdopt(large);
+  assert.equal(read().lost, false);
+  sandbox.__ardiaSpectrumStop();
 });

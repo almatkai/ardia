@@ -6,11 +6,10 @@ use gpui::{Bounds, Pixels, ScaledPixels, TestAppContext};
 
 use super::support::{Browser, SteppedClock};
 use crate::UiHost;
-use crate::media::session::{MediaAction, NowPlaying};
+use crate::media::session::NowPlaying;
 use crate::media::sidebar_player::ROW_HEIGHT;
 use crate::media::track_wave::{self, TrackKey, WAVE_HEIGHT, WAVE_ROW};
 use crate::media::visualizer::styles::{LAVA_DROPS, LAVA_LIGHTS, LAVA_REACH};
-use crate::mock::HostCall;
 use crate::scale::points;
 use crate::sidebar::motion_clock;
 
@@ -279,42 +278,48 @@ fn track_wave_hides_for_live_streams_and_keeps_todays_layout(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-fn clicking_the_track_wave_seeks_to_that_point_and_hovering_shows_its_time(
-    cx: &mut TestAppContext,
-) {
+fn opening_the_card_leaves_one_seek_bar_and_keeps_recording_the_track(cx: &mut TestAppContext) {
     let _clock = SteppedClock::start();
     let (browser, music) = playing_song(cx, Some(DURATION));
-    let front = browser.active();
+    browser.redraw(cx);
+    let hover = |browser: &Browser, cx: &mut TestAppContext, at: gpui::Point<Pixels>| {
+        let mut visual = browser.visual(cx);
+        visual.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        visual.run_until_parked();
+        for _ in 0..40 {
+            motion_clock::advance(Duration::from_millis(16));
+            browser.redraw(cx);
+        }
+    };
+    let away = gpui::point(crate::scale::px(900.0), crate::scale::px(300.0));
+    let inside = browser.drawn(cx, "sidebar-player").center();
+    hover(&browser, cx, inside);
+    let plain = browser.drawn(cx, "sidebar-player");
+    hover(&browser, cx, away);
     set(
         &browser,
         cx,
         SettingsPatch::new().set("playerTrackWave", true),
     );
-    let wave = browser.drawn(cx, "sidebar-player-wave");
-    let at = gpui::point(wave.left() + wave.size.width * 0.25, wave.center().y);
-    let mut visual = browser.visual(cx);
-    visual.simulate_mouse_move(at, None, gpui::Modifiers::none());
-    visual.run_until_parked();
+    let resting = browser.drawn(cx, "sidebar-player");
+    assert!(browser.bounds(cx, "sidebar-player-wave").is_some());
+    let inside = browser.drawn(cx, "sidebar-player-wave").center();
+    hover(&browser, cx, inside);
+    assert!(browser.bounds(cx, "sidebar-player-wave").is_none());
+    assert!(browser.bounds(cx, "sidebar-player-time").is_none());
+    assert_eq!(
+        browser.drawn(cx, "sidebar-player"),
+        plain,
+        "an open card is the same with and without the waveform"
+    );
+    feed(&browser, &music, 200);
     browser.redraw(cx);
-    assert!(browser.bounds(cx, "sidebar-player-wave-tip").is_some());
-    let wave = browser.drawn(cx, "sidebar-player-wave");
-    let at = gpui::point(wave.left() + wave.size.width * 0.25, wave.center().y);
-    browser.click_at(cx, at);
-    let seeks: Vec<f64> = browser
-        .host
-        .calls()
-        .into_iter()
-        .filter_map(|call| match call {
-            HostCall::MediaAction {
-                tab,
-                action: MediaAction::SeekTo(to),
-            } if tab == music => Some(to),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(seeks.len(), 1, "one click seeks once");
-    assert!((seeks[0] - DURATION * 0.25).abs() < DURATION / 200.0);
-    assert_eq!(browser.active(), front, "seeking never switches tabs");
+    let key = TrackKey::of(&music, &song(Some(DURATION)));
+    assert!(track_wave::with_book(|book| book.get(key).is_some()));
+    hover(&browser, cx, away);
+    assert!(browser.bounds(cx, "sidebar-player-wave").is_some());
+    assert!(browser.bounds(cx, "sidebar-player-time").is_some());
+    assert_eq!(browser.drawn(cx, "sidebar-player"), resting);
 }
 
 #[gpui::test]
@@ -435,9 +440,7 @@ fn track_wave_mixes_live_audio_near_the_playhead_and_pulses_with_bass(cx: &mut T
 }
 
 #[gpui::test]
-fn track_wave_with_reduce_motion_still_draws_and_seeks_without_pulse_or_live_region(
-    cx: &mut TestAppContext,
-) {
+fn track_wave_with_reduce_motion_still_draws_without_pulse_or_live_region(cx: &mut TestAppContext) {
     let _clock = SteppedClock::start();
     cx.update(|cx| cx.set_reduce_motion(true));
     let (browser, music) = playing_song(cx, Some(DURATION));
@@ -457,22 +460,5 @@ fn track_wave_with_reduce_motion_still_draws_and_seeks_without_pulse_or_live_reg
     assert!(browser.bounds(cx, "sidebar-player-wave").is_some());
     assert!(near_head_height(&browser, cx) <= 2.0 + 0.1);
     assert_eq!(playhead_side(&browser, cx), resting, "no pulse");
-    let wave = browser.drawn(cx, "sidebar-player-wave");
-    let mut visual = browser.visual(cx);
-    visual.simulate_mouse_move(wave.center(), None, gpui::Modifiers::none());
-    visual.run_until_parked();
-    browser.redraw(cx);
-    let wave = browser.drawn(cx, "sidebar-player-wave");
-    browser.click_at(
-        cx,
-        gpui::point(wave.left() + wave.size.width * 0.5, wave.center().y),
-    );
-    assert!(browser.host.calls().into_iter().any(|call| matches!(
-        call,
-        HostCall::MediaAction {
-            tab,
-            action: MediaAction::SeekTo(to),
-        } if tab == music && (to - DURATION * 0.5).abs() < DURATION / 200.0
-    )));
     cx.update(|cx| cx.set_reduce_motion(false));
 }

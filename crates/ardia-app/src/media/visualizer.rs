@@ -1,4 +1,5 @@
 mod cdp;
+mod detached;
 #[cfg(test)]
 mod tests;
 

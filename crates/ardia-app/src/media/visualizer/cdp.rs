@@ -12,7 +12,14 @@ pub(super) const INSTALL: &str = include_str!("../spectrum_tap.js");
 pub(super) const READ: &str = "globalThis.__ardiaSpectrumRead?.() ?? null";
 pub(super) const STOP: &str = "globalThis.__ardiaSpectrumStop?.(); true";
 pub(super) const POLL_EVERY: Duration = Duration::from_millis(33);
+pub(super) const MOST_LATE: usize = 25;
 const WORLD: &str = "ardia-music-spectrum";
+pub(super) const SEARCH_AFTER: [Duration; 4] = [
+    Duration::from_millis(500),
+    Duration::from_secs(3),
+    Duration::from_secs(10),
+    Duration::from_secs(30),
+];
 const DEADLINE: Duration = crate::page_script::EVALUATE_DEADLINE;
 
 async fn open_world(engine: &dyn BrowserEngine, tab: EngineTabId) -> Option<i64> {
@@ -36,6 +43,7 @@ async fn open_world(engine: &dyn BrowserEngine, tab: EngineTabId) -> Option<i64>
 enum Evaluation {
     Value(Value),
     Gone,
+    Late,
     Failed,
 }
 
@@ -67,6 +75,8 @@ async fn evaluate(
                     || text.contains("not found"))
             {
                 Evaluation::Gone
+            } else if text.contains("timed out") {
+                Evaluation::Late
             } else {
                 Evaluation::Failed
             }
@@ -125,6 +135,9 @@ pub(super) async fn run(
     let mut previous = None;
     let mut reinstalls = 0;
     let mut terminal = false;
+    let mut lost_since = None;
+    let mut searches = 0;
+    let mut late = 0;
     loop {
         if terminal {
             let _ = canceled.await;
@@ -155,6 +168,11 @@ pub(super) async fn run(
                     context = None;
                     continue;
                 }
+                Evaluation::Late if late < MOST_LATE => {
+                    late += 1;
+                    context = None;
+                    continue;
+                }
                 _ => {
                     unavailable(channel);
                     terminal = true;
@@ -174,8 +192,28 @@ pub(super) async fn run(
         };
         match polled {
             Evaluation::Value(value) if !value.is_null() => {
+                late = 0;
                 consume(channel, &value, &mut previous);
+                if value.get("lost").and_then(Value::as_bool) == Some(true) {
+                    let since = *lost_since.get_or_insert_with(|| clock.now());
+                    let waited = clock.now().saturating_duration_since(since);
+                    if SEARCH_AFTER
+                        .get(searches)
+                        .is_some_and(|after| waited >= *after)
+                    {
+                        searches += 1;
+                        let adopted = super::detached::adopt(engine, tab, world).fuse();
+                        futures::pin_mut!(adopted);
+                        futures::select_biased! {
+                            _ = canceled => break,
+                            () = adopted => {},
+                        }
+                    }
+                } else {
+                    lost_since = None;
+                }
             }
+            Evaluation::Late if late < MOST_LATE => late += 1,
             Evaluation::Gone | Evaluation::Value(Value::Null) if reinstalls == 0 => {
                 reinstalls += 1;
                 context = None;

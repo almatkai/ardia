@@ -1,26 +1,21 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ardia_state::TabId;
 use ardia_state::tabs::Tab;
 use gpui::{
-    AnyElement, App, BoxShadow, ClickEvent, Context, Corners, Entity, Hsla, InteractiveElement,
-    IntoElement, MouseButton, MouseMoveEvent, ParentElement, Pixels, Render, RenderOnce,
-    SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point, size,
+    AnyElement, App, BoxShadow, Context, Corners, Entity, Hsla, IntoElement, ParentElement, Pixels,
+    Render, RenderOnce, SharedString, Styled, Window, canvas, div, point, size,
 };
 
-use crate::HostCommand;
-use crate::host::UiHost;
 use crate::host_data::{HostLink, HostTopics};
-use crate::media::mini_player::{now_ms, tabular_label};
-use crate::media::session::{MediaAction, NowPlaying, Session, format_time};
+use crate::media::mini_player::now_ms;
+use crate::media::session::{NowPlaying, Session, format_time};
 use crate::media::visualizer::motion::{Smoothing, VisualizerFrame};
 use crate::media::visualizer::palette::VisualizerPalette;
 use crate::media::visualizer::spectrum::{BANDS, SpectrumChannel};
-use crate::primitives::a11y::{Accessible, Role};
 use crate::scale::px;
 use crate::window::chrome::Chrome;
 
@@ -198,14 +193,6 @@ pub fn shown(c: &Chrome, tab: &TabId, session: &Session) -> bool {
             .is_some_and(|duration| duration.is_finite() && duration > 0.0)
 }
 
-pub fn fraction_at(bounds: gpui::Bounds<Pixels>, x: Pixels) -> f32 {
-    let width = f32::from(bounds.size.width);
-    if width <= 0.0 {
-        return 0.0;
-    }
-    ((f32::from(x) - f32::from(bounds.origin.x)) / width).clamp(0.0, 1.0)
-}
-
 pub fn time_label(session: &Session) -> String {
     format!(
         "-{}",
@@ -215,7 +202,6 @@ pub fn time_label(session: &Session) -> String {
 
 #[derive(Clone, Debug, PartialEq)]
 struct WaveOptions {
-    tab: TabId,
     key: TrackKey,
     now: NowPlaying,
     palette: VisualizerPalette,
@@ -230,10 +216,8 @@ pub fn track_wave(c: &Chrome, key: &str, tab: &Tab, session: &Session) -> AnyEle
             tab.id.as_str(),
             channel.is_some()
         )),
-        host: Arc::clone(c.host),
         channel,
         options: WaveOptions {
-            tab: tab.id.clone(),
             key: TrackKey::of(&tab.id, &session.now),
             now: session.now.clone(),
             palette: crate::media::visualizer::palette_for(c, tab),
@@ -250,7 +234,6 @@ pub fn track_wave(c: &Chrome, key: &str, tab: &Tab, session: &Session) -> AnyEle
 #[derive(IntoElement)]
 struct TrackWaveSlot {
     id: SharedString,
-    host: Arc<dyn UiHost>,
     channel: Option<Arc<SpectrumChannel>>,
     options: WaveOptions,
 }
@@ -258,7 +241,6 @@ struct TrackWaveSlot {
 impl RenderOnce for TrackWaveSlot {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let options = self.options;
-        let host = self.host;
         let channel = self.channel;
         let initial = options.clone();
         let view: Entity<TrackWaveView> = window.use_keyed_state(self.id, cx, move |window, cx| {
@@ -274,12 +256,9 @@ impl RenderOnce for TrackWaveSlot {
                 },
             );
             TrackWaveView {
-                host,
                 channel,
                 options: initial,
                 smoothing: Smoothing::default(),
-                hover: None,
-                bounds: Rc::new(Cell::new(gpui::Bounds::default())),
                 _link: link,
             }
         });
@@ -294,12 +273,9 @@ impl RenderOnce for TrackWaveSlot {
 }
 
 struct TrackWaveView {
-    host: Arc<dyn UiHost>,
     channel: Option<Arc<SpectrumChannel>>,
     options: WaveOptions,
     smoothing: Smoothing,
-    hover: Option<f32>,
-    bounds: Rc<Cell<gpui::Bounds<Pixels>>>,
     _link: HostLink,
 }
 
@@ -362,84 +338,16 @@ impl Render for TrackWaveView {
             palette: self.options.palette,
             unplayed: self.options.unplayed,
         };
-        let recorded = Rc::clone(&self.bounds);
-        let tab = self.options.tab.clone();
-        let value = format!("{} / {}", format_time(position), format_time(duration));
-        let tip = self.hover.map(|hover| {
-            let width = f32::from(self.bounds.get().size.width);
-            let x =
-                (hover * width).clamp(16.0_f32.min(width / 2.0), (width - 16.0).max(width / 2.0));
-            div()
-                .absolute()
-                .left(gpui::px(x))
-                .bottom(px(WAVE_HEIGHT + 2.0))
-                .w(px(0.0))
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .debug_selector(|| "sidebar-player-wave-tip".into())
-                        .flex_none()
-                        .px(px(5.0))
-                        .py(px(1.0))
-                        .rounded(px(5.0))
-                        .bg(gpui::hsla(220.0 / 360.0, 0.37, 0.06, 0.85))
-                        .child(tabular_label(
-                            format_time(f64::from(hover) * duration),
-                            10.0,
-                            13.0,
-                            Hsla::white(),
-                        )),
-                )
-        });
-        div()
-            .id("track-wave")
-            .debug_selector(|| "sidebar-player-wave".into())
-            .a11y(Role::Slider, "Track position")
-            .aria_value(value)
-            .aria_numeric_value(position)
-            .aria_min_numeric_value(0.0)
-            .aria_max_numeric_value(duration)
-            .absolute()
-            .inset_0()
-            .cursor_pointer()
-            .child(
-                canvas(
-                    move |bounds, _, _| recorded.set(bounds),
-                    move |bounds, _, window, _| {
-                        if window.is_visible() {
-                            paint_wave(&painted, bounds, window);
-                        }
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
-            .children(tip)
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                let hover = Some(fraction_at(this.bounds.get(), event.position.x));
-                if this.hover != hover {
-                    this.hover = hover;
-                    cx.notify();
+        canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                if window.is_visible() {
+                    paint_wave(&painted, bounds, window);
                 }
-            }))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !*hovered && this.hover.take().is_some() {
-                    cx.notify();
-                }
-            }))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                if matches!(event, ClickEvent::Keyboard(_)) || duration <= 0.0 {
-                    return;
-                }
-                let fraction = fraction_at(this.bounds.get(), event.position().x);
-                this.host.send(HostCommand::Media(
-                    tab.clone(),
-                    MediaAction::SeekTo(f64::from(fraction) * duration),
-                ));
-            }))
+            },
+        )
+        .absolute()
+        .size_full()
     }
 }
 
@@ -651,16 +559,5 @@ mod tests {
         let verse = against_peak(0.6, wave.peak());
         assert!(verse < 0.45 && verse > 0.25);
         assert!(against_peak(0.05, PEAK_FLOOR) < 0.05);
-    }
-
-    #[test]
-    fn a_position_maps_linearly_across_the_wave() {
-        let bounds = gpui::Bounds::new(
-            point(gpui::px(100.0), gpui::px(0.0)),
-            size(gpui::px(200.0), gpui::px(16.0)),
-        );
-        assert_eq!(fraction_at(bounds, gpui::px(150.0)), 0.25);
-        assert_eq!(fraction_at(bounds, gpui::px(50.0)), 0.0);
-        assert_eq!(fraction_at(bounds, gpui::px(400.0)), 1.0);
     }
 }
