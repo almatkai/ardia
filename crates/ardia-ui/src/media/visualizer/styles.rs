@@ -23,6 +23,17 @@ const DOT_ROWS: usize = 24;
 const BEAM_WIDTH: f32 = 70.0 / 224.0;
 const BEAM_REACH: f32 = 0.5 + 10.0 / 224.0;
 
+pub(crate) const LAVA_DROPS: usize = 7;
+pub(crate) const LAVA_REACH: f32 = 110.0;
+#[cfg(test)]
+pub(crate) const LAVA_LIGHTS: usize = 1 + 2 * LAVA_DROPS + CARD_LIGHTS;
+#[cfg(test)]
+const CARD_LIGHTS: usize = 7;
+const LAVA_SIDE: f32 = 6.0;
+const LAVA_EDGE: f32 = 22.0;
+const LAVA_DRIFT: f32 = 6.0;
+const LAVA_CARD: f32 = 0.6;
+
 pub(super) struct Stage {
     card: Bounds<Pixels>,
     left: Pixels,
@@ -261,6 +272,92 @@ pub(super) fn paint_dots(
     });
 }
 
+struct Drop {
+    x: f32,
+    rise: f32,
+    radius: f32,
+    shade: f32,
+}
+
+fn drop_at(i: usize, energy: f32, width: f32, seconds: f64) -> Drop {
+    let f = i as f32 / (LAVA_DROPS - 1) as f32;
+    let phase = i as f64 * 2.399;
+    let speed = 0.25 + ((i * 37) % 10) as f64 * 0.035;
+    let radius = (6.0 + energy * 11.0 - f * 2.0).max(4.0);
+    let swell = 0.5 + 0.5 * (seconds * speed + phase).sin() as f32;
+    let rise = (6.0 + swell * (LAVA_REACH - 30.0) * (0.3 + 0.7 * energy)).min(LAVA_REACH - radius);
+    let span = (width - 2.0 * LAVA_EDGE).max(0.0);
+    Drop {
+        x: LAVA_EDGE + span * f + (seconds * 0.6 + phase).sin() as f32 * LAVA_DRIFT,
+        rise,
+        radius,
+        shade: (rise / LAVA_REACH).clamp(0.0, 1.0),
+    }
+}
+
+pub(super) fn paint_lava(
+    stage: &Stage,
+    frame: &VisualizerFrame,
+    palette: VisualizerPalette,
+    window: &mut Window,
+) {
+    let card = stage.card;
+    let width = points(card.size.width);
+    let reach = Bounds::from_corners(
+        point(card.left(), card.top() - px(LAVA_REACH)),
+        point(card.right(), card.bottom()),
+    );
+    stage.lit(window, |window| {
+        window.with_content_mask(Some(ContentMask { bounds: reach }), |window| {
+            soft_light(
+                window,
+                Bounds::new(
+                    point(card.left() + px(LAVA_SIDE), card.top() - px(5.0)),
+                    size(
+                        (card.size.width - px(2.0 * LAVA_SIDE)).max(px(0.0)),
+                        px(12.0),
+                    ),
+                ),
+                palette
+                    .at(0.0)
+                    .opacity((0.32 + frame.average * 0.3) * frame.opacity),
+                9.0,
+            );
+            for i in 0..LAVA_DROPS {
+                let f = i as f32 / (LAVA_DROPS - 1) as f32;
+                let energy = frame.at(f);
+                let drop = drop_at(i, energy, width, frame.seconds);
+                let x = card.left() + px(drop.x);
+                let neck = drop.radius * 0.6;
+                soft_light(
+                    window,
+                    circle(x, card.top() - px(drop.rise * 0.45), neck),
+                    palette
+                        .at(drop.shade * 0.45)
+                        .opacity((0.22 + energy * 0.3) * frame.opacity),
+                    neck * 1.4,
+                );
+                soft_light(
+                    window,
+                    circle(x, card.top() - px(drop.rise), drop.radius),
+                    palette
+                        .at(drop.shade)
+                        .opacity((0.38 + energy * 0.5) * frame.opacity),
+                    drop.radius * 0.7,
+                );
+            }
+        });
+        paint_card_light(frame, palette, card, LAVA_CARD, window);
+    });
+}
+
+fn circle(x: Pixels, y: Pixels, radius: f32) -> Bounds<Pixels> {
+    Bounds::new(
+        point(x - px(radius), y - px(radius)),
+        size(px(radius * 2.0), px(radius * 2.0)),
+    )
+}
+
 fn dot_alpha(row: usize) -> f32 {
     0.85 * (1.0 - row as f32 / DOT_ROWS as f32).max(0.0).powf(1.6)
 }
@@ -310,6 +407,34 @@ mod tests {
         let exhale = breath(0.1, std::f64::consts::PI * 1.5 / 1.3);
         assert!(inhale.up > exhale.up + 20.0 && inhale.alpha > exhale.alpha);
         assert!(breath(1.0, 0.0).up < 270.0 && breath(1.0, 0.0).alpha < 0.8);
+    }
+
+    #[test]
+    fn louder_lava_drops_are_bigger_and_rise_higher_but_stay_in_reach() {
+        for i in 0..LAVA_DROPS {
+            for seconds in [0.0, 1.3, 7.7, 42.0] {
+                let quiet = drop_at(i, 0.05, 200.0, seconds);
+                let loud = drop_at(i, 0.95, 200.0, seconds);
+                assert!(loud.radius > quiet.radius);
+                assert!(loud.rise >= quiet.rise);
+                assert!(loud.rise + loud.radius <= LAVA_REACH);
+                assert!(loud.shade >= quiet.shade);
+            }
+        }
+        assert!(drop_at(0, 0.5, 200.0, 0.0).x < drop_at(LAVA_DROPS - 1, 0.5, 200.0, 0.0).x);
+    }
+
+    #[test]
+    fn each_lava_drop_rises_and_falls_on_its_own_clock() {
+        let rises = |seconds: f64| {
+            (0..LAVA_DROPS)
+                .map(|i| drop_at(i, 0.5, 200.0, seconds).rise)
+                .collect::<Vec<_>>()
+        };
+        let early = rises(0.0);
+        let later = rises(3.0);
+        assert!(early.iter().zip(&later).all(|(a, b)| (a - b).abs() > 0.01));
+        assert!(early.windows(2).any(|pair| (pair[0] - pair[1]).abs() > 1.0));
     }
 
     #[test]

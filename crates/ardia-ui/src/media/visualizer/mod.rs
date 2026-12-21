@@ -172,9 +172,8 @@ impl Render for VisualizerView {
             VisualizerSurface::Card(MusicVisualizer::Breathing) => "music-visualizer-breathing",
             VisualizerSurface::Card(MusicVisualizer::Sparks) => "music-visualizer-sparks",
             VisualizerSurface::Card(MusicVisualizer::Beam) => "music-visualizer-beam",
-            VisualizerSurface::Card(MusicVisualizer::Off | MusicVisualizer::Lava) => {
-                "music-visualizer-pending"
-            }
+            VisualizerSurface::Card(MusicVisualizer::Lava) => "music-visualizer-lava",
+            VisualizerSurface::Card(MusicVisualizer::Off) => "music-visualizer-pending",
             VisualizerSurface::Equalizer => "playing-tab-equalizer",
             VisualizerSurface::RowTint => "playing-tab-tint",
         };
@@ -214,7 +213,7 @@ pub fn paint(
         trailing,
     } = options;
     match surface {
-        VisualizerSurface::Card(MusicVisualizer::Off | MusicVisualizer::Lava) => {}
+        VisualizerSurface::Card(MusicVisualizer::Off) => {}
         VisualizerSurface::Card(style) => {
             let stage = Stage::new(bounds, trailing);
             match style {
@@ -229,6 +228,9 @@ pub fn paint(
                 }
                 MusicVisualizer::Beam if !frame.still => {
                     styles::paint_beam(&stage, frame, palette, window);
+                }
+                MusicVisualizer::Lava if !frame.still => {
+                    styles::paint_lava(&stage, frame, palette, window);
                 }
                 _ => paint_card_light(frame, palette, bounds, 1.0, window),
             }
