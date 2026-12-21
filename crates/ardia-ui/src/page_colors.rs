@@ -31,9 +31,14 @@ pub fn wanted(state: &BrowserState, window: &str) -> Option<TabId> {
 
 pub fn settle_target(state: &BrowserState, window: &str) -> Option<(u64, TabId)> {
     let wanted_here = state.page_colors(window).is_some();
-    let seen = state
-        .active_tab(window)
-        .map(|tab| (tab.id.clone(), tab.url.clone(), tab.live.loading, wanted_here));
+    let seen = state.active_tab(window).map(|tab| {
+        (
+            tab.id.clone(),
+            tab.url.clone(),
+            tab.live.loading,
+            wanted_here,
+        )
+    });
     let changed = WATCH.with(|watch| {
         let mut watch = watch.borrow_mut();
         let entry = watch.entry(window.to_owned()).or_insert((None, 0));
