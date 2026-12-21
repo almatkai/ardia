@@ -21,6 +21,7 @@ use crate::media::mini_player::{
     toggle_mute,
 };
 use crate::media::session::{MediaAction, Session, format_time, transport_icons};
+use crate::media::track_wave::{self, WAVE_HEIGHT, WAVE_ROW};
 use crate::media::volume::{
     PillLook, VolumePill, pill_held, pill_openness, prune_pills, volume_dragging,
 };
@@ -41,6 +42,7 @@ const ROW_INSET: f32 = space::S;
 const TRAILING_INSET: f32 = space::XS;
 const ART: f32 = 28.0;
 const LIVE_DOT: f32 = 6.0;
+const MUTED_GLYPH: f32 = 13.0;
 const BUTTON: f32 = 24.0;
 
 pub fn close_corner_inset() -> f32 {
@@ -544,11 +546,25 @@ impl gpui::Element for OnSlot {
     }
 }
 
-fn card_height(p: f32, slot_expanded: bool) -> f32 {
-    if slot_expanded {
-        EXPANDED_HEIGHT
+pub fn top_row(wave: bool) -> f32 {
+    if wave {
+        ROW_HEIGHT + WAVE_ROW
     } else {
-        ROW_HEIGHT + GROWTH * p
+        ROW_HEIGHT
+    }
+}
+
+fn leads_wave(c: &Chrome, players: &[Player]) -> bool {
+    players
+        .first()
+        .is_some_and(|(tab, _, session)| track_wave::shown(c, tab, session))
+}
+
+fn card_height(top: f32, p: f32, slot_expanded: bool) -> f32 {
+    if slot_expanded {
+        top + GROWTH
+    } else {
+        top + GROWTH * p
     }
 }
 
@@ -598,8 +614,8 @@ fn stack_reveal(p: f32, slot_expanded: bool) -> f32 {
     if slot_expanded { 1.0 } else { p }
 }
 
-pub fn group_height(p: f32, slot_expanded: bool, siblings: Siblings) -> f32 {
-    card_height(p, slot_expanded) + siblings.stack_height() * stack_reveal(p, slot_expanded)
+pub fn group_height(top: f32, p: f32, slot_expanded: bool, siblings: Siblings) -> f32 {
+    card_height(top, p, slot_expanded) + siblings.stack_height() * stack_reveal(p, slot_expanded)
 }
 
 pub fn stack_row_bottom(index: usize, card: f32, reveal: f32) -> f32 {
@@ -622,11 +638,14 @@ fn slot_frame(window: &str, profile: &ProfileId, docked: bool, inner: AnyElement
 }
 
 pub fn player_height(c: &Chrome, profile: &ProfileId, docked: bool) -> f32 {
-    if c.host.sidebar_player_tab(&c.window.id, profile).is_some() {
-        SIDEBAR_PLAYER_HEIGHT + if docked { 0.0 } else { SLOT_PAD }
-    } else {
-        0.0
-    }
+    let Some(tab) = c.host.sidebar_player_tab(&c.window.id, profile) else {
+        return 0.0;
+    };
+    let wave = c
+        .host
+        .media_session(&tab)
+        .is_some_and(|session| track_wave::shown(c, &tab, &session));
+    SIDEBAR_PLAYER_HEIGHT + if wave { WAVE_ROW } else { 0.0 } + if docked { 0.0 } else { SLOT_PAD }
 }
 
 fn group_fill(dark: bool, emphasized: bool) -> Hsla {
@@ -1210,6 +1229,7 @@ fn volume_pill(
     .into_any_element()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn row(
     c: &Chrome,
     key: &str,
@@ -1218,8 +1238,10 @@ fn row(
     r: Reveal,
     step: &Stepped,
     motion_key: Option<&str>,
+    time: Option<String>,
 ) -> AnyElement {
     let tokens = media_tokens(c);
+    let waved = time.is_some();
     let title = session_title(tab, session);
     let artist = session_artist(tab, session);
     let reset = format!("{title}|{artist}");
@@ -1289,7 +1311,7 @@ fn row(
                 div()
                     .flex_none()
                     .ml(px(space::S))
-                    .w(px(13.0))
+                    .w(px(MUTED_GLYPH))
                     .h(px(12.0))
                     .flex()
                     .items_center()
@@ -1311,15 +1333,35 @@ fn row(
                 .ml(px(space::S))
                 .flex()
                 .flex_col()
+                .when(waved, |this| this.pb(px(WAVE_ROW)))
                 .when(has_artist, |this| this.relative().top(px(r.title_drop)))
-                .child(
-                    div().h(px(TITLE_HEIGHT)).flex().child(
-                        marquee(key, &reset, iterations, "title", title)
-                            .size(12.0, TITLE_HEIGHT - 1.0)
-                            .weight(FontWeight::SEMIBOLD)
-                            .color(c.p.text),
-                    ),
-                )
+                .child({
+                    let line = marquee(key, &reset, iterations, "title", title)
+                        .size(12.0, TITLE_HEIGHT - 1.0)
+                        .weight(FontWeight::SEMIBOLD)
+                        .color(c.p.text);
+                    match time {
+                        None => div().h(px(TITLE_HEIGHT)).flex().child(line),
+                        Some(time) => div()
+                            .h(px(TITLE_HEIGHT))
+                            .flex()
+                            .flex_row()
+                            .items_end()
+                            .child(div().flex_1().min_w_0().flex().child(line))
+                            .child(
+                                div()
+                                    .debug_selector(|| "sidebar-player-time".into())
+                                    .flex_none()
+                                    .ml(px(space::XS))
+                                    .child(tabular_label(
+                                        time,
+                                        10.5,
+                                        TITLE_HEIGHT - 1.0,
+                                        tokens.secondary,
+                                    )),
+                            ),
+                    }
+                })
                 .when(has_artist, |this| {
                     this.child(
                         div().h(px(ARTIST_HEIGHT)).flex().opacity(r.artist).child(
@@ -1457,10 +1499,11 @@ fn reserved_slot(c: &Chrome, profile: &ProfileId, docked: bool) -> Option<AnyEle
         note_shown_profile(window, profile, true);
     }
     let siblings = Siblings::of(players.len() - 1, card_width(c));
+    let top = top_row(leads_wave(c, &players));
     let now = crate::sidebar::motion_clock::now();
     let height = MOTIONS.with(|m| {
-        m.borrow().get(&motion_key).map_or(ROW_HEIGHT, |m| {
-            group_height(m.progress(now), m.slot_expanded(), siblings)
+        m.borrow().get(&motion_key).map_or(top, |m| {
+            group_height(top, m.progress(now), m.slot_expanded(), siblings)
         })
     });
     let room = div()
@@ -1480,12 +1523,13 @@ fn visualizer_layer(c: &Chrome, profile: &ProfileId, shared: bool) -> Option<Any
     let players = shown_players(c, profile);
     let (_, tab, _) = players.first()?;
     let siblings = Siblings::of(players.len() - 1, card_width(c));
+    let top = top_row(leads_wave(c, &players));
     let key = motion_key(c.window.id.as_str(), profile, shared);
     let now = crate::sidebar::motion_clock::now();
     let (height, shrink) = with_motion(&key, |motion| {
         let progress = motion.progress(now);
         (
-            card_height(progress, motion.slot_expanded()),
+            card_height(top, progress, motion.slot_expanded()),
             siblings.chips_width() * (1.0 - progress.clamp(0.0, 1.0)),
         )
     });
@@ -1688,6 +1732,9 @@ fn card(
         m.keep_controls(!call, video);
     });
     let show_time_left = shows_time_left(c, &tab_id, &session);
+    let wave = track_wave::shown(c, &tab_id, &session);
+    let top = top_row(wave);
+    let trailing_time = show_time_left && !wave;
     let step = stepped(key, &motion_key, now, !show_time_left);
     let r = reveal(step.p, step.pin);
     let settled = visible && step.expanded && step.slot_expanded;
@@ -1706,7 +1753,7 @@ fn card(
         })
         .flatten();
     let below = if docked { 0.0 } else { HOVER_SLOP };
-    let height = card_height(step.p, step.slot_expanded);
+    let height = card_height(top, step.p, step.slot_expanded);
     let unfold = stack_reveal(step.p, step.slot_expanded);
     let stack_height = siblings.stack_height();
     let chips_width = siblings.chips_width();
@@ -1716,7 +1763,7 @@ fn card(
     let fill = visible.then(|| surface(c, radius::panel(), step.want));
     let close_host = Arc::clone(c.host);
     let close_tab = tab_id.clone();
-    let room = if show_time_left {
+    let room = if trailing_time {
         div()
             .px(px(space::XS))
             .child(tabular_label(
@@ -1752,7 +1799,7 @@ fn card(
                         .absolute()
                         .left_0()
                         .right_0()
-                        .top(px(ROW_HEIGHT + r.controls_lift))
+                        .top(px(top + r.controls_lift))
                         .child(controls(c, key, &motion_key, &tab, &session, r, settled)),
                 )
                 .child(
@@ -1761,7 +1808,7 @@ fn card(
                         .left_0()
                         .right_0()
                         .top_0()
-                        .h(px(ROW_HEIGHT))
+                        .h(px(top))
                         .pl(px(ROW_INSET))
                         .pr(px(TRAILING_INSET))
                         .flex()
@@ -1775,6 +1822,7 @@ fn card(
                             r,
                             &step,
                             visible.then_some(motion_key.as_str()),
+                            wave.then(|| track_wave::time_label(&session)),
                         ))
                         .child(
                             div()
@@ -1790,7 +1838,7 @@ fn card(
                                     div()
                                         .debug_selector(|| "sidebar-player-close".into())
                                         .absolute()
-                                        .top(px(close_corner_inset() - (ROW_HEIGHT - BUTTON) / 2.0))
+                                        .top(px(close_corner_inset() - (top - BUTTON) / 2.0))
                                         .right(px(close_corner_inset() - TRAILING_INSET))
                                         .opacity(r.closing)
                                         .child(icon_button(
@@ -1810,16 +1858,42 @@ fn card(
                                         )),
                                 ),
                         ),
-                ),
+                )
+                .when(wave && visible, |this| {
+                    let lead = ROW_INSET
+                        + ART
+                        + space::S
+                        + if muted(c, &tab) {
+                            space::S + MUTED_GLYPH
+                        } else {
+                            0.0
+                        };
+                    let column = TITLE_HEIGHT
+                        + if session_artist(&tab, &session).is_empty() {
+                            0.0
+                        } else {
+                            ARTIST_HEIGHT
+                        }
+                        + WAVE_ROW;
+                    this.child(
+                        div()
+                            .absolute()
+                            .left(px(lead))
+                            .right(px(BUTTON + close_corner_inset() + TRAILING_INSET))
+                            .top(px((top - column) / 2.0 + column - WAVE_HEIGHT))
+                            .h(px(WAVE_HEIGHT))
+                            .child(track_wave::track_wave(c, key, &tab, &session)),
+                    )
+                }),
         )
-        .when(r.trailing > 0.0, |this| {
+        .when(r.trailing > 0.0 && !(wave && show_time_left), |this| {
             this.child(
                 div()
                     .id(gpui::SharedString::from(format!("{key}:trailing")))
                     .absolute()
                     .right_0()
                     .bottom_0()
-                    .h(px(ROW_HEIGHT))
+                    .h(px(top))
                     .pr(px(TRAILING_INSET))
                     .flex()
                     .items_center()
@@ -1835,7 +1909,7 @@ fn card(
                         let enabled = visible && (step.pinned || !settled);
                         if call {
                             this.child(mute_button(c, key, "call-mute", &tab, true, enabled))
-                        } else if show_time_left {
+                        } else if trailing_time {
                             this.child(time_left(c, key, &tab_id, &session, enabled))
                         } else {
                             this.child(play_button(c, key, &tab_id, playing, false, enabled, None))
@@ -1896,7 +1970,7 @@ fn card(
             .absolute()
             .right(px(-CHIP_DRIFT * ramp(step.p, 0.0, 0.45)))
             .bottom_0()
-            .h(px(ROW_HEIGHT))
+            .h(px(top))
             .flex()
             .flex_row()
             .items_center()
@@ -1929,8 +2003,7 @@ fn card(
             )
     });
     let pill_room = if video { BUTTON + CONTROLS_GAP } else { 0.0 };
-    let pill_bottom =
-        height - (ROW_HEIGHT + r.controls_lift + SEEK_ROW + (CONTROLS_ROW + BUTTON) / 2.0);
+    let pill_bottom = height - (top + r.controls_lift + SEEK_ROW + (CONTROLS_ROW + BUTTON) / 2.0);
     let pill = visible.then(|| {
         div()
             .absolute()
@@ -1968,9 +2041,9 @@ fn card(
                 .right(px(zone_right))
                 .bottom(px(-below))
                 .h(px(if step.expanded {
-                    EXPANDED_HEIGHT + stack_height
+                    top + GROWTH + stack_height
                 } else {
-                    ROW_HEIGHT
+                    top
                 } + HOVER_SLOP
                     + below))
                 .on_hover(move |hovered, window, _| {
@@ -2082,9 +2155,9 @@ mod tests {
     #[test]
     fn the_stack_unfolds_from_the_cards_top_edge() {
         let siblings = Siblings::of(2, 400.0);
-        assert_eq!(group_height(0.0, false, siblings), ROW_HEIGHT);
+        assert_eq!(group_height(ROW_HEIGHT, 0.0, false, siblings), ROW_HEIGHT);
         assert_eq!(
-            group_height(1.0, true, siblings),
+            group_height(ROW_HEIGHT, 1.0, true, siblings),
             EXPANDED_HEIGHT + 2.0 * (STACK_ROW + STACK_GAP)
         );
         assert_eq!(stack_row_bottom(0, ROW_HEIGHT, 0.0), ROW_HEIGHT);
@@ -2096,7 +2169,7 @@ mod tests {
         let mut last = 0.0;
         for step in 0..=20 {
             let p = step as f32 / 20.0;
-            let h = group_height(p, false, siblings);
+            let h = group_height(ROW_HEIGHT, p, false, siblings);
             assert!(h >= last, "the group only grows while opening");
             last = h;
         }
