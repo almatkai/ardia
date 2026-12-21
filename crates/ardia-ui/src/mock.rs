@@ -354,6 +354,7 @@ struct Recorded {
     media_access: HashMap<TabId, crate::host_data::MediaCapture>,
     media_pips: HashSet<TabId>,
     remembered_pictures: Vec<TabId>,
+    sampled_page_colors: Vec<TabId>,
     finished_tab_switches: Vec<(WindowId, TabId)>,
     switcher_keys_up: bool,
     launch_cards: std::collections::HashSet<TabId>,
@@ -617,6 +618,10 @@ impl MockUiHost {
 
     pub fn remembered_pictures(&self) -> Vec<TabId> {
         self.recorded.lock().remembered_pictures.clone()
+    }
+
+    pub fn sampled_page_colors(&self) -> Vec<TabId> {
+        self.recorded.lock().sampled_page_colors.clone()
     }
 
     pub fn take_finished_tab_switches(&self) -> Vec<(WindowId, TabId)> {
@@ -1607,6 +1612,13 @@ impl UiHost for MockUiHost {
         self.recorded
             .lock()
             .remembered_pictures
+            .push(tab_id.clone());
+    }
+
+    fn sample_page_colors(&self, tab_id: &TabId) {
+        self.recorded
+            .lock()
+            .sampled_page_colors
             .push(tab_id.clone());
     }
 

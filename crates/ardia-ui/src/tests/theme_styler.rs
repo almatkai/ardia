@@ -468,7 +468,7 @@ fn the_page_tab_turns_page_colours_on_for_this_space_and_cancel_takes_it_back(
     let original = stored(&browser);
     open(&browser, cx);
     pick_tab(&browser, cx, 4);
-    assert!(browser.bounds(cx, "styler-page-Strength-row").is_none());
+    assert!(browser.bounds(cx, "styler-page-focus").is_none());
     browser.click(cx, "styler-page-colors");
     let on = stored(&browser).expect("the space keeps a theme");
     assert_eq!(
@@ -486,9 +486,30 @@ fn the_page_tab_turns_page_colours_on_for_this_space_and_cancel_takes_it_back(
             .is_some()
     );
     browser.redraw(cx);
-    browser.click(cx, "styler-page-Strength-row");
-    let mix = stored(&browser).unwrap().page_colors.unwrap().mix;
-    assert!(mix < 100.0, "{mix}");
+    for gone in [
+        "styler-page-Strength-row",
+        "styler-page-Vividness-row",
+        "styler-page-Brightness-row",
+    ] {
+        assert!(browser.bounds(cx, gone).is_none(), "{gone}");
+    }
+    let focus = browser
+        .bounds(cx, "styler-page-focus")
+        .expect("the focus choice");
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_click(
+        point(
+            focus.left() + focus.size.width * (1.5 / 4.0),
+            focus.center().y,
+        ),
+        Modifiers::none(),
+    );
+    visual.run_until_parked();
+    browser.redraw(cx);
+    assert_eq!(
+        stored(&browser).unwrap().page_colors.unwrap().focus,
+        ardia_theme::page_palette::Focus::Accent
+    );
     browser.click(cx, "styler-page-defaults");
     assert_eq!(
         stored(&browser).unwrap().page_colors,

@@ -63,8 +63,7 @@ fn a_loaded_page_is_sampled_once_per_address() {
     edit_tab(&mut state, &window, |tab| {
         tab.live.page_palette = Some(Arc::new(PagePalette {
             url: "https://example.com/".into(),
-            colors: Vec::new(),
-            colorful: 0.0,
+            sample: ardia_theme::page_palette::PageSample::default(),
         }));
     });
     assert!(wanted(&state, &window).is_none());
@@ -101,13 +100,32 @@ fn the_same_page_settles_once_until_it_changes() {
 }
 
 #[test]
+fn turning_page_colours_on_reads_the_page_already_open() {
+    let (mut state, window) = state_on("https://example.com/");
+    set_page_colors(&mut state, &window, None);
+    forget(&window);
+    assert!(settle_target(&state, &window).is_none());
+    set_page_colors(&mut state, &window, Some(PageColors::default()));
+    let (_, tab) = settle_target(&state, &window).expect("the open page is read");
+    assert_eq!(Some(&tab), state.active_tab(&window).map(|tab| &tab.id));
+    forget(&window);
+}
+
+#[test]
 fn a_page_colors_the_window_only_when_its_space_asks_for_it() {
     let (mut state, window) = state_on("https://example.com/");
     edit_tab(&mut state, &window, |tab| {
         tab.live.page_palette = Some(Arc::new(PagePalette {
             url: "https://example.com/".into(),
-            colors: vec![ardia_theme::RgbaColor::new(0.9, 0.1, 0.1, 1.0)],
-            colorful: 0.3,
+            sample: ardia_theme::page_palette::PageSample {
+                swatches: vec![ardia_theme::page_palette::Swatch {
+                    color: ardia_theme::RgbaColor::new(0.9, 0.1, 0.1, 1.0),
+                    share: 0.3,
+                    chroma: 0.8,
+                }],
+                colorful: 0.3,
+                tone: None,
+            },
         }));
     });
     let colored = state.theme(&window, true, false);
