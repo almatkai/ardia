@@ -120,7 +120,10 @@ pub fn title_block(title: &'static str, subtitle: Option<&'static str>, p: &Pale
 }
 
 pub fn swatch(color: ProfileColor, selected: bool) -> gpui::Div {
-    let fill = hsla(color.spec().swatch);
+    swatch_of(hsla(color.spec().swatch), selected)
+}
+
+pub fn swatch_of(fill: Hsla, selected: bool) -> gpui::Div {
     div()
         .size(px(SWATCH_SIZE))
         .rounded_full()

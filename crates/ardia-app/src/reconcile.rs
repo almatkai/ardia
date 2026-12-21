@@ -456,6 +456,7 @@ impl AppCoordinator {
         let state = self.store().snapshot();
         self.apply_tab_settings(&state, &engine);
         self.apply_auto_pip_for(&state, &engine);
+        self.apply_spectrum();
         self.apply_video_upscaling(state.settings.video_upscaling, &engine);
         self.apply_adaptive_dark(&state, &engine);
         self.apply_pip_close_pauses_video(state.settings.pip_close_pauses_video, &engine);
@@ -2815,6 +2816,7 @@ impl AppCoordinator {
     }
 
     pub(crate) fn unbind_tab(&self, tab: &TabId) {
+        self.stop_spectrum(tab);
         let closed = self.store().snapshot().tab(tab.as_str()).is_none();
         let (engine_tab, share_idle) = {
             let mut bridge = self.bridge.lock();

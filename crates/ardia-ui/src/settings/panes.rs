@@ -1752,6 +1752,167 @@ fn tab_strip_mode(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
     form_field(view, row, body)
 }
 
+fn visualizer_colors(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
+    use ardia_state::settings::MusicVisualizerColors;
+    let settings = &view.state.settings;
+    let style = settings.music_visualizer;
+    let options = [
+        (MusicVisualizerColors::Space, "Space colour"),
+        (MusicVisualizerColors::Cover, "Cover art"),
+        (MusicVisualizerColors::Custom, "Custom"),
+    ];
+    choice_popup(
+        view,
+        row,
+        settings.visualizer_colors(style).key(),
+        options
+            .iter()
+            .map(|(colors, title)| (colors.key().to_owned(), (*title).to_owned()))
+            .collect(),
+        150.,
+        false,
+        |value| {
+            options
+                .iter()
+                .filter(|(colors, _)| colors.key() == value)
+                .map(|(colors, _)| {
+                    patch(settings.tune_visualizer(style, |tuning| tuning.colors = Some(*colors)))
+                })
+                .collect()
+        },
+    )
+}
+
+fn visualizer_end(view: &SettingsWindowView, row: &'static Row, last: bool) -> AnyElement {
+    use ardia_theme::tokens::ProfileColor;
+    let settings = &view.state.settings;
+    let style = settings.music_visualizer;
+    let tuning = settings.visualizer_tuning(style);
+    let current = if last {
+        tuning.ends().1
+    } else {
+        tuning.ends().0
+    };
+    let fixed = if last {
+        ardia_state::settings::VisualizerTuning::TO
+    } else {
+        ardia_state::settings::VisualizerTuning::FROM
+    };
+    let colors = std::iter::once((crate::i18n::t("Default"), fixed.to_owned())).chain(
+        ProfileColor::ALL.map(|color| {
+            (
+                crate::i18n::t(color.spec().name),
+                color.spec().swatch.to_hex_rgb(),
+            )
+        }),
+    );
+    div()
+        .id(SharedString::from(format!("swatches:{}", row.id)))
+        .a11y(
+            crate::primitives::a11y::Role::RadioGroup,
+            crate::i18n::t(row.title),
+        )
+        .flex()
+        .items_center()
+        .gap(px(2.))
+        .children(colors.map(|(name, hex)| {
+            let selected = hex.eq_ignore_ascii_case(current);
+            let fill = ardia_theme::RgbaColor::parse_hex_rgb(&hex)
+                .map_or(gpui::white(), |color| gpui::rgba(color.to_u32()).into());
+            let id = SharedString::from(format!("swatch:{}:{hex}", row.id));
+            let selector = id.clone();
+            div()
+                .id(id)
+                .debug_selector(move || selector.to_string())
+                .a11y(crate::primitives::a11y::Role::RadioButton, name)
+                .a11y_toggled(selected)
+                .cursor_pointer()
+                .child(crate::profiles::create::swatch_of(fill, selected))
+                .on_click(
+                    view.emit
+                        .click(patch(settings.tune_visualizer(style, |tuning| {
+                            let end = if last {
+                                &mut tuning.to
+                            } else {
+                                &mut tuning.from
+                            };
+                            *end = (hex != fixed).then_some(hex);
+                        }))),
+                )
+        }))
+        .into_any_element()
+}
+
+fn visualizer_knob(
+    view: &SettingsWindowView,
+    row: &'static Row,
+    knob: ardia_state::settings::VisualizerKnob,
+) -> AnyElement {
+    let settings = view.state.settings.clone();
+    let style = settings.music_visualizer;
+    let value = settings.visualizer_tuning(style).get(knob);
+    let (low, high) = knob.range();
+    let to =
+        move |value: f64| patch(settings.tune_visualizer(style, |tuning| tuning.set(knob, value)));
+    amount_slider(
+        view,
+        row.id,
+        ((value - low) / (high - low)) as f32,
+        format!("{:.0} %", value * 100.0),
+        (value != 1.0).then(|| (to(1.0), "Back to Default")),
+        move |fraction| {
+            let value = low + f64::from(fraction) * (high - low);
+            to(if (value - 1.0).abs() < 0.03 {
+                1.0
+            } else {
+                value
+            })
+        },
+    )
+}
+
+fn music_visualizer(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
+    use crate::settings::visualizer_previews::{PER_ROW, STYLES, preview};
+    let current = view.state.settings.music_visualizer;
+    let gap = px(16.);
+    div()
+        .id(SharedString::from(format!("setting:{}", row.id)))
+        .debug_selector(move || format!("setting:{}", row.id))
+        .role(crate::primitives::a11y::Role::RadioGroup)
+        .rounded(px(GROUP_RADIUS))
+        .when(view.flashing(row.id), |this| {
+            this.bg(search_flash(&view.look.p).opacity(view.flash_glow(row.id)))
+        })
+        .flex()
+        .flex_col()
+        .gap(gap)
+        .children(STYLES.chunks(PER_ROW).map(|styles| {
+            div()
+                .flex()
+                .gap(gap)
+                .children(styles.iter().map(|(style, title)| {
+                    picture_card(
+                        view,
+                        Card {
+                            id: SharedString::from(format!("card:{}:{}", row.id, style.key())),
+                            title,
+                            caption: SharedString::default(),
+                            selected: *style == current,
+                            height: PICTURE_LARGE,
+                            picture: preview(&view.look.p, *style, &view.state.settings),
+                            msg: if *style == current {
+                                Msg::Noop
+                            } else {
+                                set("musicVisualizer", style.key())
+                            },
+                        },
+                    )
+                }))
+                .children((styles.len()..PER_ROW).map(|_| div().flex_1().min_w_0()))
+        }))
+        .into_any_element()
+}
+
 pub const CONTAINER_INDICATORS: [(&str, &str, &str); 3] = [
     ("tint", "Tint", "The tab takes on the container color."),
     ("lines", "Lines", "A colored line marks the tab."),
@@ -1834,7 +1995,7 @@ fn amount_slider(
     id: &'static str,
     fraction: f32,
     label: String,
-    reset: Option<Msg>,
+    reset: Option<(Msg, &'static str)>,
     change: impl Fn(f32) -> Msg + 'static,
 ) -> AnyElement {
     let p = view.look.p;
@@ -1844,11 +2005,11 @@ fn amount_slider(
         .flex()
         .items_center()
         .gap(px(8.))
-        .children(reset.map(|msg| {
+        .children(reset.map(|(msg, tip)| {
             IconButton::new(SharedString::from(format!("reset:{id}")), Icon::Undo, &p)
                 .square(22., 5.)
                 .glyph(12.)
-                .tooltip("Follow the Theme", &p)
+                .tooltip(tip, &p)
                 .on_click(view.emit.click(msg))
         }))
         .child(
@@ -1935,7 +2096,7 @@ fn tab_corners(view: &SettingsWindowView) -> AnyElement {
     let in_force = TAB_CORNERS_DEFAULT;
     let chosen = view.state.settings.tab_corner_radius;
     let value = chosen.unwrap_or(in_force);
-    let reset = chosen.map(|_| set("tabCornerRadius", Value::Null));
+    let reset = chosen.map(|_| (set("tabCornerRadius", Value::Null), "Follow the Theme"));
     amount_slider(
         view,
         "tabCornerRadius",
@@ -3224,6 +3385,9 @@ fn custom_control(view: &SettingsWindowView, row: &'static Row, which: Custom) -
             )
         }
         Custom::PageFrame => page_frame(view),
+        Custom::VisualizerColors => visualizer_colors(view, row),
+        Custom::VisualizerEnd(last) => visualizer_end(view, row, last),
+        Custom::VisualizerKnob(knob) => visualizer_knob(view, row, knob),
         Custom::FullScreenFrame => static_choice_popup(
             view,
             row,
@@ -3289,6 +3453,7 @@ fn custom_control(view: &SettingsWindowView, row: &'static Row, which: Custom) -
         | Custom::Buttons
         | Custom::AfterClosing
         | Custom::TabStripMode
+        | Custom::MusicVisualizer
         | Custom::CommandBarPlacement
         | Custom::ShortcutList
         | Custom::PluginList
@@ -3616,6 +3781,7 @@ fn standalone(view: &SettingsWindowView, row: &'static Row) -> AnyElement {
         Control::Custom(Custom::TabLayout) => tab_layout(view, row),
         Control::Custom(Custom::AfterClosing) => after_closing(view, row),
         Control::Custom(Custom::TabStripMode) => tab_strip_mode(view, row),
+        Control::Custom(Custom::MusicVisualizer) => music_visualizer(view, row),
         Control::Custom(Custom::CommandBarPlacement) => command_bar_placement(view, row),
         Control::Custom(Custom::ShortcutList) => shortcut_list(view),
         Control::Custom(Custom::PluginList) => plugin_list(view, row),
