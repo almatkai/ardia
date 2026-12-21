@@ -149,8 +149,10 @@ def in_use(unit, lines, roots):
 def plan(targets, now, idle_seconds, cap_bytes, lines, roots):
     builds = []
     for target in targets:
-        for unit in units(target) + apps(target):
-            builds.append({"path": unit, "built": last_built(unit), "busy": in_use(unit, lines, roots)})
+        for unit in units(target):
+            builds.append({"path": unit, "built": last_built(unit), "busy": in_use(unit, lines, roots), "app": False})
+        for app in apps(target):
+            builds.append({"path": app, "built": last_built(app), "busy": in_use(app, lines, roots), "app": True})
     doomed = [b for b in builds if not b["busy"] and now - b["built"] >= idle_seconds]
     kept = [b for b in builds if b not in doomed]
     for build in kept:
@@ -159,7 +161,7 @@ def plan(targets, now, idle_seconds, cap_bytes, lines, roots):
     for build in sorted(kept, key=lambda b: b["built"]):
         if left <= cap_bytes:
             break
-        if build["busy"] or now - build["built"] < CAP_MIN_IDLE_SECONDS:
+        if build["app"] or build["busy"] or now - build["built"] < CAP_MIN_IDLE_SECONDS:
             continue
         doomed.append(build)
         left -= build["size"]
