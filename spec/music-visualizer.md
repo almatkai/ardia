@@ -2,7 +2,7 @@
 
 ## Scope and settings
 
-The first implementation adds the passive audio data path, Glow and the playing-tab equalizer. Dots, Breathing, Sparks, Beam, Lava and the track waveform are follow-up renderers, not simulated detail.
+The passive audio data path, Glow, Dots, Breathing, Sparks, Beam and the playing-tab equalizer are implemented. Lava and the track waveform are follow-up renderers, not simulated detail.
 
 All settings are global and opt-in:
 
@@ -34,14 +34,29 @@ Samples go into a per-coordinator `SpectrumBook`, never `ardia_state`, persisten
 `crates/ardia-ui/src/media/visualizer/` owns the renderer seam:
 
 - `SpectrumChannel` supplies raw non-persisted samples and lifecycle state.
-- `Smoothing::step(Spectrum, now, reduced)` produces a fixed-size `VisualizerFrame`: smoothed bands, held/falling peaks, average, opacity, fallback and frame-request state.
+- `Smoothing::step(Spectrum, now, reduced)` produces a fixed-size `VisualizerFrame`: smoothed bands, held/falling peaks, average, opacity, fallback, frame-request and Reduce Motion (`still`) state, and `seconds`, the motion-clock time that slow movement reads.
 - `VisualizerPalette` supplies the five colour stops.
 - `VisualizerSurface` selects a card style, the equalizer or a row tint.
-- `paint(surface, frame, palette, bounds, window)` paints only; later styles add a match arm and painter without changing capture, polling, storage or smoothing.
+- `RenderOptions` carries the surface, the palette and `trailing`, the width the other sessions' chips take beside the card, so light still spans the whole sidebar.
+- `SparkPool` is the only per-style state. It lives in the view and steps from `VisualizerFrame::seconds`.
+- `paint(options, frame, sparks, bounds, window)` paints only; later styles add a match arm and painter without changing capture, polling, storage or smoothing.
 
 Animation time comes from `sidebar::motion_clock`. Attack/release is time-based; peaks hold for 150 ms and then fall. Stopping fades light over 400 ms, after which the view stops requesting frames. Reduce Motion latches a static average tint while playback continues and requests no animation frames.
 
-Glow uses seven overlapping soft GPUI box shadows inside and around the player, with bass on the left and highs on the right. Its paint mask bounds the light to roughly 50 points around the card and the sidebar width. Glow layers are inserted before tab-list and player content in both shared/floating and per-profile/docked layouts. The equalizer uses four rounded bars in place of the playing tab's unmuted speaker glyph, retaining the original mute control, and a soft tint behind its row content.
+Glow uses seven overlapping soft GPUI box shadows inside and around the player, with bass on the left and highs on the right. Its paint mask bounds the light to roughly 50 points around the card and the sidebar width. Glow layers are inserted before tab-list and player content in both shared/floating and per-profile/docked layouts. The rising styles live in `styles.rs` and start just above the card. They never leave the sidebar's width or rise past the top of its page area:
+
+| Style | Light |
+| --- | --- |
+| Dots | 14 columns of 7 pt dots, 13 pt apart, up to 24 rows. Alpha is `0.85 * (1 - row / 24)^1.6`. A lighter dot marks each column's falling peak. The card itself stays unlit. |
+| Breathing | One height across the sidebar from overall loudness plus a slow breath (period about 4.8 s), eased with `tanh` so loud music keeps moving instead of pinning to a ceiling. Bass lights the card. |
+| Sparks | Horizon and card light, plus sparks thrown by the top 40% of the bands. The pool holds at most 64 and drops new sparks when full. |
+| Beam | Horizon and card light, weighted by a Gaussian beam that sweeps edge to edge and back in about 18 s. |
+
+The horizon light is a row of at most 112 vertical strips, six gradient quads each, over band levels blurred across neighbours. Its falloff eases in and out on both sides of the brightest point, so no line shows at the horizon, and it ends behind the card. Sparks and Beam reuse Glow's card light. A frame paints at most 807 quads and shadows and allocates nothing of its own.
+
+Protected audio gives every band the same gentle level: Sparks throws no sparks and Beam keeps its slow sweep over the dim light. With Reduce Motion on, all four rising styles show Glow's static card tint.
+
+The equalizer uses four rounded bars in place of the playing tab's unmuted speaker glyph, retaining the original mute control, and a soft tint behind its row content.
 
 The Space ladder starts at the effective window space/page colour hue, then adds 6 degrees per stop, with saturation `[78, 82, 86, 90, 95]%` and lightness `[46, 56, 65, 76, 89]%`. Near-grey spaces stay low saturation. Cover palettes use `page_palette::extract` and `PageColors::picked`, cached with bounded artwork entries and evicted with them. Missing or neutral artwork falls back to Space.
 

@@ -1479,7 +1479,6 @@ fn visualizer_layer(c: &Chrome, profile: &ProfileId, shared: bool) -> Option<Any
     }
     let players = shown_players(c, profile);
     let (_, tab, _) = players.first()?;
-    let light = crate::media::visualizer::card(c, tab, true)?;
     let siblings = Siblings::of(players.len() - 1, card_width(c));
     let key = motion_key(c.window.id.as_str(), profile, shared);
     let now = crate::sidebar::motion_clock::now();
@@ -1490,6 +1489,7 @@ fn visualizer_layer(c: &Chrome, profile: &ProfileId, shared: bool) -> Option<Any
             siblings.chips_width() * (1.0 - progress.clamp(0.0, 1.0)),
         )
     });
+    let light = crate::media::visualizer::card(c, tab, true, shrink)?;
     Some(
         div()
             .absolute()
