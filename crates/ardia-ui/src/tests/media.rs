@@ -24,6 +24,204 @@ fn playing() -> NowPlaying {
     .expect("a report")
 }
 
+fn visualizer_song(cx: &mut TestAppContext) -> (Browser, TabId) {
+    let browser = Browser::open(cx);
+    let front = browser.active();
+    let music = browser.new_tab(cx, "https://music.example.com/visualizer");
+    browser
+        .host
+        .set_now_playing(&music, Some(playing()), crate::media::mini_player::now_ms());
+    browser.update_page(
+        cx,
+        &music,
+        ardia_state::actions::PageUpdate {
+            audible: Some(true),
+            ..Default::default()
+        },
+    );
+    browser.activate_tab(cx, &front);
+    (browser, music)
+}
+
+#[gpui::test]
+fn music_visualizer_is_empty_with_every_setting_off(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let (browser, music) = visualizer_song(cx);
+    let channel = browser.host.media_spectrum(&music).unwrap();
+    let now = crate::sidebar::motion_clock::now();
+    channel.set_running(true, now);
+    channel.note(&serde_json::json!({"b": vec![220; 32]}), now);
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_none());
+    assert!(browser.bounds(cx, "playing-tab-equalizer").is_none());
+    assert!(browser.bounds(cx, "playing-tab-tint").is_none());
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("musicVisualizer", "glow"),
+    );
+    browser.redraw(cx);
+    assert!(
+        browser.bounds(cx, "music-visualizer-glow").is_some(),
+        "the off-state assertion has a live positive control"
+    );
+}
+
+#[gpui::test]
+fn music_visualizer_frames_light_the_card_then_fade_and_stop(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let (browser, music) = visualizer_song(cx);
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("musicVisualizer", "glow"),
+    );
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_none());
+    let channel = browser.host.media_spectrum(&music).unwrap();
+    let now = crate::sidebar::motion_clock::now();
+    channel.set_running(true, now);
+    channel.note(&serde_json::json!({"b": vec![200; 32]}), now);
+    browser.redraw(cx);
+    let glow = browser.drawn(cx, "music-visualizer-glow");
+    let card = browser.drawn(cx, "sidebar-player");
+    assert!((glow.top() - card.top()).abs() < crate::scale::px(1.0));
+    assert!((glow.size.width - card.size.width).abs() < crate::scale::px(1.0));
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_secs(2));
+    browser.redraw(cx);
+    for _ in 0..4 {
+        cx.run_until_parked();
+    }
+    let before = browser.update(cx, |view, _, cx| view.pane_render_counts(cx));
+    let host_revision = browser.host.signal().revision();
+    channel.note(
+        &serde_json::json!({"b": vec![120; 32]}),
+        crate::sidebar::motion_clock::now(),
+    );
+    cx.run_until_parked();
+    let after = browser.update(cx, |view, _, cx| view.pane_render_counts(cx));
+    assert_eq!(
+        after[0].1, before[0].1,
+        "audio frames never rebuild tab-list parts"
+    );
+    assert_eq!(
+        after[1..],
+        before[1..],
+        "audio frames never redraw the page or strip panes"
+    );
+    assert_eq!(
+        browser.host.signal().revision(),
+        host_revision,
+        "only the per-tab visualizer signal changes"
+    );
+    channel.set_running(false, now);
+    browser.redraw(cx);
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(200));
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_some());
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(250));
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_none());
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("sidebarMediaControls", false),
+    );
+    channel.set_running(true, crate::sidebar::motion_clock::now());
+    channel.note(
+        &serde_json::json!({"b": vec![200; 32]}),
+        crate::sidebar::motion_clock::now(),
+    );
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_none());
+}
+
+#[gpui::test]
+fn music_visualizer_equalizer_replaces_only_the_unmuted_playing_speaker_when_enabled(
+    cx: &mut TestAppContext,
+) {
+    let _clock = super::support::SteppedClock::start();
+    let (browser, music) = visualizer_song(cx);
+    let channel = browser.host.media_spectrum(&music).unwrap();
+    let now = crate::sidebar::motion_clock::now();
+    channel.set_running(true, now);
+    channel.note(&serde_json::json!({"b": vec![180; 32]}), now);
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new()
+            .set("playingTabEqualizer", true)
+            .set("sidebarMediaControls", false),
+    );
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "playing-tab-equalizer").is_some());
+    assert!(browser.bounds(cx, "media-speaker-glyph").is_none());
+    assert!(browser.bounds(cx, "playing-tab-tint").is_some());
+    assert!(browser.bounds(cx, "sidebar-player").is_none());
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("playingTabEqualizer", false),
+    );
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "playing-tab-equalizer").is_none());
+    assert!(browser.bounds(cx, "media-speaker-glyph").is_some());
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("playingTabEqualizer", true),
+    );
+    browser.act(
+        cx,
+        Action::SetMuted {
+            tab: music,
+            muted: true,
+        },
+    );
+    browser.redraw(cx);
+    assert!(
+        browser.bounds(cx, "playing-tab-equalizer").is_none(),
+        "mute retains its normal slash icon and control"
+    );
+}
+
+#[gpui::test]
+fn music_visualizer_reduce_motion_draws_a_static_tint(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (browser, music) = visualizer_song(cx);
+    let shadows = |window: &gpui::Window| {
+        window
+            .rendered_scene()
+            .flatten_groups()
+            .shadows
+            .into_iter()
+            .map(|shadow| (shadow.bounds, shadow.color, shadow.blur_radius))
+            .collect::<Vec<_>>()
+    };
+    browser.redraw(cx);
+    let unlit = browser.update(cx, |_, window, _| shadows(window)).len();
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("musicVisualizer", "glow"),
+    );
+    let channel = browser.host.media_spectrum(&music).unwrap();
+    let now = crate::sidebar::motion_clock::now();
+    channel.set_running(true, now);
+    channel.note(&serde_json::json!({"b": vec![180; 32]}), now);
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_some());
+    let before = browser.update(cx, |_, window, _| shadows(window));
+    assert_eq!(
+        before.len(),
+        unlit + 7,
+        "the static tint is seven real painted lights"
+    );
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(100));
+    channel.note(
+        &serde_json::json!({"b": vec![30; 32]}),
+        crate::sidebar::motion_clock::now(),
+    );
+    browser.redraw(cx);
+    assert_eq!(browser.update(cx, |_, window, _| shadows(window)), before);
+    cx.update(|cx| cx.set_reduce_motion(false));
+}
+
 #[gpui::test]
 fn leaving_a_playing_tab_shows_the_sidebar_player_and_going_back_ends_it(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);

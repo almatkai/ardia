@@ -1,0 +1,52 @@
+# Music visualizer
+
+## Scope and settings
+
+The first implementation adds the passive audio data path, Glow and the playing-tab equalizer. Dots, Breathing, Sparks, Beam, Lava and the track waveform are follow-up renderers, not simulated detail.
+
+All settings are global and opt-in:
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `musicVisualizer` | `off`, `glow`, `dots`, `breathing`, `sparks`, `beam`, `lava` | `off` |
+| `musicVisualizerColors` | `space`, `cover` | `space` |
+| `playingTabEqualizer` | boolean | `false` |
+| `playerTrackWave` | boolean | `false` |
+
+Settings live in Tabs alongside the existing Picture in Picture and Playing now media controls. Turning everything off retains the ordinary player and speaker icon. `sidebarMediaControls: false` hides the card visualizer without disabling the playing-tab equalizer.
+
+## Cross-platform audio path
+
+macOS, Windows and Linux use the same `BrowserEngine::devtools_call` transport. Both MacEngine and DesktopEngine implement it through `wire_engine::delegate_wire_engine_methods!`. The isolated-world setup follows Reader: `Page.getFrameTree`, `Page.createIsolatedWorld` with universal access disabled, then `Runtime.evaluate` with `contextId` and `returnByValue`.
+
+The app installs `crates/ardia-app/src/media/spectrum_tap.js` in the named `ardia-music-spectrum` world. Its read and stop functions exist only in that isolated world; they are not installed in the page's world. This avoids the platform-specific app-owned page-script injection and page-message allowlists. `crates/ardia-engine/src/page_script.js` is unchanged.
+
+The tap chooses the largest unpaused, unmuted media element with positive volume. `captureStream()` feeds `createMediaStreamSource()` and an analyser with FFT size 2048. It never creates a media-element source, never connects to the destination, and never changes page playback or volume. A 30 Hz interval computes 32 logarithmic bands spanning 40 Hz–16 kHz. Silence updates the sequence once; repeated silent samples leave it unchanged. Trusted media events retap, and a trusted pointer/key gesture resumes a suspended context.
+
+Same-origin child documents are scanned with bounded traversal (four levels, at most 32 documents), with their trusted listeners removed when detached. Cross-origin iframe/OOPIF media is not supported. DRM/EME sites, including Spotify, Netflix and Apple Music, cross-origin media without CORS, unsupported capture APIs and other unavailable audio sources fall back to gentle low-intensity light. WebKit pages do not provide this Chromium CDP tap.
+
+The app starts a tap only when an enabled feature can use a playing session and a browser window showing that session's UI is visible. The sidebar-selected session leads; the equalizer can also use the current profile's playing session when the player card is hidden. Polls run about every 33 ms, never overlap, and ignore unchanged sequence numbers. A lost context gets one reinstall; persistent failure stops polling until the feature/session is restarted. Cancellation interrupts pending work and runs the isolated stop function. A replacement run waits for the old run's teardown, preventing an old stop from stopping a new tap.
+
+Samples go into a per-coordinator `SpectrumBook`, never `ardia_state`, persistence or sync. Per-tab channels notify only their mounted visualizer views. Payloads accept exactly 32 integers in 0–255 or an unavailable marker. Consent-gated telemetry contains tap/unavailable counts only, never samples, URLs, titles, artwork or reason text.
+
+## Renderer seam
+
+`crates/ardia-ui/src/media/visualizer/` owns the renderer seam:
+
+- `SpectrumChannel` supplies raw non-persisted samples and lifecycle state.
+- `Smoothing::step(Spectrum, now, reduced)` produces a fixed-size `VisualizerFrame`: smoothed bands, held/falling peaks, average, opacity, fallback and frame-request state.
+- `VisualizerPalette` supplies the five colour stops.
+- `VisualizerSurface` selects a card style, the equalizer or a row tint.
+- `paint(surface, frame, palette, bounds, window)` paints only; later styles add a match arm and painter without changing capture, polling, storage or smoothing.
+
+Animation time comes from `sidebar::motion_clock`. Attack/release is time-based; peaks hold for 150 ms and then fall. Stopping fades light over 400 ms, after which the view stops requesting frames. Reduce Motion latches a static average tint while playback continues and requests no animation frames.
+
+Glow uses seven overlapping soft GPUI box shadows inside and around the player, with bass on the left and highs on the right. Its paint mask bounds the light to roughly 50 points around the card and the sidebar width. Glow layers are inserted before tab-list and player content in both shared/floating and per-profile/docked layouts. The equalizer uses four rounded bars in place of the playing tab's unmuted speaker glyph, retaining the original mute control, and a soft tint behind its row content.
+
+The Space ladder starts at the effective window space/page colour hue, then adds 6 degrees per stop, with saturation `[78, 82, 86, 90, 95]%` and lightness `[46, 56, 65, 76, 89]%`. Near-grey spaces stay low saturation. Cover palettes use `page_palette::extract` and `PageColors::picked`, cached with bounded artwork entries and evicted with them. Missing or neutral artwork falls back to Space.
+
+## Verification
+
+Run the standalone tap tests with `node --test crates/ardia-app/tests/spectrum_tap.test.mjs`. Rust tests cover settings, bounded samples, single-flight CDP polling, cancellation/reinstallation, lifecycle triggers, smoothing, palettes and real GPUI player/row integration. Keep `CARGO_TARGET_DIR` under this checkout's `target/` and use `gpui_platform/runtime_shaders` when Metal build tools are unavailable.
+
+A real before/after video and owner UI approval are required before landing. Unit tests and mock CDP transport do not establish live-site audio compatibility or cross-platform visual parity.

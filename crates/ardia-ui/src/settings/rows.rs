@@ -979,6 +979,14 @@ pub const ROWS: &[Row] = &[
     row("tabs.playingNowAcrossProfiles", Tabs, "Tabs and Top Apps", "Keep Playing now across profiles", Toggle("playingNowAcrossProfiles"))
         .explains("Media playing in one profile shows in every profile's sidebar.")
         .keys("playing now now playing media card media controls sidebar player music spotify youtube spaces every profile"),
+    row("tabs.musicVisualizer", Tabs, "Tabs and Top Apps", "Music visualizer", Popup("musicVisualizer", &[("off", "Off"), ("glow", "Glow"), ("dots", "Dots"), ("breathing", "Breathing"), ("sparks", "Sparks"), ("beam", "Beam"), ("lava", "Lava")]))
+        .keys("music audio spectrum player glow"),
+    row("tabs.musicVisualizerColors", Tabs, "Tabs and Top Apps", "Visualizer colours", Popup("musicVisualizerColors", &[("space", "Space colour"), ("cover", "Cover art")]))
+        .keys("music audio spectrum palette artwork"),
+    row("tabs.playingTabEqualizer", Tabs, "Tabs and Top Apps", "Equalizer on the playing tab", Toggle("playingTabEqualizer"))
+        .keys("music audio spectrum speaker"),
+    row("tabs.playerTrackWave", Tabs, "Tabs and Top Apps", "Track waveform in the player", Toggle("playerTrackWave"))
+        .keys("music audio spectrum waveform"),
     row("tabs.videoUpscaling", Tabs, "Tabs and Top Apps", "Video upscaling", Toggle("videoUpscaling"))
         .says("Sharpens low-resolution video in the tab you're watching, on Apple silicon.")
         .keys("super resolution sharpen video quality"),
@@ -1072,6 +1080,7 @@ pub const ROWS: &[Row] = &[
         .says("How the selected pinned tile looks.")
         .keys("ring outline outlined border fill filled top apps pinned tile pinned tab selected tile active tile white ring classic")
         .when(When::Outlines, ""),
+
     row("appearance.appIcon", Appearance, "Look", "App Icon", Control::Custom(C::AppIcon))
         .says(APP_ICON_PLACES)
         .keys("dock icon taskbar icon window icon logo")

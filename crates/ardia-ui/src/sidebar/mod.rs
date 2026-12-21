@@ -1215,8 +1215,12 @@ fn page(c: &Chrome, profile: &ProfileId, page_height: f32, top_apps_anchored: bo
     );
     div()
         .size_full()
+        .relative()
         .flex()
         .flex_col()
+        .children(crate::media::sidebar_player::page_visualizer(
+            c, profile, docked,
+        ))
         .child(div().flex_none().h(px(top_gap.max(0.0))))
         .when(fixed, |this| {
             let grid = if top_apps_anchored {
@@ -1901,6 +1905,11 @@ fn pages(
         .mx(px(-sidebar::INSET))
         .mt(px(-GLOW_ROOM))
         .when(index.is_some(), |this| this.overflow_hidden())
+        .children(crate::media::sidebar_player::shared_visualizer(
+            c,
+            position,
+            |profile| docked_for(&format!("{window_key}:{profile}")),
+        ))
         .children(children)
         .children(shared_player)
         .children(anchored_profile.map(|profile| {

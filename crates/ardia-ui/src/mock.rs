@@ -460,6 +460,7 @@ pub struct MockUiHost {
     recorded: Mutex<Recorded>,
     signal: HostSignal,
     media: Mutex<crate::media::session::MediaBook>,
+    spectrum: Mutex<crate::media::visualizer::spectrum::SpectrumBook>,
     display: Mutex<HashMap<TabId, crate::media::share::DisplayRequest>>,
     shares: Mutex<HashMap<TabId, (TabId, crate::media::share::TabShare)>>,
     unlock_refused: Mutex<bool>,
@@ -757,6 +758,7 @@ impl MockUiHost {
             }),
             signal: HostSignal::new(),
             media: Mutex::new(crate::media::session::MediaBook::default()),
+            spectrum: Mutex::new(crate::media::visualizer::spectrum::SpectrumBook::default()),
             display: Mutex::new(HashMap::new()),
             shares: Mutex::new(HashMap::new()),
             unlock_refused: Mutex::new(false),
@@ -1835,6 +1837,13 @@ impl UiHost for MockUiHost {
 
     fn media_session(&self, tab_id: &TabId) -> Option<crate::media::session::Session> {
         self.media.lock().session(tab_id).cloned()
+    }
+
+    fn media_spectrum(
+        &self,
+        tab_id: &TabId,
+    ) -> Option<Arc<crate::media::visualizer::spectrum::SpectrumChannel>> {
+        Some(self.spectrum.lock().channel(tab_id))
     }
 
     fn display_request(&self, tab_id: &TabId) -> Option<crate::media::share::DisplayRequest> {

@@ -4515,6 +4515,29 @@ impl UiHost for AppCoordinator {
         self.media_session_of(tab_id)
     }
 
+    fn media_spectrum(
+        &self,
+        tab_id: &TabId,
+    ) -> Option<Arc<ardia_ui::media::visualizer::spectrum::SpectrumChannel>> {
+        self.spectrum_channel(tab_id)
+    }
+
+    fn media_visualizer_palette(
+        &self,
+        profile: &ProfileId,
+        url: &str,
+    ) -> Option<ardia_ui::media::visualizer::palette::VisualizerPalette> {
+        self.media_artwork(profile, url);
+        self.bridge
+            .lock()
+            .artwork
+            .palette(&(profile.clone(), url.to_owned()))
+    }
+
+    fn note_browser_visibility(&self, window: &WindowId, visible: bool) {
+        self.note_visualizer_visibility(window, visible);
+    }
+
     fn menu_bar_shown_over(&self, window: &gpui::Window) -> bool {
         let me = self.weak();
         crate::full_screen_menu_bar::shown_over(window, move || {
@@ -5425,6 +5448,7 @@ impl UiHost for AppCoordinator {
     }
 
     fn unregister_gpui_window(&self, window_id: WindowId) {
+        self.note_visualizer_visibility(&window_id, false);
         #[cfg(windows)]
         {
             self.bridge.lock().page_inert_wanted.remove(&window_id);

@@ -172,6 +172,17 @@
       "checks": []
     },
     {
+      "id": "desktop-media:spectrum",
+      "source": "page",
+      "detected": false,
+      "guard": "The app installs an app-owned passive audio tap in a named CDP isolated world on the selected live playing tab's main frame, without universal access. Only one bounded Runtime.evaluate poll is in flight per tab; unchanged sequence numbers are skipped, context replacement is retried once, and cancellation stops the tap. The isolated read/stop functions are not exposed to the page. SpectrumChannel admits exactly 32 integer bands in 0..255 or an unavailable marker; samples stay in a non-persisted per-tab channel, never browser state, sync or telemetry. captureStream connects only to an analyser, never the audio destination, and never reroutes the media element. The same CDP path is used on macOS, Windows and Linux; cross-origin OOPIF media and protected or tainted media fall back to gentle light.",
+      "checks": [
+        "crates/ardia-app/src/media/visualizer/tests.rs",
+        "crates/ardia-ui/src/media/visualizer/spectrum.rs#spectrum_refuses_unbounded_or_invalid_page_data_and_late_frames",
+        "crates/ardia-app/tests/spectrum_tap.test.mjs"
+      ]
+    },
+    {
       "id": "chromium-page-message:nowPlaying",
       "source": "frame",
       "guard": "Held with a byte cap; drives the media UI only",

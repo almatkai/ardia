@@ -1,0 +1,207 @@
+use std::time::{Duration, Instant};
+
+use super::spectrum::{BANDS, Spectrum};
+
+pub const FADE: Duration = Duration::from_millis(400);
+const STALE: Duration = Duration::from_millis(300);
+const PEAK_HOLD: Duration = Duration::from_millis(150);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VisualizerFrame {
+    pub bands: [f32; BANDS],
+    pub peaks: [f32; BANDS],
+    pub average: f32,
+    pub opacity: f32,
+    pub fallback: bool,
+    pub moving: bool,
+}
+
+impl VisualizerFrame {
+    pub fn at(&self, position: f32) -> f32 {
+        let index = position.clamp(0.0, 1.0) * (BANDS - 1) as f32;
+        let low = index.floor() as usize;
+        let high = (low + 1).min(BANDS - 1);
+        self.bands[low] + (self.bands[high] - self.bands[low]) * index.fract()
+    }
+}
+
+#[derive(Default)]
+pub struct Smoothing {
+    frame: VisualizerFrame,
+    holds: [Option<Instant>; BANDS],
+    last: Option<Instant>,
+    stopped: Option<(Instant, f32)>,
+    static_level: Option<f32>,
+}
+
+impl Smoothing {
+    pub fn step(&mut self, source: Spectrum, now: Instant, reduced: bool) -> VisualizerFrame {
+        let dt = self.last.map_or(1.0 / 30.0, |last| {
+            now.saturating_duration_since(last).as_secs_f32()
+        });
+        self.last = Some(now);
+        let fresh = source
+            .received
+            .is_some_and(|at| now.saturating_duration_since(at) < STALE);
+        let waiting = source
+            .started
+            .is_some_and(|at| now.saturating_duration_since(at) < STALE);
+        let fallback = source.running && (source.unavailable || (!fresh && !waiting));
+        let live = source.running && fresh && !source.unavailable;
+        let activity = fallback || live;
+        if activity {
+            self.stopped = None;
+            self.frame.opacity = 1.0;
+        } else if self.frame.opacity > 0.0 {
+            let (at, from) = *self.stopped.get_or_insert((now, self.frame.opacity));
+            self.frame.opacity = from
+                * (1.0 - now.saturating_duration_since(at).as_secs_f32() / FADE.as_secs_f32())
+                    .clamp(0.0, 1.0);
+        }
+        let phase = source
+            .started
+            .map_or(0.0, |at| now.saturating_duration_since(at).as_secs_f32());
+        let gentle = if reduced {
+            0.10
+        } else {
+            0.10 + 0.025 * (phase * 1.8).sin()
+        };
+        let mut average = 0.0;
+        for i in 0..BANDS {
+            let target = if fallback {
+                gentle
+            } else if live {
+                f32::from(source.bands[i]) / 255.0
+            } else {
+                0.0
+            };
+            let level = &mut self.frame.bands[i];
+            let tau = if target > *level { 0.045 } else { 0.18 };
+            *level += (target - *level) * (1.0 - (-dt / tau).exp());
+            if *level >= self.frame.peaks[i] {
+                self.frame.peaks[i] = *level;
+                self.holds[i] = Some(now);
+            } else if self.holds[i].is_none_or(|at| now.saturating_duration_since(at) >= PEAK_HOLD)
+            {
+                self.frame.peaks[i] = (*level).max(self.frame.peaks[i] - dt * 0.36);
+            }
+            average += target / BANDS as f32;
+        }
+        self.frame.fallback = fallback;
+        if reduced {
+            let level = if activity {
+                *self.static_level.get_or_insert(average.max(0.06))
+            } else {
+                self.static_level = None;
+                0.0
+            };
+            self.frame.bands.fill(level);
+            self.frame.peaks.fill(level);
+            self.frame.average = level;
+            self.frame.opacity = if activity { 1.0 } else { 0.0 };
+            self.frame.moving = false;
+        } else {
+            self.static_level = None;
+            self.frame.average = self.frame.bands.iter().sum::<f32>() / BANDS as f32;
+            self.frame.moving = activity || self.frame.opacity > 0.0 || (source.running && waiting);
+        }
+        if self.frame.opacity == 0.0 && !source.running {
+            self.frame.bands.fill(0.0);
+            self.frame.peaks.fill(0.0);
+            self.frame.average = 0.0;
+        }
+        self.frame
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(now: Instant) -> Spectrum {
+        Spectrum {
+            bands: [180; BANDS],
+            running: true,
+            received: Some(now),
+            started: Some(now),
+            ..Spectrum::default()
+        }
+    }
+
+    #[test]
+    fn frames_attack_hold_peaks_fade_in_four_tenths_and_then_stop() {
+        let now = crate::sidebar::motion_clock::now();
+        let mut smoothing = Smoothing::default();
+        let initial = smoothing.step(Spectrum::default(), now, false);
+        assert_eq!(initial.opacity, 0.0);
+        assert!(!initial.moving);
+        let lit = smoothing.step(source(now), now + Duration::from_millis(30), false);
+        assert!(lit.average > 0.0 && lit.opacity == 1.0 && lit.moving);
+        let low = Spectrum {
+            bands: [0; BANDS],
+            ..source(now)
+        };
+        let peak = smoothing.step(low, now + Duration::from_millis(60), false);
+        assert!(peak.peaks[0] > peak.bands[0]);
+        let stopped = now + Duration::from_millis(70);
+        smoothing.step(Spectrum::default(), stopped, false);
+        let halfway = smoothing.step(Spectrum::default(), stopped + FADE / 2, false);
+        assert!((halfway.opacity - 0.5).abs() < 0.001);
+        let idle = smoothing.step(Spectrum::default(), stopped + FADE, false);
+        assert_eq!(idle.opacity, 0.0);
+        assert!(!idle.moving);
+    }
+
+    #[test]
+    fn unavailable_and_missing_frames_breathe_without_fake_frequency_detail() {
+        let now = crate::sidebar::motion_clock::now();
+        for source in [
+            Spectrum {
+                running: true,
+                started: Some(now),
+                ..Spectrum::default()
+            },
+            Spectrum {
+                unavailable: true,
+                ..source(now)
+            },
+        ] {
+            let frame = Smoothing::default().step(source, now + Duration::from_secs(1), false);
+            assert!(frame.fallback && frame.average > 0.0 && frame.average < 0.15);
+            assert!(frame.bands.iter().all(|band| *band == frame.bands[0]));
+        }
+    }
+
+    #[test]
+    fn reduce_motion_is_a_static_average_tint_without_frame_requests() {
+        let now = crate::sidebar::motion_clock::now();
+        let mut smoothing = Smoothing::default();
+        let first = smoothing.step(source(now), now, true);
+        let second = smoothing.step(
+            Spectrum {
+                bands: [20; BANDS],
+                ..source(now)
+            },
+            now + Duration::from_millis(100),
+            true,
+        );
+        assert_eq!(first.bands, second.bands);
+        assert!(!first.moving && !second.moving);
+        assert!((first.average - 180.0 / 255.0).abs() < 0.001);
+        assert_eq!(smoothing.step(Spectrum::default(), now, true).opacity, 0.0);
+    }
+
+    #[test]
+    fn attack_and_release_are_time_based() {
+        let now = crate::sidebar::motion_clock::now();
+        let mut a = Smoothing::default();
+        let mut b = Smoothing::default();
+        a.step(source(now), now, false);
+        b.step(source(now), now, false);
+        let frame = a.step(source(now), now + Duration::from_millis(100), false);
+        for i in 1..=10 {
+            b.step(source(now), now + Duration::from_millis(i * 10), false);
+        }
+        assert!((frame.bands[0] - b.frame.bands[0]).abs() < 0.0001);
+    }
+}

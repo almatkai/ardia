@@ -402,6 +402,23 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
+    fn media_spectrum(
+        &self,
+        _tab_id: &TabId,
+    ) -> Option<Arc<crate::media::visualizer::spectrum::SpectrumChannel>> {
+        None
+    }
+
+    fn media_visualizer_palette(
+        &self,
+        _profile: &ProfileId,
+        _url: &str,
+    ) -> Option<crate::media::visualizer::palette::VisualizerPalette> {
+        None
+    }
+
+    fn note_browser_visibility(&self, _window: &WindowId, _visible: bool) {}
+
     fn hover_player_waits_for_playback(&self, _tab_id: &TabId) -> bool {
         false
     }
