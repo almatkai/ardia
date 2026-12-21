@@ -5,13 +5,13 @@ use crate::scale::{points, px};
 use super::motion::VisualizerFrame;
 use super::palette::VisualizerPalette;
 use super::sparks::SparkPool;
-use super::{paint_card_light, soft_light};
+use super::{Tuning, clear_of, paint_card_light, soft_light};
 
 const HORIZON_GAP: f32 = 6.0;
-const STRIP_WIDTH: f32 = 2.0;
-pub(crate) const MAX_STRIPS: usize = 112;
-const SHOULDER: [f32; 4] = [0.0, 0.25, 0.75, 1.0];
-pub(crate) const SEGMENTS: usize = 6;
+const STRIP_WIDTH: f32 = 3.0;
+pub(crate) const MAX_STRIPS: usize = 75;
+const SHOULDER: [f32; 6] = [0.0, 0.104, 0.352, 0.648, 0.896, 1.0];
+pub(crate) const SEGMENTS: usize = 10;
 
 const DOT: f32 = 7.0;
 const DOT_PITCH: f32 = 13.0;
@@ -156,25 +156,24 @@ pub(super) fn paint_breathing(
     stage: &Stage,
     frame: &VisualizerFrame,
     palette: VisualizerPalette,
+    tuning: &Tuning,
     window: &mut Window,
 ) {
-    let light = breath(frame.average, frame.seconds);
+    let mut light = breath(frame.average, frame.seconds);
+    light.up *= tuning.height;
     stage.lit(window, |window| {
         paint_rising_light(stage, palette, frame.opacity, BREATH, window, |_| light);
         let color = palette
             .at(0.15)
             .opacity((0.25 + frame.mean(0.0, 0.15) * 0.6) * frame.opacity / 2.0);
+        let floor = window.content_mask().bounds.bottom();
         for spread in [0.25, 0.5, 0.75] {
             let core = stage.card.size.map(|side| side * spread);
-            soft_light(
-                window,
-                Bounds::new(
-                    stage.card.center() - point(core.width / 2.0, core.height / 2.0),
-                    core,
-                ),
-                color,
-                16.0,
+            let core = Bounds::new(
+                stage.card.center() - point(core.width / 2.0, core.height / 2.0),
+                core,
             );
+            soft_light(window, clear_of(floor, core, 16.0), color, 16.0);
         }
     });
 }
@@ -193,12 +192,15 @@ pub(super) fn paint_sparks(
     frame: &VisualizerFrame,
     sparks: &SparkPool,
     palette: VisualizerPalette,
+    tuning: &Tuning,
     window: &mut Window,
 ) {
     stage.lit(window, |window| {
-        paint_horizon(stage, frame, palette, 110.0, window, |_| 0.85);
+        paint_horizon(stage, frame, palette, 110.0 * tuning.height, window, |_| {
+            0.85
+        });
         paint_card_light(frame, palette, stage.card, 0.8, window);
-        sparks.paint(stage, palette, frame.opacity, window);
+        sparks.paint(stage, palette, frame.opacity, tuning.height, window);
     });
 }
 
@@ -206,13 +208,19 @@ pub(super) fn paint_beam(
     stage: &Stage,
     frame: &VisualizerFrame,
     palette: VisualizerPalette,
+    tuning: &Tuning,
     window: &mut Window,
 ) {
     let centre = beam_centre(frame.seconds);
     stage.lit(window, |window| {
-        paint_horizon(stage, frame, palette, 170.0, window, |position| {
-            beam_weight(position, centre)
-        });
+        paint_horizon(
+            stage,
+            frame,
+            palette,
+            170.0 * tuning.height,
+            window,
+            |position| beam_weight(position, centre, tuning.detail),
+        );
         paint_card_light(frame, palette, stage.card, 0.9, window);
     });
 }
@@ -221,27 +229,29 @@ fn beam_centre(seconds: f64) -> f32 {
     0.5 + (seconds * 0.35).sin() as f32 * BEAM_REACH
 }
 
-fn beam_weight(position: f32, centre: f32) -> f32 {
-    0.35 + 0.95 * (-((position - centre) / BEAM_WIDTH).powi(2)).exp()
+fn beam_weight(position: f32, centre: f32, width: f32) -> f32 {
+    0.35 + 0.95 * (-((position - centre) / (BEAM_WIDTH * width)).powi(2)).exp()
 }
 
 pub(super) fn paint_dots(
     stage: &Stage,
     frame: &VisualizerFrame,
     palette: VisualizerPalette,
+    tuning: &Tuning,
     window: &mut Window,
 ) {
     stage.lit(window, |window| {
         let top = window.content_mask().bounds.top();
-        let radius = px(DOT / 2.0);
+        let rows = (DOT_ROWS as f32 * tuning.height).round().max(1.0);
+        let radius = px(DOT * tuning.detail / 2.0);
         let span = stage.width * DOT_SPAN - px(DOT);
         let first = stage.x(0.5) - span / 2.0;
         for column in 0..DOT_COLUMNS {
             let position = column as f32 / (DOT_COLUMNS - 1) as f32;
             let color = palette.at(position);
-            let level = frame.at(position) * DOT_ROWS as f32;
+            let level = frame.at(position) * rows;
             let lit = level.round() as usize;
-            let peak = (frame.peak_at(position) * DOT_ROWS as f32).round() as usize;
+            let peak = (frame.peak_at(position) * rows).round() as usize;
             let x = first + span * position;
             let mut dot = |row: usize, color: gpui::Hsla| {
                 let center = point(x, stage.card.top() - px(DOT_LIFT + row as f32 * DOT_PITCH));
@@ -261,12 +271,18 @@ pub(super) fn paint_dots(
             };
             for row in 0..lit {
                 let settled = (level + 0.5 - row as f32).clamp(0.0, 1.0);
-                dot(row, color.opacity(dot_alpha(row) * settled * frame.opacity));
+                dot(
+                    row,
+                    color.opacity(dot_alpha(row, rows) * settled * frame.opacity),
+                );
             }
             if peak > lit {
                 let mut lighter = color;
                 lighter.l += (1.0 - lighter.l) * 0.6;
-                dot(peak, lighter.opacity(peak_alpha(peak) * frame.opacity));
+                dot(
+                    peak,
+                    lighter.opacity(peak_alpha(peak, rows) * frame.opacity),
+                );
             }
         }
     });
@@ -279,19 +295,22 @@ struct Drop {
     shade: f32,
 }
 
-fn drop_at(i: usize, energy: f32, width: f32, seconds: f64) -> Drop {
+fn drop_at(i: usize, energy: f32, width: f32, seconds: f64, tuning: &Tuning) -> Drop {
+    let reach = LAVA_REACH * tuning.height;
     let f = i as f32 / (LAVA_DROPS - 1) as f32;
     let phase = i as f64 * 2.399;
     let speed = 0.25 + ((i * 37) % 10) as f64 * 0.035;
-    let radius = (6.0 + energy * 11.0 - f * 2.0).max(4.0);
+    let radius = (6.0 + energy * 11.0 - f * 2.0).max(4.0) * tuning.detail;
     let swell = 0.5 + 0.5 * (seconds * speed + phase).sin() as f32;
-    let rise = (6.0 + swell * (LAVA_REACH - 30.0) * (0.3 + 0.7 * energy)).min(LAVA_REACH - radius);
+    let rise = (6.0 + swell * (LAVA_REACH - 30.0) * tuning.height * (0.3 + 0.7 * energy))
+        .min(reach - radius)
+        .max(0.0);
     let span = (width - 2.0 * LAVA_EDGE).max(0.0);
     Drop {
         x: LAVA_EDGE + span * f + (seconds * 0.6 + phase).sin() as f32 * LAVA_DRIFT,
         rise,
         radius,
-        shade: (rise / LAVA_REACH).clamp(0.0, 1.0),
+        shade: (rise / reach).clamp(0.0, 1.0),
     }
 }
 
@@ -299,6 +318,7 @@ pub(super) fn paint_lava(
     stage: &Stage,
     frame: &VisualizerFrame,
     palette: VisualizerPalette,
+    tuning: &Tuning,
     window: &mut Window,
 ) {
     let card = stage.card;
@@ -321,7 +341,7 @@ pub(super) fn paint_lava(
         for i in 0..LAVA_DROPS {
             let f = i as f32 / (LAVA_DROPS - 1) as f32;
             let energy = frame.at(f);
-            let drop = drop_at(i, energy, width, frame.seconds);
+            let drop = drop_at(i, energy, width, frame.seconds, tuning);
             let x = card.left() + px(drop.x);
             let neck = drop.radius * 0.6;
             soft_light(
@@ -352,27 +372,30 @@ fn circle(x: Pixels, y: Pixels, radius: f32) -> Bounds<Pixels> {
     )
 }
 
-fn dot_alpha(row: usize) -> f32 {
-    0.85 * (1.0 - row as f32 / DOT_ROWS as f32).max(0.0).powf(1.6)
+fn dot_alpha(row: usize, rows: f32) -> f32 {
+    0.85 * (1.0 - row as f32 / rows).max(0.0).powf(1.6)
 }
 
-fn peak_alpha(row: usize) -> f32 {
-    0.9 * (1.0 - row as f32 / DOT_ROWS as f32).max(0.0).powf(1.2)
+fn peak_alpha(row: usize, rows: f32) -> f32 {
+    0.9 * (1.0 - row as f32 / rows).max(0.0).powf(1.2)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const ROWS: f32 = DOT_ROWS as f32;
+    const PLAIN: Tuning = Tuning::PLAIN;
+
     #[test]
     fn dots_fade_with_height_to_nothing_at_the_top() {
-        assert_eq!(dot_alpha(0), 0.85);
-        assert!((dot_alpha(12) - 0.85 * 0.5_f32.powf(1.6)).abs() < 0.0001);
+        assert_eq!(dot_alpha(0, ROWS), 0.85);
+        assert!((dot_alpha(12, ROWS) - 0.85 * 0.5_f32.powf(1.6)).abs() < 0.0001);
         for row in 0..DOT_ROWS {
-            assert!(dot_alpha(row + 1) < dot_alpha(row));
-            assert!(peak_alpha(row + 1) < peak_alpha(row));
+            assert!(dot_alpha(row + 1, ROWS) < dot_alpha(row, ROWS));
+            assert!(peak_alpha(row + 1, ROWS) < peak_alpha(row, ROWS));
         }
-        assert_eq!(dot_alpha(DOT_ROWS), 0.0);
+        assert_eq!(dot_alpha(DOT_ROWS, ROWS), 0.0);
     }
 
     #[test]
@@ -387,8 +410,8 @@ mod tests {
             let moved = (beam_centre(at + 1.0 / 60.0) - beam_centre(at)).abs();
             assert!(moved < 0.01);
         }
-        assert!(beam_weight(0.5, 0.5) > 1.2);
-        assert!(beam_weight(0.0, 1.0) < 0.36);
+        assert!(beam_weight(0.5, 0.5, 1.0) > 1.2);
+        assert!(beam_weight(0.0, 1.0, 1.0) < 0.36);
     }
 
     #[test]
@@ -407,22 +430,25 @@ mod tests {
     fn louder_lava_drops_are_bigger_and_rise_higher_but_stay_in_reach() {
         for i in 0..LAVA_DROPS {
             for seconds in [0.0, 1.3, 7.7, 42.0] {
-                let quiet = drop_at(i, 0.05, 200.0, seconds);
-                let loud = drop_at(i, 0.95, 200.0, seconds);
+                let quiet = drop_at(i, 0.05, 200.0, seconds, &PLAIN);
+                let loud = drop_at(i, 0.95, 200.0, seconds, &PLAIN);
                 assert!(loud.radius > quiet.radius);
                 assert!(loud.rise >= quiet.rise);
                 assert!(loud.rise + loud.radius <= LAVA_REACH);
                 assert!(loud.shade >= quiet.shade);
             }
         }
-        assert!(drop_at(0, 0.5, 200.0, 0.0).x < drop_at(LAVA_DROPS - 1, 0.5, 200.0, 0.0).x);
+        assert!(
+            drop_at(0, 0.5, 200.0, 0.0, &PLAIN).x
+                < drop_at(LAVA_DROPS - 1, 0.5, 200.0, 0.0, &PLAIN).x
+        );
     }
 
     #[test]
     fn each_lava_drop_rises_and_falls_on_its_own_clock() {
         let rises = |seconds: f64| {
             (0..LAVA_DROPS)
-                .map(|i| drop_at(i, 0.5, 200.0, seconds).rise)
+                .map(|i| drop_at(i, 0.5, 200.0, seconds, &PLAIN).rise)
                 .collect::<Vec<_>>()
         };
         let early = rises(0.0);
@@ -441,6 +467,26 @@ mod tests {
                 let (to, b) = falloff.stop(i + 1);
                 assert!(to > from);
                 assert!((b - a).abs() <= 0.5, "no edge is sharper than half a step");
+            }
+        }
+    }
+
+    #[test]
+    fn tuned_lava_stays_in_its_own_reach_and_grows_with_its_drop_size() {
+        for (height, detail) in [(0.2, 1.6), (0.2, 0.4), (2.0, 1.6), (1.0, 0.4)] {
+            let tuning = Tuning {
+                height,
+                detail,
+                ..PLAIN
+            };
+            for i in 0..LAVA_DROPS {
+                let drop = drop_at(i, 0.9, 200.0, 3.0, &tuning);
+                assert!(drop.rise >= 0.0 && drop.rise <= LAVA_REACH * height);
+                assert!((0.0..=1.0).contains(&drop.shade));
+                assert_eq!(
+                    drop.radius,
+                    drop_at(i, 0.9, 200.0, 3.0, &PLAIN).radius * detail
+                );
             }
         }
     }

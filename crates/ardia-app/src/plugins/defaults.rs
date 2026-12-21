@@ -64,6 +64,7 @@ pub const CONFIG_SETTING_KEYS: &[&str] = &[
     "sidebarMediaControls",
     "musicVisualizer",
     "musicVisualizerColors",
+    "musicVisualizerTuning",
     "playingTabEqualizer",
     "playerTrackWave",
     "commandScrollZoom",

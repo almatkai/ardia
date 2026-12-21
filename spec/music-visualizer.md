@@ -9,9 +9,22 @@ All settings are global and opt-in:
 | Key | Values | Default |
 | --- | --- | --- |
 | `musicVisualizer` | `off`, `glow`, `dots`, `breathing`, `sparks`, `beam`, `lava` | `off` |
-| `musicVisualizerColors` | `space`, `cover` | `space` |
+| `musicVisualizerColors` | `space`, `cover`, `custom` | `space` |
+| `musicVisualizerTuning` | per style: `height`, `brightness`, `sensitivity`, `detail`, `speed`, `colors`, `from`, `to` | empty |
 | `playingTabEqualizer` | boolean | `false` |
 | `playerTrackWave` | boolean | `false` |
+
+Every style keeps its own adjustments in `musicVisualizerTuning`, keyed by style name, and only values that differ from the default are stored. Numbers are multipliers of the design below, so an untouched style is drawn exactly as specified.
+
+| Knob | Range | Styles |
+| --- | --- | --- |
+| `height` | 0.2–2 | All; Glow shows it as Glow size |
+| `brightness` | 0.2–1.6 | All |
+| `sensitivity` | 0.4–1.6 | All; scales the bands before drawing |
+| `detail` | 0.4–1.6 | Dot size, number of sparks, beam width, drop size |
+| `speed` | 0.2–3 | Breathing, Beam, Lava |
+
+`colors` overrides `musicVisualizerColors` for one style. `custom` draws a gradient from `from` (left, `#3d7bff`) to `to` (right, `#ff5fa8`). Out-of-range numbers and malformed colours are rejected. The equalizer, the row tint and the waveform ignore the adjustments.
 
 Settings live in Tabs alongside the existing Picture in Picture and Playing now media controls. Turning everything off retains the ordinary player and speaker icon. `sidebarMediaControls: false` hides the card visualizer without disabling the playing-tab equalizer.
 
@@ -49,12 +62,12 @@ Glow uses seven overlapping soft GPUI box shadows inside and around the player, 
 
 | Style | Light |
 | --- | --- |
-| Dots | 14 columns of 7 pt dots, 13 pt apart, up to 24 rows. Alpha is `0.85 * (1 - row / 24)^1.6`. A lighter dot marks each column's falling peak. The card itself stays unlit. |
+| Dots | 14 columns of 7 pt dots, 13 pt apart, up to 24 rows at normal height. Alpha is `0.85 * (1 - row / rows)^1.6`. A lighter dot marks each column's falling peak. The card itself stays unlit. |
 | Breathing | One height across the sidebar from overall loudness plus a slow breath (period about 4.8 s), eased with `tanh` so loud music keeps moving instead of pinning to a ceiling. Bass lights the card. |
-| Sparks | Horizon and card light, plus sparks thrown by the top 40% of the bands. The pool holds at most 64 and drops new sparks when full. |
+| Sparks | Horizon and card light, plus sparks thrown by the top 40% of the bands. The pool holds 64 at the normal amount, at most 103, and drops new sparks when full. |
 | Beam | Horizon and card light, weighted by a Gaussian beam that sweeps edge to edge and back in about 18 s. |
 
-The horizon light is a row of at most 112 vertical strips, six gradient quads each, over band levels blurred across neighbours. Its falloff eases in and out on both sides of the brightest point, so no line shows at the horizon, and it ends behind the card. Sparks and Beam reuse Glow's card light. A frame paints at most 807 quads and shadows and allocates nothing of its own.
+The horizon light is a row of at most 75 vertical strips, ten gradient quads each, over band levels blurred across neighbours. Its falloff eases in and out on both sides of the brightest point, so no line shows at the horizon, and it ends behind the card. Sparks and Beam reuse Glow's card light. The sidebar clips everything below the player's footer, so each card light is lifted until its blur fades out above that clip (`clear_of`); without this a light under the player ends in a straight horizontal line. A frame paints at most 885 quads and shadows with the usual sparks, 963 with the most, and allocates nothing of its own.
 
 Protected audio gives every band the same gentle level: Sparks throws no sparks and Beam keeps its slow sweep over the dim light. With Reduce Motion on, all four rising styles show Glow's static card tint.
 
@@ -82,4 +95,4 @@ A real before/after video and owner UI approval are required before landing. Uni
 
 ## Settings cards
 
-Settings → Tabs has its own Music visualizer group. Every style, Off included, is a picture card with a miniature player and the shipped painter running over a built-in 104 BPM pattern, so a card shows what the sidebar will draw. No page audio is read for the cards. Cards ask for frames only while they are visible, and with Reduce Motion each holds one lit frame.
+Settings → Tabs has its own Music visualizer group. Every style, Off included, is a picture card with a miniature player and the shipped painter running over a built-in 104 BPM pattern, so a card shows what the sidebar will draw. No page audio is read for the cards. Cards ask for frames only while they are visible, and with Reduce Motion each holds one lit frame. Cards use the user's own adjustments and custom colours, and the rows under them edit the selected style only.

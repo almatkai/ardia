@@ -53,7 +53,7 @@ string_enum!(ReaderTextSize { Small = "small", Medium = "medium", Large = "large
 string_enum!(ReaderFont { Serif = "serif", Sans = "sans" } default Serif);
 string_enum!(Language { System = "system", English = "en", SimplifiedChinese = "zh-Hans" } default System);
 string_enum!(MusicVisualizer { Off = "off", Glow = "glow", Dots = "dots", Breathing = "breathing", Sparks = "sparks", Beam = "beam", Lava = "lava" } default Off);
-string_enum!(MusicVisualizerColors { Space = "space", Cover = "cover" } default Space);
+string_enum!(MusicVisualizerColors { Space = "space", Cover = "cover", Custom = "custom" } default Space);
 
 impl SelectedTabGlowSetting {
     pub const fn glow(self) -> ardia_theme::SelectedTabGlow {
@@ -303,7 +303,9 @@ fn empty_array() -> Value {
 }
 
 mod serialization;
+mod visualizer;
 pub use serialization::to_json;
+pub use visualizer::{VisualizerKnob, VisualizerTuning};
 
 fn parse_value<T: DeserializeOwned>(value: &Value, valid: fn(&T) -> bool) -> Option<T> {
     T::deserialize(value).ok().filter(valid)
@@ -449,6 +451,7 @@ settings! {
     sidebar_media_controls: "sidebarMediaControls" => bool = true, any, true;
     music_visualizer: "musicVisualizer" => MusicVisualizer = MusicVisualizer::Off, any, true;
     music_visualizer_colors: "musicVisualizerColors" => MusicVisualizerColors = MusicVisualizerColors::Space, any, true;
+    music_visualizer_tuning: "musicVisualizerTuning" => IndexMap<String, VisualizerTuning> = IndexMap::new(), visualizer::tunings, true;
     playing_tab_equalizer: "playingTabEqualizer" => bool = false, any, true;
     player_track_wave: "playerTrackWave" => bool = false, any, true;
     command_scroll_zoom: "commandScrollZoom" => bool = true, any, true;
@@ -907,7 +910,7 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 165);
+        assert_eq!(SETTINGS.len(), 166);
         assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 18);
     }
 

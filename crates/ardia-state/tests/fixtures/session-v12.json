@@ -934,6 +934,7 @@
   "sidebarMediaControls": true,
   "musicVisualizer": "off",
   "musicVisualizerColors": "space",
+  "musicVisualizerTuning": {},
   "playingTabEqualizer": false,
   "playerTrackWave": false,
   "sidebarSide": "left",

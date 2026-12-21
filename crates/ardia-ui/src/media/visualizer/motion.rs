@@ -33,6 +33,18 @@ impl VisualizerFrame {
         self.bands[first..last].iter().sum::<f32>() / (last - first) as f32
     }
 
+    pub fn tuned(&self, tuning: &super::Tuning) -> Self {
+        let louder = |level: f32| (level * tuning.sensitivity).clamp(0.0, 1.0);
+        Self {
+            bands: self.bands.map(louder),
+            peaks: self.peaks.map(louder),
+            average: louder(self.average),
+            opacity: self.opacity * tuning.brightness,
+            seconds: self.seconds * f64::from(tuning.speed),
+            ..*self
+        }
+    }
+
     pub fn softened(&self) -> Self {
         const KERNEL: [f32; 5] = [0.0625, 0.25, 0.375, 0.25, 0.0625];
         Self {

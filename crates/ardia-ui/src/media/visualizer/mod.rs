@@ -6,8 +6,11 @@ pub(crate) mod styles;
 
 use std::sync::Arc;
 
-use ardia_state::settings::{MusicVisualizer, MusicVisualizerColors};
+use ardia_state::settings::{
+    MusicVisualizer, MusicVisualizerColors, VisualizerKnob, VisualizerTuning,
+};
 use ardia_state::tabs::Tab;
+use ardia_theme::RgbaColor;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, ContentMask, Context, Corners, Entity, Hsla,
     InteractiveElement, IntoElement, ParentElement, Pixels, Render, RenderOnce, Styled, Window,
@@ -24,6 +27,8 @@ use sparks::SparkPool;
 use spectrum::SpectrumChannel;
 use styles::Stage;
 
+const REACH: f32 = 1.6;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VisualizerSurface {
     Card(MusicVisualizer),
@@ -32,14 +37,50 @@ pub enum VisualizerSurface {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tuning {
+    pub height: f32,
+    pub brightness: f32,
+    pub sensitivity: f32,
+    pub detail: f32,
+    pub speed: f32,
+}
+
+impl Tuning {
+    pub const PLAIN: Tuning = Tuning {
+        height: 1.0,
+        brightness: 1.0,
+        sensitivity: 1.0,
+        detail: 1.0,
+        speed: 1.0,
+    };
+
+    pub fn of(chosen: &VisualizerTuning) -> Tuning {
+        let knob = |knob| chosen.get(knob) as f32;
+        Tuning {
+            height: knob(VisualizerKnob::Height),
+            brightness: knob(VisualizerKnob::Brightness),
+            sensitivity: knob(VisualizerKnob::Sensitivity),
+            detail: knob(VisualizerKnob::Detail),
+            speed: knob(VisualizerKnob::Speed),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RenderOptions {
     pub surface: VisualizerSurface,
     pub palette: VisualizerPalette,
     pub trailing: f32,
+    pub tuning: Tuning,
 }
 
 pub fn palette_for(c: &Chrome, tab: &Tab) -> VisualizerPalette {
-    if c.state.settings.music_visualizer_colors == MusicVisualizerColors::Cover
+    let settings = &c.state.settings;
+    let colors = settings.visualizer_colors(settings.music_visualizer);
+    if colors == MusicVisualizerColors::Custom {
+        return chosen_palette(&settings.visualizer_tuning(settings.music_visualizer));
+    }
+    if colors == MusicVisualizerColors::Cover
         && let Some(session) = c.host.media_session(&tab.id)
         && let Some(url) = session.now.artwork.as_deref()
         && let Some(palette) = c.host.media_visualizer_palette(&tab.profile_id, url)
@@ -52,6 +93,14 @@ pub fn palette_for(c: &Chrome, tab: &Tab) -> VisualizerPalette {
             .power_up_color
             .unwrap_or(c.look.theme.backdrop.tint.color),
     )
+}
+
+pub fn chosen_palette(tuning: &VisualizerTuning) -> VisualizerPalette {
+    let color = |hex: &str| {
+        RgbaColor::parse_hex_rgb(hex).unwrap_or_else(|| RgbaColor::new(1.0, 1.0, 1.0, 1.0))
+    };
+    let (from, to) = tuning.ends();
+    VisualizerPalette::between(color(from), color(to))
 }
 
 pub fn card(c: &Chrome, tab: &Tab, visible: bool, trailing: f32) -> Option<AnyElement> {
@@ -93,6 +142,12 @@ fn element(c: &Chrome, tab: &Tab, surface: VisualizerSurface, trailing: f32) -> 
                 surface,
                 palette: palette_for(c, tab),
                 trailing,
+                tuning: match surface {
+                    VisualizerSurface::Card(style) => {
+                        Tuning::of(&c.state.settings.visualizer_tuning(style))
+                    }
+                    VisualizerSurface::Equalizer | VisualizerSurface::RowTint => Tuning::PLAIN,
+                },
             },
         }
         .into_any_element(),
@@ -163,7 +218,7 @@ impl Render for VisualizerView {
         }
         let options = self.options;
         if options.surface == VisualizerSurface::Card(MusicVisualizer::Sparks) {
-            self.sparks.step(&frame);
+            self.sparks.step(&frame, options.tuning.detail);
         }
         let view = cx.entity();
         let selector = match options.surface {
@@ -211,28 +266,30 @@ pub fn paint(
         surface,
         palette,
         trailing,
+        tuning,
     } = options;
+    let frame = &frame.tuned(&tuning);
     match surface {
         VisualizerSurface::Card(MusicVisualizer::Off) => {}
         VisualizerSurface::Card(style) => {
             let stage = Stage::new(bounds, trailing);
             match style {
                 MusicVisualizer::Dots if !frame.still => {
-                    styles::paint_dots(&stage, frame, palette, window);
+                    styles::paint_dots(&stage, frame, palette, &tuning, window);
                 }
                 MusicVisualizer::Breathing if !frame.still => {
-                    styles::paint_breathing(&stage, frame, palette, window);
+                    styles::paint_breathing(&stage, frame, palette, &tuning, window);
                 }
                 MusicVisualizer::Sparks if !frame.still => {
-                    styles::paint_sparks(&stage, frame, sparks, palette, window);
+                    styles::paint_sparks(&stage, frame, sparks, palette, &tuning, window);
                 }
                 MusicVisualizer::Beam if !frame.still => {
-                    styles::paint_beam(&stage, frame, palette, window);
+                    styles::paint_beam(&stage, frame, palette, &tuning, window);
                 }
                 MusicVisualizer::Lava if !frame.still => {
-                    styles::paint_lava(&stage, frame, palette, window);
+                    styles::paint_lava(&stage, frame, palette, &tuning, window);
                 }
-                _ => paint_card_light(frame, palette, bounds, 1.0, window),
+                _ => paint_card_light(frame, palette, bounds, tuning.height, window),
             }
         }
         VisualizerSurface::Equalizer => paint_equalizer(frame, palette, bounds, window),
@@ -256,6 +313,13 @@ pub fn paint(
             });
         }
     }
+}
+
+fn clear_of(floor: Pixels, light: Bounds<Pixels>, blur: f32) -> Bounds<Pixels> {
+    let lowest = floor - px(blur * REACH);
+    let bottom = light.bottom().min(lowest);
+    let top = light.top().min(bottom - px(4.0));
+    Bounds::from_corners(point(light.left(), top), point(light.right(), bottom))
 }
 
 fn soft_light(window: &mut Window, bounds: Bounds<Pixels>, color: Hsla, blur: f32) {
@@ -283,12 +347,14 @@ fn paint_card_light(
         point(bounds.left() - px(8.0), bounds.top() - px(50.0)),
         size(bounds.size.width + px(16.0), bounds.size.height + px(100.0)),
     );
+    let floor = window.content_mask().bounds.bottom();
     window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
         for i in 0..7 {
             let f = i as f32 / 6.0;
             let energy = frame.at(f) * strength;
             let width = px(30.0 + energy * 34.0);
             let height = px(20.0 + energy * 30.0);
+            let blur = 8.0 + energy * 3.0;
             let x = bounds.left() + px(14.0) + (bounds.size.width - px(28.0)).max(px(0.0)) * f;
             let core = Bounds::new(
                 point(x - width / 2.0, bounds.center().y - height / 2.0),
@@ -296,11 +362,11 @@ fn paint_card_light(
             );
             soft_light(
                 window,
-                core,
+                clear_of(floor, core, blur),
                 palette
                     .at(f)
                     .opacity((0.22 + energy * 0.40) * frame.opacity),
-                8.0 + energy * 3.0,
+                blur,
             );
         }
     });

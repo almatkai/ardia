@@ -86,7 +86,11 @@ pub const DESCRIBED: &[(&str, &str)] = &[
         "musicVisualizer",
         "must be off, glow, dots, breathing, sparks, beam or lava",
     ),
-    ("musicVisualizerColors", "must be space or cover"),
+    ("musicVisualizerColors", "must be space, cover or custom"),
+    (
+        "musicVisualizerTuning",
+        "must be an object of styles, each with height, brightness, sensitivity, detail, speed, colors, from and to",
+    ),
     ("playingTabEqualizer", "must be true or false"),
     ("playerTrackWave", "must be true or false"),
     ("commandScrollZoom", "must be true or false"),

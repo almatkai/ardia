@@ -1,6 +1,7 @@
 use crate::host::ProfileFlagKind as Flag;
 use crate::host::UtilityWindowKind;
 use crate::primitives::icons::Icon;
+use ardia_state::settings::{MusicVisualizer, MusicVisualizerColors, VisualizerKnob};
 use ardia_state::settings::{OnLaunch, Settings};
 
 #[cfg(test)]
@@ -183,6 +184,9 @@ pub enum Custom {
     AfterClosing,
     TabStripMode,
     MusicVisualizer,
+    VisualizerColors,
+    VisualizerEnd(bool),
+    VisualizerKnob(VisualizerKnob),
     CommandBarPlacement,
     CommandBarOnClick,
     BookmarksBar,
@@ -256,6 +260,8 @@ pub enum When {
     OfficialAi,
     GlobalShortcut,
     Haptics,
+    Visualizer(&'static [MusicVisualizer]),
+    VisualizerChosenColors,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -357,7 +363,9 @@ impl Row {
             | When::MemorySaver
             | When::MeetingTabs
             | When::SyncOn
-            | When::ExtensionSearch => true,
+            | When::ExtensionSearch
+            | When::Visualizer(_)
+            | When::VisualizerChosenColors => true,
         }
     }
 
@@ -419,6 +427,11 @@ impl Row {
             When::SyncOn => system.sync_on,
             When::AutomaticEngine => settings.engine_mode == EngineMode::Automatic,
             When::WebKitInUse => settings.engine_mode != EngineMode::Chromium,
+            When::Visualizer(styles) => styles.contains(&settings.music_visualizer),
+            When::VisualizerChosenColors => {
+                settings.visualizer_colors(settings.music_visualizer)
+                    == MusicVisualizerColors::Custom
+            }
         }
     }
 }
@@ -986,8 +999,41 @@ pub const ROWS: &[Row] = &[
         .keys("super resolution sharpen video quality"),
     row("tabs.musicVisualizer", Tabs, "Music visualizer", "Music visualizer", Control::Custom(C::MusicVisualizer))
         .keys("music audio spectrum player glow dots breathing sparks beam lava"),
-    row("tabs.musicVisualizerColors", Tabs, "Music visualizer", "Visualizer colours", Popup("musicVisualizerColors", &[("space", "Space colour"), ("cover", "Cover art")]))
+    row("tabs.musicVisualizerColors", Tabs, "Music visualizer", "Visualizer colours", Control::Custom(C::VisualizerColors))
         .keys("music audio spectrum palette artwork"),
+    row("tabs.musicVisualizerFrom", Tabs, "Music visualizer", "Left colour", Control::Custom(C::VisualizerEnd(false)))
+        .when(When::VisualizerChosenColors, "")
+        .keys("music visualizer custom palette gradient"),
+    row("tabs.musicVisualizerTo", Tabs, "Music visualizer", "Right colour", Control::Custom(C::VisualizerEnd(true)))
+        .when(When::VisualizerChosenColors, "")
+        .keys("music visualizer custom palette gradient"),
+    row("tabs.musicVisualizerHeight", Tabs, "Music visualizer", "Maximum height", Control::Custom(C::VisualizerKnob(VisualizerKnob::Height)))
+        .when(When::Visualizer(&[MusicVisualizer::Dots, MusicVisualizer::Breathing, MusicVisualizer::Sparks, MusicVisualizer::Beam, MusicVisualizer::Lava]), "")
+        .keys("music visualizer tall size limit"),
+    row("tabs.musicVisualizerGlowSize", Tabs, "Music visualizer", "Glow size", Control::Custom(C::VisualizerKnob(VisualizerKnob::Height)))
+        .when(When::Visualizer(&[MusicVisualizer::Glow]), "")
+        .keys("music visualizer size"),
+    row("tabs.musicVisualizerDotSize", Tabs, "Music visualizer", "Dot size", Control::Custom(C::VisualizerKnob(VisualizerKnob::Detail)))
+        .when(When::Visualizer(&[MusicVisualizer::Dots]), "")
+        .keys("music visualizer size"),
+    row("tabs.musicVisualizerSparkCount", Tabs, "Music visualizer", "Number of sparks", Control::Custom(C::VisualizerKnob(VisualizerKnob::Detail)))
+        .when(When::Visualizer(&[MusicVisualizer::Sparks]), "")
+        .keys("music visualizer amount"),
+    row("tabs.musicVisualizerBeamWidth", Tabs, "Music visualizer", "Beam width", Control::Custom(C::VisualizerKnob(VisualizerKnob::Detail)))
+        .when(When::Visualizer(&[MusicVisualizer::Beam]), "")
+        .keys("music visualizer size"),
+    row("tabs.musicVisualizerDropSize", Tabs, "Music visualizer", "Drop size", Control::Custom(C::VisualizerKnob(VisualizerKnob::Detail)))
+        .when(When::Visualizer(&[MusicVisualizer::Lava]), "")
+        .keys("music visualizer size"),
+    row("tabs.musicVisualizerSpeed", Tabs, "Music visualizer", "Speed", Control::Custom(C::VisualizerKnob(VisualizerKnob::Speed)))
+        .when(When::Visualizer(&[MusicVisualizer::Breathing, MusicVisualizer::Beam, MusicVisualizer::Lava]), "")
+        .keys("music visualizer slow fast motion"),
+    row("tabs.musicVisualizerBrightness", Tabs, "Music visualizer", "Brightness", Control::Custom(C::VisualizerKnob(VisualizerKnob::Brightness)))
+        .when(When::Visualizer(&[MusicVisualizer::Glow, MusicVisualizer::Dots, MusicVisualizer::Breathing, MusicVisualizer::Sparks, MusicVisualizer::Beam, MusicVisualizer::Lava]), "")
+        .keys("music visualizer dim opacity"),
+    row("tabs.musicVisualizerSensitivity", Tabs, "Music visualizer", "Sensitivity", Control::Custom(C::VisualizerKnob(VisualizerKnob::Sensitivity)))
+        .when(When::Visualizer(&[MusicVisualizer::Glow, MusicVisualizer::Dots, MusicVisualizer::Breathing, MusicVisualizer::Sparks, MusicVisualizer::Beam, MusicVisualizer::Lava]), "")
+        .keys("music visualizer loudness reaction"),
     row("tabs.playingTabEqualizer", Tabs, "Music visualizer", "Equalizer on the playing tab", Toggle("playingTabEqualizer"))
         .keys("music audio spectrum speaker"),
     row("tabs.playerTrackWave", Tabs, "Music visualizer", "Track waveform in the player", Toggle("playerTrackWave"))

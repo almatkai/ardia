@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use ardia_state::settings::MusicVisualizer;
+use ardia_state::settings::{MusicVisualizer, MusicVisualizerColors, Settings};
 use ardia_theme::RgbaColor;
 use gpui::{
     AnyElement, App, Bounds, ContentMask, Context, Entity, Hsla, IntoElement, ParentElement,
@@ -12,7 +12,7 @@ use crate::media::visualizer::motion::{Smoothing, VisualizerFrame};
 use crate::media::visualizer::palette::VisualizerPalette;
 use crate::media::visualizer::sparks::SparkPool;
 use crate::media::visualizer::spectrum::{BANDS, Spectrum};
-use crate::media::visualizer::{RenderOptions, VisualizerSurface, paint};
+use crate::media::visualizer::{RenderOptions, Tuning, VisualizerSurface, chosen_palette, paint};
 use crate::scale::px;
 use crate::settings::mini_window::Look;
 
@@ -79,12 +79,12 @@ impl Demo {
             sparks: SparkPool::default(),
         };
         for step in 0..WARM_UP {
-            demo.step(now + STEP * step as u32);
+            demo.step(now + STEP * step as u32, 1.0);
         }
         demo
     }
 
-    fn step(&mut self, now: Instant) -> VisualizerFrame {
+    fn step(&mut self, now: Instant, amount: f32) -> VisualizerFrame {
         let bands = demo_bands(now.saturating_duration_since(self.start).as_secs_f32());
         let frame = self.smoothing.step(
             Spectrum {
@@ -97,7 +97,7 @@ impl Demo {
             now,
             false,
         );
-        self.sparks.step(&frame);
+        self.sparks.step(&frame, amount);
         frame
     }
 }
@@ -105,6 +105,7 @@ impl Demo {
 struct PreviewView {
     style: MusicVisualizer,
     palette: VisualizerPalette,
+    tuning: Tuning,
     opened: Instant,
     demo: Demo,
     frame: VisualizerFrame,
@@ -113,10 +114,11 @@ struct PreviewView {
 impl PreviewView {
     fn new(style: MusicVisualizer, palette: VisualizerPalette, now: Instant) -> Self {
         let mut demo = Demo::new(now);
-        let frame = demo.step(now + STEP * WARM_UP as u32);
+        let frame = demo.step(now + STEP * WARM_UP as u32, 1.0);
         PreviewView {
             style,
             palette,
+            tuning: Tuning::PLAIN,
             opened: now,
             demo,
             frame,
@@ -130,7 +132,10 @@ impl Render for PreviewView {
         if moves {
             let shown =
                 crate::sidebar::motion_clock::now_in(cx).saturating_duration_since(self.opened);
-            self.frame = self.demo.step(self.opened + STEP * WARM_UP as u32 + shown);
+            self.frame = self.demo.step(
+                self.opened + STEP * WARM_UP as u32 + shown,
+                self.tuning.detail,
+            );
         }
         let view = cx.entity();
         let frame = self.frame;
@@ -138,6 +143,7 @@ impl Render for PreviewView {
             surface: VisualizerSurface::Card(self.style),
             palette: self.palette,
             trailing: 0.0,
+            tuning: self.tuning,
         };
         canvas(
             |_, _, _| {},
@@ -176,19 +182,25 @@ impl Render for PreviewView {
 struct Light {
     style: MusicVisualizer,
     palette: VisualizerPalette,
+    tuning: Tuning,
 }
 
 impl RenderOnce for Light {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Light { style, palette } = self;
+        let Light {
+            style,
+            palette,
+            tuning,
+        } = self;
         let view: Entity<PreviewView> = window.use_keyed_state(
             SharedString::from(format!("visualizer-preview:{}", style.key())),
             cx,
             move |_, cx| PreviewView::new(style, palette, crate::sidebar::motion_clock::now_in(cx)),
         );
         view.update(cx, |view, cx| {
-            if view.palette != palette {
+            if (view.palette, view.tuning) != (palette, tuning) {
                 view.palette = palette;
+                view.tuning = tuning;
                 cx.notify();
             }
         });
@@ -204,22 +216,32 @@ fn line(width: f32, height: f32, color: Hsla) -> gpui::Div {
         .bg(color)
 }
 
-pub fn preview(p: &Palette, style: MusicVisualizer) -> AnyElement {
+pub fn preview(p: &Palette, style: MusicVisualizer, settings: &Settings) -> AnyElement {
     let look = Look::settings(p);
     let accent = p.form_accent.to_rgb();
-    let palette = VisualizerPalette::space(RgbaColor {
-        r: accent.r,
-        g: accent.g,
-        b: accent.b,
-        a: 1.0,
-    });
+    let chosen = settings.visualizer_tuning(style);
+    let palette = if settings.visualizer_colors(style) == MusicVisualizerColors::Custom {
+        chosen_palette(&chosen)
+    } else {
+        VisualizerPalette::space(RgbaColor {
+            r: accent.r,
+            g: accent.g,
+            b: accent.b,
+            a: 1.0,
+        })
+    };
+    let tuning = Tuning::of(&chosen);
     div()
         .relative()
         .size_full()
         .overflow_hidden()
         .rounded(px(crate::settings::mini_window::CARD_INNER_RADIUS))
         .bg(look.window)
-        .child(Light { style, palette })
+        .child(Light {
+            style,
+            palette,
+            tuning,
+        })
         .child(
             div()
                 .absolute()
@@ -297,7 +319,7 @@ mod tests {
         );
         assert!(view.frame.opacity == 1.0 && !view.frame.fallback && !view.frame.still);
         assert!(view.frame.average > 0.1);
-        let later = view.demo.step(now + STEP * (WARM_UP as u32 + 6));
+        let later = view.demo.step(now + STEP * (WARM_UP as u32 + 6), 1.0);
         assert_ne!(later.bands, view.frame.bands);
     }
 

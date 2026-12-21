@@ -27,6 +27,19 @@ impl VisualizerPalette {
         }))
     }
 
+    pub fn between(from: RgbaColor, to: RgbaColor) -> Self {
+        let hsl = |color: RgbaColor| {
+            let (h, s, l) = ardia_theme::color::rgb_to_hsl(
+                f64::from(color.r),
+                f64::from(color.g),
+                f64::from(color.b),
+            );
+            gpui::hsla(h as f32, s as f32, l as f32, 1.0)
+        };
+        let (from, to) = (hsl(from), hsl(to));
+        Self(std::array::from_fn(|i| mix(from, to, i as f32 / 4.0)))
+    }
+
     pub fn cover(rgba: &[u8], width: u32, height: u32) -> Option<Self> {
         let sample = extract(rgba, width, height);
         PageColors::default()
@@ -40,15 +53,18 @@ impl VisualizerPalette {
         let index = position.clamp(0.0, 1.0) * 4.0;
         let i = (index.floor() as usize).min(3);
         let t = index - i as f32;
-        let (a, b) = (self.0[i], self.0[i + 1]);
-        let hue = (b.h - a.h + 0.5).rem_euclid(1.0) - 0.5;
-        gpui::hsla(
-            (a.h + hue * t).rem_euclid(1.0),
-            a.s + (b.s - a.s) * t,
-            a.l + (b.l - a.l) * t,
-            1.0,
-        )
+        mix(self.0[i], self.0[i + 1], t)
     }
+}
+
+fn mix(a: Hsla, b: Hsla, t: f32) -> Hsla {
+    let hue = (b.h - a.h + 0.5).rem_euclid(1.0) - 0.5;
+    gpui::hsla(
+        (a.h + hue * t).rem_euclid(1.0),
+        a.s + (b.s - a.s) * t,
+        a.l + (b.l - a.l) * t,
+        1.0,
+    )
 }
 
 #[cfg(test)]
@@ -68,6 +84,16 @@ mod tests {
                 .iter()
                 .all(|color| color.s < 0.1)
         );
+    }
+
+    #[test]
+    fn chosen_colours_sit_at_both_ends_and_blend_the_short_way_round() {
+        let red = RgbaColor::new(1.0, 0.0, 0.1, 1.0);
+        let orange = RgbaColor::new(1.0, 0.4, 0.0, 1.0);
+        let palette = VisualizerPalette::between(red, orange);
+        let hue = |at: f32| palette.at(at).h;
+        assert!(hue(0.0) > 0.97 && (hue(1.0) - 0.0667).abs() < 0.001);
+        assert!(hue(0.5) < 0.05 || hue(0.5) > 0.97);
     }
 
     #[test]
