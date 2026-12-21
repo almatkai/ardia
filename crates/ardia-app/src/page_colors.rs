@@ -88,7 +88,7 @@ impl AppCoordinator {
             .live
             .page_palette
             .as_ref()
-            .is_some_and(|known| known.url == url && known.sample == sample)
+            .is_some_and(|known| known.url == url && known.sample.looks_like(&sample))
         {
             return;
         }

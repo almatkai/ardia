@@ -18,6 +18,32 @@ pub struct PageSample {
     pub tone: Option<RgbaColor>,
 }
 
+impl PageSample {
+    pub fn looks_like(&self, other: &PageSample) -> bool {
+        let close = |a: &RgbaColor, b: &RgbaColor| {
+            (a.r - b.r)
+                .abs()
+                .max((a.g - b.g).abs())
+                .max((a.b - b.b).abs())
+                <= SAME_LOOK_REACH
+        };
+        let tones = match (&self.tone, &other.tone) {
+            (Some(a), Some(b)) => close(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        let shown = |sample: &PageSample| sample.swatches.len().min(MOST_COLORS);
+        tones
+            && shown(self) == shown(other)
+            && (self.colorful - other.colorful).abs() <= SAME_LOOK_COLORFUL
+            && self
+                .swatches
+                .iter()
+                .zip(&other.swatches)
+                .take(MOST_COLORS)
+                .all(|(a, b)| close(&a.color, &b.color))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PagePalette {
     pub url: String,
@@ -44,6 +70,8 @@ const MAIN_BIN_SHARE: f64 = 0.12;
 const LEAST_SWATCH_SHARE: f64 = 0.002;
 const ACCENT_LEAST_SHARE: f64 = 0.004;
 const TONE_BANDS: usize = 12;
+const SAME_LOOK_REACH: f32 = 0.04;
+const SAME_LOOK_COLORFUL: f64 = 0.005;
 const FALLBACK_STOPS: [(f64, f64); MOST_COLORS] = [(0.15, 0.2), (0.85, 0.35), (0.45, 0.9)];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

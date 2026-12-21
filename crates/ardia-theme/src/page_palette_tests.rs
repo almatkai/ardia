@@ -270,3 +270,23 @@ fn the_tuning_survives_a_save_and_old_or_bad_values_fall_back() {
     assert_eq!(wild.fade_ms, PageColors::default().fade_ms);
     assert!(wild.to_value().get("vividness").is_none());
 }
+
+#[test]
+fn a_sample_a_few_pixels_off_looks_the_same_but_a_new_color_does_not() {
+    let pixels = |shift: u8, poster: [u8; 3]| {
+        page(300, 200, move |x, y| {
+            if x < 80 && y < 120 {
+                poster
+            } else {
+                [20 + shift, 20 + shift, 24]
+            }
+        })
+    };
+    let first = extract(&pixels(0, [30, 70, 200]), 300, 200);
+    let nudged = extract(&pixels(2, [32, 72, 198]), 300, 200);
+    let changed = extract(&pixels(0, [220, 60, 40]), 300, 200);
+    assert!(first.looks_like(&nudged));
+    assert!(!first.looks_like(&changed));
+    assert!(!first.looks_like(&PageSample::default()));
+    assert!(PageSample::default().looks_like(&PageSample::default()));
+}

@@ -881,10 +881,14 @@ impl BrowserWindowView {
         };
         let host = Arc::clone(&self.host);
         cx.spawn(async move |_, cx| {
-            for wait in [
+            let settling = [
                 crate::page_colors::FIRST_LOOK,
                 crate::page_colors::SECOND_LOOK.saturating_sub(crate::page_colors::FIRST_LOOK),
-            ] {
+            ];
+            for wait in settling
+                .into_iter()
+                .chain(std::iter::repeat(crate::page_colors::KEEP_LOOKING))
+            {
                 cx.background_executor().timer(wait).await;
                 if !crate::page_colors::settle_current(&key, generation) {
                     return;
