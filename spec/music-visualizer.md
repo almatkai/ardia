@@ -13,7 +13,7 @@ All settings are global and opt-in:
 | `playingTabEqualizer` | boolean | `false` |
 | `playerTrackWave` | boolean | `false` |
 
-Settings live in Appearance alongside the other colour controls. Turning everything off retains the ordinary player and speaker icon. `sidebarMediaControls: false` hides the card visualizer without disabling the playing-tab equalizer.
+Settings live in Tabs alongside the existing Picture in Picture and Playing now media controls. Turning everything off retains the ordinary player and speaker icon. `sidebarMediaControls: false` hides the card visualizer without disabling the playing-tab equalizer.
 
 ## Cross-platform audio path
 
