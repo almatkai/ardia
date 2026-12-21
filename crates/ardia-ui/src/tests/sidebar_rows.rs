@@ -701,7 +701,8 @@ fn sidebar_field_load_fill_and_drop_pinning_zones(cx: &mut TestAppContext) {
     let first = b.order()[0].clone();
     let (top, row) = (b.row(cx, &first), b.row(cx, &tab));
     let list_top = b
-        .bounds(cx, "clear-divider")
+        .bounds(cx, "sidebar-space-title")
+        .or_else(|| b.bounds(cx, "clear-divider"))
         .map_or(top.origin.y, |d| d.origin.y);
     let above = point(top.center().x, list_top - px(4.));
     assert!(b.drag_probe(cx, row.center(), above, "pin-slot-zone"));
@@ -1134,6 +1135,7 @@ fn pinned_tiles_are_painted_with_continuous_corners(cx: &mut TestAppContext) {
         .filter(|quad| {
             (quad.bounds.size.width.0 - width).abs() < 1.0
                 && (quad.bounds.origin.x.0 - f32::from(tile.origin.x) * scale).abs() < 1.0
+                && (quad.bounds.origin.y.0 - f32::from(tile.origin.y) * scale).abs() < 1.0
                 && quad.corner_radii.top_left.0 > 0.0
         })
         .collect();

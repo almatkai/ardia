@@ -490,19 +490,15 @@ fn a_pinned_section_of_only_live_folders_folds_and_a_new_pin_opens_it(cx: &mut T
     };
     browser.host.set_live_folder(live, data);
     browser.redraw(cx);
-    assert!(
-        browser.bounds(cx, "pinned-fold").is_some(),
-        "a section of only Live Folders has its fold control"
-    );
-    browser.act(
-        cx,
-        Action::UpdateProfile {
-            profile: profile.clone(),
-            patch: ardia_state::actions::ProfilePatch {
-                pinned_collapsed: Some(true),
-                ..Default::default()
-            },
-        },
+    browser.click(cx, "sidebar-space-fold");
+    let collapsed = browser
+        .state()
+        .profile(profile.as_str())
+        .and_then(|p| p.pinned_collapsed);
+    assert_eq!(
+        collapsed,
+        Some(true),
+        "a section of only Live Folders folds from the space row"
     );
     pin_row(&browser, cx, &a);
     let collapsed = browser

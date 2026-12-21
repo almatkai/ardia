@@ -469,7 +469,8 @@ fn dragging_or_holding_one_pane_chip_moves_only_that_pane(cx: &mut TestAppContex
     let first = h.order()[0].clone();
     let top = h.row(&first);
     let list_top = h
-        .bounds("clear-divider")
+        .bounds("sidebar-space-title")
+        .or_else(|| h.bounds("clear-divider"))
         .map_or(top.origin.y, |d| d.origin.y);
     let target = point(top.center().x, list_top - px(4.));
     h.drag_pts(pane, down(-14.), target, |d| d.glide(target));

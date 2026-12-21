@@ -77,6 +77,20 @@ fn scene(cx: &mut TestAppContext, tiles: usize, balanced: bool) -> Scene {
     }
 }
 
+fn space_row_room(scene: &Scene, cx: &mut TestAppContext) -> f32 {
+    scene
+        .browser
+        .bounds(cx, "sidebar-space-title")
+        .map_or(0.0, |row| {
+            header_top(&scene.browser, &scene.folders[0]) - f32::from(row.origin.y)
+        })
+}
+
+fn before_kyrra(scene: &Scene) -> Aim {
+    let row = crate::sidebar::drag_motion::group_row_key(&scene.folders[0]);
+    Aim::Row(format!("{:?}", DropSpot::BeforeRow(row)))
+}
+
 fn header_top(browser: &Browser, group: &GroupId) -> f32 {
     let key = crate::sidebar::drag_motion::group_row_key(group);
     crate::sidebar::list_motion::row_frames(browser.window.as_str())
@@ -1025,7 +1039,11 @@ fn assert_descent_lands_on_kyrra(scene: &Scene, cx: &mut TestAppContext, step: f
         Some(&Aim::TopApps),
         "the descent starts on the seventh slot\n{traces}"
     );
-    let handoff = runs.get(1);
+    let over_the_space_row = before_kyrra(scene);
+    let handoff = runs
+        .iter()
+        .skip(1)
+        .find(|(aim, ..)| *aim != over_the_space_row);
     assert_eq!(
         handoff.map(|(aim, ..)| aim),
         Some(&Aim::Into("Kyrra")),
@@ -1289,10 +1307,11 @@ fn same_frame_move(visual: &mut VisualTestContext, at: Point<Pixels>) {
 fn leaving_kyrra_for_a_row_gap_right_after_it_lights_keeps_the_row_face(cx: &mut TestAppContext) {
     let scene = scene(cx, 6, false);
     let window = scene.browser.window.as_str().to_owned();
+    let room = space_row_room(&scene, cx);
     let (mut lifted, slot) = hover_the_seventh_slot(&scene, cx);
     let over = step_to(&scene, &mut lifted.visual, slot);
     let scale = crate::scale::current();
-    let lit_at = point(slot.x, px(over.seen.grid_bottom + 16.0 * scale));
+    let lit_at = point(slot.x, px(over.seen.grid_bottom + 16.0 * scale + room));
     let away = point(slot.x, lit_at.y + px(24.0 * scale));
     same_frame_move(&mut lifted.visual, lit_at);
     let lit = (
