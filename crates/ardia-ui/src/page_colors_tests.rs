@@ -63,8 +63,7 @@ fn a_loaded_page_is_sampled_once_per_address() {
     edit_tab(&mut state, &window, |tab| {
         tab.live.page_palette = Some(Arc::new(PagePalette {
             url: "https://example.com/".into(),
-            colors: Vec::new(),
-            colorful: 0.0,
+            sample: ardia_theme::page_palette::PageSample::default(),
         }));
     });
     assert!(wanted(&state, &window).is_none());
@@ -118,8 +117,15 @@ fn a_page_colors_the_window_only_when_its_space_asks_for_it() {
     edit_tab(&mut state, &window, |tab| {
         tab.live.page_palette = Some(Arc::new(PagePalette {
             url: "https://example.com/".into(),
-            colors: vec![ardia_theme::RgbaColor::new(0.9, 0.1, 0.1, 1.0)],
-            colorful: 0.3,
+            sample: ardia_theme::page_palette::PageSample {
+                swatches: vec![ardia_theme::page_palette::Swatch {
+                    color: ardia_theme::RgbaColor::new(0.9, 0.1, 0.1, 1.0),
+                    share: 0.3,
+                    chroma: 0.8,
+                }],
+                colorful: 0.3,
+                tone: None,
+            },
         }));
     });
     let colored = state.theme(&window, true, false);

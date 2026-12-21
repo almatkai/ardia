@@ -7,6 +7,7 @@ use ardia_state::TabId;
 
 pub const FIRST_LOOK: Duration = Duration::from_millis(600);
 pub const SECOND_LOOK: Duration = Duration::from_millis(2400);
+pub const KEEP_LOOKING: Duration = Duration::from_secs(3);
 
 type Seen = (TabId, String, bool, bool);
 

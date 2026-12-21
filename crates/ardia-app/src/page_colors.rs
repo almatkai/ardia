@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ardia_state::actions::PageUpdate;
 use ardia_state::{Action, TabId};
-use ardia_theme::page_palette::{PagePalette, extract};
+use ardia_theme::page_palette::{PagePalette, PageSample, extract};
 
 use crate::coordinator::AppCoordinator;
 use crate::tab_pictures::may_picture;
@@ -25,11 +25,10 @@ pub fn rgba_pixels(bytes: &[u8]) -> Option<image::RgbaImage> {
         .then(|| image::imageops::thumbnail(&image, SAMPLE_SIDE, SAMPLE_SIDE))
 }
 
-pub fn palette_of(bytes: &[u8]) -> (Vec<ardia_theme::RgbaColor>, f64) {
-    rgba_pixels(bytes).map_or_else(
-        || (Vec::new(), 0.0),
-        |image| extract(image.as_raw(), image.width(), image.height()),
-    )
+pub fn palette_of(bytes: &[u8]) -> PageSample {
+    rgba_pixels(bytes).map_or_else(PageSample::default, |image| {
+        extract(image.as_raw(), image.width(), image.height())
+    })
 }
 
 fn space_wants_page_colors(state: &ardia_state::BrowserState, tab: &TabId) -> bool {
@@ -57,9 +56,9 @@ impl AppCoordinator {
                 "ardia-page-colors",
                 crate::counted::token(),
                 move || {
-                    let (colors, colorful) = palette_of(&bytes);
+                    let sample = palette_of(&bytes);
                     if let Some(me) = me.upgrade() {
-                        me.post(move |me| me.page_colors_found(taken, url, colors, colorful));
+                        me.post(move |me| me.page_colors_found(taken, url, sample));
                     }
                 },
             );
@@ -79,13 +78,7 @@ impl AppCoordinator {
         });
     }
 
-    fn page_colors_found(
-        &self,
-        tab: TabId,
-        url: String,
-        colors: Vec<ardia_theme::RgbaColor>,
-        colorful: f64,
-    ) {
+    fn page_colors_found(&self, tab: TabId, url: String, sample: PageSample) {
         let state = self.store.snapshot();
         let Some(listed) = state.tab(tab.as_str()) else {
             return;
@@ -93,20 +86,19 @@ impl AppCoordinator {
         if listed.url != url || !may_picture(&state, &tab) {
             return;
         }
-        if listed.live.page_palette.as_ref().is_some_and(|known| {
-            known.url == url && known.colors == colors && known.colorful == colorful
-        }) {
+        if listed
+            .live
+            .page_palette
+            .as_ref()
+            .is_some_and(|known| known.url == url && known.sample.looks_like(&sample))
+        {
             return;
         }
         ardia_telemetry::counts::count("page_colors_sampled");
         self.dispatch_quietly(Action::UpdatePage {
             tab,
             update: PageUpdate {
-                page_palette: Some(Some(Arc::new(PagePalette {
-                    url,
-                    colors,
-                    colorful,
-                }))),
+                page_palette: Some(Some(Arc::new(PagePalette { url, sample }))),
                 ..PageUpdate::default()
             },
         });
