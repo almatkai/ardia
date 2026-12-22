@@ -91,7 +91,7 @@ impl SparkPool {
             return;
         }
         self.sparks[self.lit] = Spark {
-            at: 0.25 + self.random() * 0.75,
+            at: self.random(),
             drift: 0.0,
             rise: 4.0,
             speed: 18.0 + self.random() * 40.0,
@@ -254,6 +254,21 @@ mod tests {
             1.0,
         );
         assert_eq!(pool.lit, 0, "a restart never shows sparks from before");
+    }
+
+    #[test]
+    fn sparks_rise_across_the_whole_width() {
+        let mut thirds = [0; 3];
+        let mut pool = SparkPool::default();
+        for i in 0..60 * 30 {
+            pool.step(&frame(1.0, f64::from(i) / 60.0), 1.0);
+            for spark in &pool.sparks[..pool.lit] {
+                thirds[((spark.at * 3.0) as usize).min(2)] += 1;
+            }
+        }
+        let least = *thirds.iter().min().unwrap();
+        let most = *thirds.iter().max().unwrap();
+        assert!(least * 2 > most, "{thirds:?}");
     }
 
     #[test]

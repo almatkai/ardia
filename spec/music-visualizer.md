@@ -64,7 +64,7 @@ Glow uses seven overlapping soft GPUI box shadows inside and around the player, 
 | --- | --- |
 | Dots | 14 columns of 7 pt dots, 13 pt apart, up to 24 rows at normal height. Alpha is `0.85 * (1 - row / rows)^1.6`. A lighter dot marks each column's falling peak. The card itself stays unlit. |
 | Breathing | One height across the sidebar from overall loudness plus a slow breath (period about 4.8 s), eased with `tanh` so loud music keeps moving instead of pinning to a ceiling. Bass lights the card. |
-| Sparks | Horizon and card light, plus sparks thrown by the top 40% of the bands. The pool holds 64 at the normal amount, at most 103, and drops new sparks when full. |
+| Sparks | Horizon and card light, plus sparks thrown by the top 40% of the bands from anywhere along the width, so the left edge is never empty. The pool holds 64 at the normal amount, at most 103, and drops new sparks when full. |
 | Beam | Horizon and card light, weighted by a Gaussian beam that sweeps edge to edge and back in about 18 s. |
 
 The horizon light is a row of at most 75 vertical strips, ten gradient quads each, over band levels blurred across neighbours. Its falloff eases in and out on both sides of the brightest point, so no line shows at the horizon, and it ends behind the card. Sparks and Beam reuse Glow's card light. The sidebar clips everything below the player's footer, so each card light is lifted until its blur fades out above that clip (`clear_of`); without this a light under the player ends in a straight horizontal line. A frame paints at most 885 quads and shadows with the usual sparks, 963 with the most, and allocates nothing of its own.
