@@ -344,6 +344,7 @@ struct Recorded {
     editing_pages: HashMap<TabId, Option<bool>>,
     page_slots: Vec<(TabId, ardia_engine::Rect)>,
     page_holes: Vec<(TabId, ardia_engine::PageHole)>,
+    page_radii: Vec<(TabId, f64)>,
     mounted_viewports: HashMap<WindowId, Vec<TabId>>,
     page_presses: std::collections::HashSet<WindowId>,
     agent_tabs: std::collections::HashSet<TabId>,
@@ -555,6 +556,11 @@ impl MockUiHost {
             .filter(|(cut, _)| cut == tab)
             .map(|(_, hole)| *hole)
             .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measured_page_radii(&self) -> Vec<(TabId, f64)> {
+        self.recorded.lock().page_radii.clone()
     }
 
     #[cfg(test)]
@@ -2195,6 +2201,10 @@ impl UiHost for MockUiHost {
         let mut recorded = self.recorded.lock();
         recorded.page_slots = frames;
         recorded.page_holes = holes;
+    }
+
+    fn page_corner_radii(&self, _: WindowId, radii: Vec<(TabId, f64)>) {
+        self.recorded.lock().page_radii = radii;
     }
 
     fn devtools_layout(

@@ -292,6 +292,7 @@ pub trait UiHost: Send + Sync + 'static {
         _holes: Vec<(TabId, ardia_engine::PageHole)>,
     ) {
     }
+    fn page_corner_radii(&self, _window: WindowId, _radii: Vec<(TabId, f64)>) {}
     fn devtools_layout(
         &self,
         _tab_id: TabId,
