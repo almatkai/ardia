@@ -25,13 +25,17 @@ pub const WAVE_HEIGHT: f32 = 16.0;
 pub const WAVE_GAP: f32 = 2.0;
 pub const WAVE_ROW: f32 = WAVE_HEIGHT + WAVE_GAP;
 pub const FLAT: f32 = 0.1;
-const MAX_COLUMNS: usize = 240;
+const MAX_COLUMNS: usize = 120;
 const LIVE_SPREAD: f32 = 0.03;
 const FRESH: Duration = Duration::from_millis(300);
 const BLEND: f32 = 0.35;
 const LOW_BANDS: usize = 12;
 const PEAK_FLOOR: f32 = 0.35;
 const CONTRAST: f32 = 2.5;
+const BASS_SHARE: f32 = 0.65;
+const BAR: f32 = 2.0;
+const BAR_GAP: f32 = 1.5;
+const CEILING: f32 = 0.8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TrackKey(u64);
@@ -172,7 +176,11 @@ pub fn loudness(bands: &[u8; BANDS]) -> f32 {
     let level = |slice: &[u8]| {
         slice.iter().map(|band| f32::from(*band)).sum::<f32>() / (slice.len() as f32 * 255.0)
     };
-    (level(&bands[..LOW_BANDS]) * 1.25 + level(&bands[LOW_BANDS..]) * 0.6).min(1.0)
+    blend_bass(level(&bands[..LOW_BANDS]), level(&bands[LOW_BANDS..]))
+}
+
+fn blend_bass(bass: f32, rest: f32) -> f32 {
+    (bass * BASS_SHARE + rest * (1.0 - BASS_SHARE)).clamp(0.0, 1.0)
 }
 
 pub fn against_peak(level: f32, peak: f32) -> f32 {
@@ -181,7 +189,10 @@ pub fn against_peak(level: f32, peak: f32) -> f32 {
 
 fn live_loudness(frame: &VisualizerFrame) -> f32 {
     let level = |slice: &[f32]| slice.iter().sum::<f32>() / slice.len() as f32;
-    (level(&frame.bands[..LOW_BANDS]) * 1.25 + level(&frame.bands[LOW_BANDS..]) * 0.6).min(1.0)
+    blend_bass(
+        level(&frame.bands[..LOW_BANDS]),
+        level(&frame.bands[LOW_BANDS..]),
+    )
 }
 
 pub fn shown(c: &Chrome, tab: &TabId, session: &Session) -> bool {
@@ -357,8 +368,8 @@ fn paint_wave(painted: &Painted, bounds: gpui::Bounds<Pixels>, window: &mut Wind
     if width <= 0.0 {
         return;
     }
-    let columns = (width.round() as usize).clamp(1, MAX_COLUMNS);
-    let half_height = WAVE_HEIGHT / 2.0;
+    let columns = (((width + BAR_GAP) / (BAR + BAR_GAP)) as usize).clamp(1, MAX_COLUMNS);
+    let half_height = WAVE_HEIGHT / 2.0 * CEILING;
     let mid = bounds.center().y;
     let left = f32::from(bounds.left());
     let span = f32::from(bounds.size.width);
@@ -383,8 +394,9 @@ fn paint_wave(painted: &Painted, bounds: gpui::Bounds<Pixels>, window: &mut Wind
             base
         };
         let half = px((level * half_height).max(1.0));
-        let x0 = snap(left + span * i as f32 / columns as f32);
-        let x1 = snap(left + span * (i + 1) as f32 / columns as f32);
+        let pitch = span / columns as f32;
+        let x0 = snap(left + pitch * i as f32);
+        let x1 = snap(left + pitch * (i + 1) as f32 - f32::from(px(BAR_GAP)));
         if x1 <= x0 {
             continue;
         }
@@ -396,13 +408,14 @@ fn paint_wave(painted: &Painted, bounds: gpui::Bounds<Pixels>, window: &mut Wind
         } else {
             painted.unplayed
         };
-        window.paint_quad(gpui::fill(
-            gpui::Bounds::new(
-                point(gpui::px(x0), mid - half),
-                size(gpui::px(x1 - x0), half * 2.0),
-            ),
-            color,
-        ));
+        let bar_width = gpui::px(x1 - x0);
+        window.paint_quad(
+            gpui::fill(
+                gpui::Bounds::new(point(gpui::px(x0), mid - half), size(bar_width, half * 2.0)),
+                color,
+            )
+            .corner_radii((bar_width / 2.0).min(half)),
+        );
     }
     let radius = (WAVE_HEIGHT * 0.16).max(2.2) * (1.0 + painted.pulse * 0.25);
     let centre = point(bounds.left() + bounds.size.width * head, mid);
@@ -545,6 +558,14 @@ mod tests {
         assert!(loudness(&bass) > loudness(&highs));
         assert_eq!(loudness(&[0; BANDS]), 0.0);
         assert_eq!(loudness(&[255; BANDS]), 1.0);
+        let mut loud = [140; BANDS];
+        loud[..LOW_BANDS].fill(230);
+        let mut louder = [200; BANDS];
+        louder[..LOW_BANDS].fill(250);
+        assert!(
+            loudness(&loud) < loudness(&louder) && loudness(&louder) < 1.0,
+            "loud music keeps its shape instead of pinning to the top"
+        );
     }
 
     #[test]
