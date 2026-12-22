@@ -105,11 +105,17 @@ fn quads_in(
 }
 
 fn column_at(columns: &[Bounds<ScaledPixels>], x: ScaledPixels) -> Bounds<ScaledPixels> {
+    let distance = |bounds: &Bounds<ScaledPixels>| {
+        (bounds.left().0 - x.0).max(x.0 - bounds.right().0).max(0.0)
+    };
     *columns
         .iter()
-        .filter(|bounds| bounds.left() <= x && bounds.right() > x)
-        .min_by(|a, b| a.size.width.0.total_cmp(&b.size.width.0))
-        .expect("a waveform column covers that point")
+        .min_by(|a, b| {
+            distance(a)
+                .total_cmp(&distance(b))
+                .then(a.size.width.0.total_cmp(&b.size.width.0))
+        })
+        .expect("a waveform bar sits at that point")
 }
 
 #[gpui::test]
