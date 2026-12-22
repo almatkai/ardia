@@ -337,6 +337,7 @@ struct Recorded {
     theme_photos: Option<std::path::PathBuf>,
     boosts: Arc<ardia_state::boosts::Boosts>,
     site_styles: std::collections::BTreeMap<String, (Vec<String>, String)>,
+    site_paints: std::collections::BTreeMap<String, (Vec<String>, ardia_state::boosts::Paint)>,
     site_scripts: std::collections::BTreeMap<String, (Vec<String>, String)>,
     zaps: Vec<ZapAsk>,
     tracks_page_slots: bool,
@@ -502,6 +503,14 @@ impl MockUiHost {
             .lock()
             .site_styles
             .get(&ardia_state::boosts::style_id(site))
+            .cloned()
+    }
+
+    pub fn site_paint(&self, site: &str) -> Option<(Vec<String>, ardia_state::boosts::Paint)> {
+        self.recorded
+            .lock()
+            .site_paints
+            .get(&ardia_state::boosts::paint_id(site))
             .cloned()
     }
 
@@ -1440,6 +1449,17 @@ impl UiHost for MockUiHost {
 
     fn clear_site_style(&self, id: &str) {
         self.recorded.lock().site_styles.remove(id);
+    }
+
+    fn set_site_paint(&self, id: &str, matches: Vec<String>, paint: ardia_state::boosts::Paint) {
+        self.recorded
+            .lock()
+            .site_paints
+            .insert(id.to_owned(), (matches, paint));
+    }
+
+    fn clear_site_paint(&self, id: &str) {
+        self.recorded.lock().site_paints.remove(id);
     }
 
     fn set_site_script(&self, id: &str, matches: Vec<String>, code: String) {

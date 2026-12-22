@@ -18,8 +18,6 @@ pub const ADJUST_MIN: u16 = 50;
 pub const ADJUST_MAX: u16 = 150;
 pub const SIZES: [u16; 5] = [85, 100, 115, 130, 150];
 
-const MEDIA: &str = "img,video,picture,canvas,iframe,svg image,[style*=\"background-image\"]";
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TextCase {
@@ -66,6 +64,12 @@ impl Tint {
             strength: strength.min(1.0),
         })
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Paint {
+    pub tint: Option<Tint>,
+    pub dark: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -219,9 +223,6 @@ impl Boost {
 
     fn filter(&self) -> Option<String> {
         let mut parts = Vec::new();
-        if self.dark {
-            parts.push("invert(1) hue-rotate(180deg)".to_owned());
-        }
         for (name, percent) in [
             ("brightness", self.brightness),
             ("contrast", self.contrast),
@@ -242,20 +243,6 @@ impl Boost {
         let mut rules = Vec::new();
         if let Some(filter) = boost.filter() {
             rules.push(format!("html{{filter:{filter} !important}}"));
-        }
-        if boost.dark {
-            rules.push(format!(
-                "{MEDIA}{{filter:invert(1) hue-rotate(180deg) !important}}"
-            ));
-            rules.push(format!(
-                ":is(picture,[style*=\"background-image\"]) :is({MEDIA}){{filter:none !important}}"
-            ));
-        }
-        if let Some(tint) = boost.tint {
-            rules.push(format!(
-                "html::after{{content:\"\";position:fixed;inset:0;pointer-events:none;z-index:2147483647;background:hsl({:.1} 100% 50%);mix-blend-mode:color;opacity:{:.2}}}",
-                tint.hue, tint.strength
-            ));
         }
         if let Some(font) = &boost.font {
             rules.push(format!(
@@ -282,6 +269,16 @@ impl Boost {
         rules.join("\n")
     }
 
+    pub fn paint(&self) -> Option<Paint> {
+        let tint = self
+            .tint
+            .and_then(|tint| Tint::new(tint.hue, tint.strength));
+        (self.enabled && (self.dark || tint.is_some())).then_some(Paint {
+            tint,
+            dark: self.dark,
+        })
+    }
+
     pub fn script_text(&self) -> Option<&str> {
         (self.enabled
             && self.js_enabled
@@ -291,7 +288,10 @@ impl Boost {
     }
 
     pub fn is_active(&self) -> bool {
-        self.enabled && (!self.css_text().is_empty() || self.script_text().is_some())
+        self.enabled
+            && (self.paint().is_some()
+                || !self.css_text().is_empty()
+                || self.script_text().is_some())
     }
 }
 
@@ -393,6 +393,10 @@ fn slug(site: &str) -> String {
 
 pub fn style_id(site: &str) -> String {
     format!("boost-s-{}", slug(site))
+}
+
+pub fn paint_id(site: &str) -> String {
+    format!("boost-p-{}", slug(site))
 }
 
 pub fn script_id(site: &str) -> String {

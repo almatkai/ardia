@@ -804,6 +804,11 @@ pub trait UiHost: Send + Sync + 'static {
 
     fn clear_site_style(&self, _id: &str) {}
 
+    fn set_site_paint(&self, _id: &str, _matches: Vec<String>, _paint: ardia_state::boosts::Paint) {
+    }
+
+    fn clear_site_paint(&self, _id: &str) {}
+
     fn set_site_script(&self, _id: &str, _matches: Vec<String>, _code: String) {}
 
     fn clear_site_script(&self, _id: &str) {}

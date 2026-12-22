@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use ardia_engine::{BrowserEngine, MockBrowserEngine, mock::MockCall};
-use ardia_state::boosts::{Boost, style_id};
+use ardia_state::boosts::{Boost, paint_id};
 use ardia_state::ids::IdGen;
 use ardia_state::persistence::session::{LoadOptions, SessionData};
 use ardia_state::{Action, BrowserState, BrowserStore, DataDir, NewTab, TabId};
@@ -52,9 +52,7 @@ fn restyled(engine: &MockBrowserEngine) -> Vec<(ardia_engine::EngineTabId, Strin
         .take_calls()
         .into_iter()
         .filter_map(|call| match call {
-            MockCall::Evaluate(tab, code) if code.contains("ardia.site.boosts") => {
-                Some((tab, code))
-            }
+            MockCall::Evaluate(tab, code) if code.contains("ardia.site.boost") => Some((tab, code)),
             _ => None,
         })
         .collect()
@@ -81,7 +79,7 @@ fn a_boost_restyles_every_open_tab_of_its_site_and_no_other() {
     let mut tabs: Vec<_> = restyled(&engine)
         .into_iter()
         .map(|(tab, code)| {
-            assert!(code.contains("invert(1)"));
+            assert!(code.contains("\"dark\":true"));
             tab
         })
         .collect();
@@ -90,7 +88,7 @@ fn a_boost_restyles_every_open_tab_of_its_site_and_no_other() {
     wanted.sort();
     assert_eq!(tabs, wanted);
     assert!(!tabs.contains(&engine_tab(&other)));
-    assert_eq!(app.site_boosts.set.lock().styles.len(), 1);
+    assert_eq!(app.site_boosts.set.lock().scripts.len(), 1);
 
     store(app.as_ref(), "github.com", Some(dark()));
     assert!(
@@ -104,9 +102,9 @@ fn a_boost_restyles_every_open_tab_of_its_site_and_no_other() {
     assert!(
         cleared
             .iter()
-            .all(|(_, code)| code.contains("const css = \"\""))
+            .all(|(_, code)| code.contains("(null);\npost("))
     );
-    assert!(app.site_boosts.set.lock().styles.is_empty());
+    assert!(app.site_boosts.set.lock().scripts.is_empty());
 }
 
 #[test]
@@ -135,8 +133,8 @@ fn boosts_are_read_back_and_injected_when_the_browser_starts() {
     app.start_site_boosts(&manager);
     let pages = app.site_boosts.pages.lock().clone().expect("page styles");
     let set = pages.scripts.lock().clone();
-    assert_eq!(set.styles.len(), 1, "a boost that's off stays out");
-    assert_eq!(set.styles[0].id, style_id("github.com"));
+    assert_eq!(set.scripts.len(), 1, "a boost that's off stays out");
+    assert_eq!(set.scripts[0].id, paint_id("github.com"));
     let files = set.synthesize(OWNER, NAME, None);
     let manifest = &files
         .iter()
@@ -148,6 +146,7 @@ fn boosts_are_read_back_and_injected_when_the_browser_starts() {
         manifest["content_scripts"][0]["run_at"],
         json!("document_start")
     );
+    assert_eq!(manifest["content_scripts"][0]["world"], json!("MAIN"));
     assert_eq!(
         manifest["content_scripts"][0]["matches"],
         json!(ardia_state::boosts::matches_for("github.com"))
@@ -157,9 +156,14 @@ fn boosts_are_read_back_and_injected_when_the_browser_starts() {
 
 #[test]
 fn the_live_update_posts_a_result_the_evaluator_accepts() {
-    let js = live_js("boost-s-x", "a{content:\"</style>\"}");
-    assert!(crate::page_script::posts_its_result(&js));
-    assert!(crate::page_script::posts_only_strings(&js));
+    for js in [
+        live_js("boost-s-x", "a{content:\"</style>\"}"),
+        live_paint_js(dark().paint()),
+        live_paint_js(None),
+    ] {
+        assert!(crate::page_script::posts_its_result(&js));
+        assert!(crate::page_script::posts_only_strings(&js));
+    }
 }
 
 fn script_of(app: &AppCoordinator, site: &str) -> Option<LiveScript> {

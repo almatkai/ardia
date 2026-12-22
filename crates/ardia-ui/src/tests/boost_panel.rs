@@ -88,7 +88,7 @@ fn every_control_updates_the_stored_boost_and_the_injected_css(cx: &mut TestAppC
     open(&browser, cx);
     browser.click(cx, "boost-dark");
     assert!(boost(&browser).dark);
-    assert!(css(&browser).contains("invert(1)"));
+    assert!(browser.host.site_paint(SITE).unwrap().1.dark);
     browser.click(cx, "boost-font-8");
     assert_eq!(FONTS[8].0, "Georgia");
     assert_eq!(boost(&browser).font.as_deref(), Some("Georgia"));
@@ -106,7 +106,9 @@ fn every_control_updates_the_stored_boost_and_the_injected_css(cx: &mut TestAppC
     );
     let tint = boost(&browser).tint.expect("a tint");
     assert!((tint.strength - 0.5).abs() < 0.02, "{tint:?}");
-    assert!(css(&browser).contains("mix-blend-mode:color"));
+    let (matches, paint) = browser.host.site_paint(SITE).unwrap();
+    assert_eq!(matches, ardia_state::boosts::matches_for(SITE));
+    assert_eq!(paint.tint, Some(tint));
     browser.click(cx, "boost-font-8");
     assert_eq!(boost(&browser).font, None);
     assert!(!css(&browser).contains("font-family"));
