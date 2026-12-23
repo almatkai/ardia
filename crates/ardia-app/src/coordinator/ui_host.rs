@@ -1664,7 +1664,9 @@ impl UiHost for AppCoordinator {
         } else {
             None
         };
-        let delivered = crate::plugins::v3::deliver_official_in_background(&manager, &name, fresh);
+        let turn_on = manager.turns_on_after_install(&name, fresh);
+        let delivered =
+            crate::plugins::v3::deliver_official_in_background(&manager, &name, turn_on);
         let (answer, reply) = futures::channel::oneshot::channel();
         let weak = self.weak();
         self.spawn(async move {

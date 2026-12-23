@@ -59,7 +59,13 @@ switch. Its page's **What it gets** lists everything it declares, grouped by bla
 (Subprocesses, Filesystem, Network, CDP DevTools, Engine & Browser State, Browser & Tabs, Chrome &
 Window Overrides, Extensions & Page Scripts, WebView Origins, Secrets & Clipboard, plus Private
 Windows and, for Command Line, Ardia control), and is never empty: a plugin that declares nothing
-says it has no special access. Installing an official plugin turns it on.
+says it has no special access. Installing an official plugin turns it on, unless its catalog entry
+says `"installsOff": true`: then it installs off and waits for the owner to turn it on.
+
+Ardios builds also read their own first-party catalog, `apps/browser/ardios-plugins.json`, with the
+same schema, pinned to releases of `almatkai/ardia`. Its entries show beside the official ones, and
+an upstream entry always wins a name. A plugin with no programs ships one archive for every computer
+under the `any` artifact key; a platform's own archive wins over it.
 
 Official plugins follow Ardia's pinned catalog (`apps/browser/official-plugins.json`). When Ardia
 launches with a newer pin for an official plugin you installed, it updates it in the background:
