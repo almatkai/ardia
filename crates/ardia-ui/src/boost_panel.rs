@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -26,11 +27,13 @@ use crate::scale::px;
 use crate::window::layout::Rect;
 
 mod code;
+mod parts;
 mod reset;
 mod zap;
 
 use code::CodeSection;
 pub use code::SAVE_AFTER;
+use parts::Part;
 
 pub const CLOSE: &str = "boost-panel:close";
 
@@ -95,6 +98,7 @@ pub struct BoostPanel {
     p: Palette,
     focus: FocusHandle,
     adjusting: bool,
+    part: Part,
     at: Point<f32>,
     room: f32,
     page: Page,
@@ -196,6 +200,7 @@ impl BoostPanel {
             p,
             focus: cx.focus_handle(),
             adjusting: false,
+            part: Part::default(),
             at: gpui::point(0.0, 0.0),
             room: f32::MAX,
             page,
@@ -317,17 +322,17 @@ impl BoostPanel {
         let x = f64::from(f32::from(at.x - b.left()) / side);
         let y = f64::from(f32::from(at.y - b.top()) / side);
         let tint = pad_tint(x, y).filter(|tint| tint.strength > CENTER_PULL);
-        self.edit(|boost| boost.tint = tint, cx);
+        self.color_part(tint, cx);
+    }
+
+    fn color_part(&mut self, tint: Option<Tint>, cx: &mut Context<Self>) {
+        let part = self.part;
+        self.edit(|boost| part.set_tint(boost, tint), cx);
     }
 
     fn nudge_pad(&mut self, dx: f64, dy: f64, cx: &mut Context<Self>) {
-        self.edit(
-            |boost| {
-                let (x, y) = pad_point(boost.tint);
-                boost.tint = pad_tint(x + dx, y + dy);
-            },
-            cx,
-        );
+        let (x, y) = pad_point(self.part.tint(&self.boost()));
+        self.color_part(pad_tint(x + dx, y + dy), cx);
     }
 
     fn pick_font(&mut self, font: &str, cx: &mut Context<Self>) {
@@ -593,8 +598,9 @@ impl BoostPanel {
         let moved = Rc::clone(&bounds);
         let focus = keyboard_focus(&"boost-pad".into(), true, window, cx);
         let ring = focus.is_focused(window) && window.last_input_was_keyboard();
-        let (x, y) = pad_point(boost.tint);
-        let value = boost.tint.map_or_else(
+        let tint = self.part.tint(boost);
+        let (x, y) = pad_point(tint);
+        let value = tint.map_or_else(
             || crate::i18n::t("None").to_owned(),
             |tint| {
                 format!(
@@ -668,7 +674,7 @@ impl BoostPanel {
                     "right" => this.nudge_pad(step, 0.0, cx),
                     "up" => this.nudge_pad(0.0, -step, cx),
                     "down" => this.nudge_pad(0.0, step, cx),
-                    "backspace" | "delete" => this.edit(|boost| boost.tint = None, cx),
+                    "backspace" | "delete" => this.color_part(None, cx),
                     _ => return,
                 }
                 cx.stop_propagation();
@@ -804,8 +810,9 @@ impl BoostPanel {
         id: &'static str,
         label: &'static str,
         value: u16,
+        range: RangeInclusive<u16>,
         live: bool,
-        set: fn(&mut Boost, u16),
+        set: impl Fn(&mut Boost, u16) + Copy + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -821,7 +828,8 @@ impl BoostPanel {
             )
         });
         let panel = cx.entity().downgrade();
-        let span = f32::from(ADJUST_MAX - ADJUST_MIN);
+        let least = *range.start();
+        let span = f32::from(range.end() - least);
         let shown = format!("{value}%");
         div()
             .debug_selector(move || format!("{id}-row"))
@@ -838,12 +846,12 @@ impl BoostPanel {
             )
             .child(
                 div().flex_1().min_w_0().child(
-                    Slider::new(id, f32::from(value - ADJUST_MIN) / span, &self.p)
+                    Slider::new(id, f32::from(value - least) / span, &self.p)
                         .steps(span as u32)
                         .keyboard(crate::i18n::t(label), shown.clone())
                         .on_change(move |v, _, cx: &mut App| {
                             let _ = panel.update(cx, |this, cx| {
-                                let next = ADJUST_MIN + (v * span).round() as u16;
+                                let next = least + (v * span).round() as u16;
                                 this.edit(|boost| set(boost, next), cx);
                             });
                         }),
@@ -873,6 +881,7 @@ impl BoostPanel {
                 "boost-brightness",
                 "Brightness",
                 boost.brightness,
+                ADJUST_MIN..=ADJUST_MAX,
                 boost.enabled,
                 |boost, v| boost.brightness = v,
                 window,
@@ -882,6 +891,7 @@ impl BoostPanel {
                 "boost-contrast",
                 "Contrast",
                 boost.contrast,
+                ADJUST_MIN..=ADJUST_MAX,
                 boost.enabled,
                 |boost, v| boost.contrast = v,
                 window,
@@ -891,6 +901,7 @@ impl BoostPanel {
                 "boost-saturation",
                 "Saturation",
                 boost.saturation,
+                ADJUST_MIN..=ADJUST_MAX,
                 boost.enabled,
                 |boost, v| boost.saturation = v,
                 window,
@@ -1028,14 +1039,16 @@ impl Render for BoostPanel {
         let boost = self.boost();
         let dim = if boost.enabled { 1.0 } else { DIMMED };
         let header = self.header(&boost, window, cx);
+        let parts = self.part_tabs(&boost, window, cx);
         let pad = self.pad(&boost, window, cx);
+        let shade = self.part_sliders(&boost, window, cx);
         let tint_reset = self.reset_mark(
-            (boost.enabled && boost.tint.is_some()).then_some("boost-tint-reset"),
+            (boost.enabled && self.part.tint(&boost).is_some()).then_some("boost-tint-reset"),
             "Reset Color",
             reset::INSIDE,
             window,
             cx,
-            |this, _, cx| this.edit(|boost| boost.tint = None, cx),
+            |this, _, cx| this.color_part(None, cx),
         );
         let font_reset = self.reset_mark(
             (boost.enabled && boost.font.is_some()).then_some("boost-font-reset"),
@@ -1105,7 +1118,9 @@ impl Render for BoostPanel {
                     .flex()
                     .flex_col()
                     .gap(px(PAD))
+                    .child(div().flex_none().opacity(dim).child(parts))
                     .child(self.resettable(pad, tint_reset).flex_none().opacity(dim))
+                    .children(shade.map(|rows| div().flex_none().opacity(dim).child(rows)))
                     .child(tools)
                     .children(adjust.map(|rows| div().flex_none().opacity(dim).child(rows)))
                     .child(self.resettable(fonts, font_reset).flex_none().opacity(dim))

@@ -25,12 +25,59 @@ fn boost_colour_and_dark_repaint_the_page_instead_of_covering_it() {
     let paint = serde_json::to_value(boost.paint().unwrap()).unwrap();
     assert_eq!(
         paint,
-        json!({ "tint": { "hue": 210.0, "strength": 0.4 }, "dark": true })
+        json!({
+            "tint": { "hue": 210.0, "strength": 0.4 },
+            "dark": true,
+            "background": null,
+            "text": null,
+            "accents": null,
+            "photos": null,
+        })
     );
     assert_eq!(Boost::default().paint(), None);
     assert_eq!(Tint::new(10.0, 0.0), None, "the centre is no tint");
     assert_eq!(Tint::new(f64::NAN, 0.5), None);
     assert_eq!(Tint::new(-90.0, 4.0).unwrap().hue, 270.0);
+}
+
+#[test]
+fn boost_parts_are_painted_apart_and_kept_only_when_changed() {
+    let boost = Boost {
+        text: Shade {
+            tint: Tint::new(120.0, 0.5),
+            ..Shade::default()
+        },
+        photos: Shade {
+            light: 900,
+            saturation: 900,
+            ..Shade::default()
+        },
+        ..Boost::default()
+    };
+    let paint = boost.paint().expect("paint");
+    assert_eq!(
+        (paint.tint, paint.background, paint.accents),
+        (None, None, None)
+    );
+    assert_eq!(paint.text.unwrap().tint, Tint::new(120.0, 0.5));
+    let photos = paint.photos.unwrap();
+    assert_eq!(
+        (photos.light, photos.saturation),
+        (ADJUST_MAX, SATURATION_MAX)
+    );
+    let kept = serde_json::to_value(boost.clone().sanitized()).unwrap();
+    assert!(kept.get("text").is_some() && kept.get("background").is_none());
+    assert_eq!(
+        serde_json::from_value::<Boost>(kept).unwrap(),
+        boost.sanitized()
+    );
+    let old = json!({ "enabled": true, "tint": { "hue": 1.0, "strength": 0.5 } });
+    assert!(
+        serde_json::from_value::<Boost>(old)
+            .unwrap()
+            .text
+            .is_plain()
+    );
 }
 
 #[test]

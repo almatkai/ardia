@@ -59,27 +59,36 @@
   const MEASURE_MS = 2500;
   const MAX_TEXTS = 4000;
   const PICTURE = "img,video,canvas";
+  const PHOTOS = 'img:where(:not([src*=".svg"],[src^="data:image/svg"])),video';
   const INK_MARK = "data-ardia-boost-ink";
   const PART_MARK = "data-ardia-boost-part";
   const SOURCE = "--ab-from-";
   const MAX_ELEMENTS = 6000;
   const GLOWS = "#cinematics-container,#cinematics{mix-blend-mode:lighten}";
 
+  const ACCENT = "clamp(0,c*50 - 11,1)";
+  const OPEN = "clamp(0,l*var(--ab-oa) + var(--ab-ob),1)";
   const lightness = {
     surface:
-      "calc(max(min(l,var(--ab-lo) + (1 - l)*.5)*(1 - var(--ab-sh)*l) + var(--ab-up)*clamp(0,(.42 - l)*5,1),var(--ab-su) - l*.35))",
-    ink: "calc(max(l,var(--ab-hi) - l*.35) - var(--ab-ink)*clamp(0,.75 - l,.4)*clamp(0,(l - var(--ab-ik))*8,1))",
-    edge: "calc(min(l,var(--ab-lo) + .12 + (1 - l)*.5)*(1 - var(--ab-sh)*l) + var(--ab-up)*clamp(0,(.42 - l)*5,1))",
+      `calc(max(min(l,var(--ab-lo) + (1 - l)*.5)*(1 - var(--ab-sh)*l) + var(--ab-up)*clamp(0,(.42 - l)*5,1),var(--ab-su) - l*.35)*(1 + var(--ab-sm)*(1 - ${ACCENT})) + var(--ab-al)*${ACCENT})`,
+    ink: `calc((max(l,var(--ab-hi) - l*.35) - var(--ab-ink)*clamp(0,var(--ab-ix) - l,.4)*clamp(0,(l - var(--ab-ik))*8,1) - var(--ab-id)*max(0,l - .8))*(1 + var(--ab-im)*${OPEN}) + var(--ab-il)*${OPEN}*(1 - ${ACCENT}) + (var(--ab-al) + var(--ab-ai))*${ACCENT})`,
+    edge: `calc((min(l,var(--ab-lo) + .12 + (1 - l)*.5)*(1 - var(--ab-sh)*l) + var(--ab-up)*clamp(0,(.42 - l)*5,1))*(1 + var(--ab-sm)*(1 - ${ACCENT})) + var(--ab-al)*${ACCENT})`,
   };
+  const holding = (part) => `c*.25*clamp(var(--ab-${part}g),c*100 - 1.2,1)*(1 + var(--ab-ac)*${ACCENT})`;
+  const ground = `max(${holding("g")},(var(--ab-c0) + var(--ab-c1)*l)*(1 - ${ACCENT}*var(--ab-ao)))`;
   const chroma = {
-    surface: "max(c*clamp(var(--ab-cg),(c - .015)*200,1),var(--ab-c0) + var(--ab-c1)*l)",
-    ink: "max(c*clamp(var(--ab-cg),(c - .015)*200,1),var(--ab-ct))",
-    edge: "max(c*clamp(var(--ab-cg),(c - .015)*200,1),var(--ab-c0) + var(--ab-c1)*l)",
+    surface: ground,
+    ink: `max(${holding("i")},var(--ab-ct)*${OPEN}*(1 - ${ACCENT}*var(--ab-ao)))`,
+    edge: ground,
   };
-  const HUE =
-    "calc(var(--ab-h) + var(--ab-r)*clamp(var(--ab-g),(c - .03)*30,1)*(mod(h - var(--ab-h) + 540,360) - 180))";
+  const hueOf = (part) => {
+    const target = `(var(--ab-${part}h) + ${ACCENT}*(var(--ab-ah) - var(--ab-${part}h)))`;
+    const hold = `(var(--ab-${part}n) + clamp(0,c*7.5 - .9,1)*(var(--ab-ar) - var(--ab-${part}n)))`;
+    return `calc(${target} + ${hold}*(mod(h - ${target} + 540,360) - 180))`;
+  };
+  const hues = { surface: hueOf("g"), ink: hueOf("i"), edge: hueOf("g") };
   const paint = (role, color) =>
-    `oklch(from ${color} ${lightness[role]} ${chroma[role]} ${HUE}/alpha)`;
+    `oklch(from oklab(from ${color} l calc(a*4) calc(b*4)/alpha) ${lightness[role]} ${chroma[role]} ${hues[role]}/alpha)`;
 
   const toLinear = (l, c, hue) => {
     const angle = (hue * Math.PI) / 180;
@@ -120,13 +129,31 @@
     return ((Math.atan2(bb, a) * 180) / Math.PI + 360) % 360;
   };
 
-  const settings = ({ tint, dark, darkAlready }) => {
-    const strength = tint ? tint.strength : 0;
-    const hue = tint ? oklabHue(tint.hue) : 0;
+  const PLAIN = { tint: null, light: 100, saturation: 100 };
+  const settings = ({ tint, dark, darkAlready, background, text, accents }) => {
+    const parts = [background, text, accents].map((part) => part || PLAIN);
+    const [ground, ink, accent] = parts.map((part) => part.tint || tint || null);
+    const [ownInk, ownAccent] = [parts[1].tint, parts[2].tint];
+    const [groundLight, inkLight, accentLight] = parts.map((part) => part.light / 100 - 1);
+    const hues = [ground, ink, accent].map((part) => part && oklabHue(part.hue));
+    const anyHue = hues.find((hue) => hue !== null) ?? 0;
+    const [groundHue, inkHue, accentHue] = hues.map((hue) => hue ?? hues[2] ?? anyHue);
+    const strength = ground ? ground.strength : 0;
+    const inkStrength = ink ? ink.strength : 0;
+    const night = dark || darkAlready;
+    const scale = groundLight * (groundLight < 0 ? 0.8 : night ? 1.5 : 1);
     const lift = 0.07 * strength;
-    const deep = roomFor(0.2, hue) * 0.55 * strength;
-    const pale = roomFor(0.92, hue) * 0.95 * strength;
-    const slope = (pale - deep) / 0.8;
+    const depth = background?.tint ? 0.85 : 0.55;
+    const deep = roomFor(Math.min(0.2 * (1 + scale), 0.6), groundHue) * depth * strength;
+    const pale = roomFor(Math.min(0.92 * (1 + scale), 0.92), groundHue) * (0.95 + 0.3 * Math.min(scale, 0)) * strength;
+    const slope = dark && background?.tint ? 0 : (pale - deep) / 0.8;
+    const guarded = Boolean(ownInk) || inkLight !== 0 || scale !== 0;
+    let inkPull = night ? -0.5 * inkStrength : 0.22 * Math.max(inkStrength, strength);
+    let inkLift = inkLight * 0.7;
+    if (ownInk) {
+      inkPull = (dark ? 0.15 : darkAlready ? -0.5 : -0.75) * inkStrength;
+    }
+    if (night && scale > 0) inkLift += scale * 0.15;
     return {
       "--ab-lo": dark ? 0.19 + lift : 2,
       "--ab-hi": dark ? 0.95 : -1,
@@ -135,16 +162,66 @@
       "--ab-mhi": dark ? 0.95 : -1,
       "--ab-up": lift,
       "--ab-sh": 0.1 * strength,
-      "--ab-ink": (dark || darkAlready ? -0.5 : 0.22) * strength,
+      "--ab-sm": scale,
+      "--ab-ink": inkPull,
+      "--ab-ix": ownInk && !night ? 0.5 : 0.75,
       "--ab-ik": darkAlready ? 0.42 : -1,
-      "--ab-cg": tint ? 1 : 0,
-      "--ab-c0": tint ? deep - slope * 0.12 : 0,
-      "--ab-c1": tint ? slope : 0,
-      "--ab-ct": 0.045 * strength,
-      "--ab-h": hue,
-      "--ab-r": tint ? Math.max(0.2, 1 - 4 * strength) : 1,
-      "--ab-g": tint ? 0 : 1,
+      "--ab-id": ownInk && darkAlready ? 0.6 * inkStrength : 0,
+      "--ab-im": night ? 0 : 1.5 * Math.min(scale, 0) - (ownInk ? 0.12 * strength : 0),
+      "--ab-il": inkLift,
+      "--ab-oa": !guarded || dark ? 0 : darkAlready ? 10 : -10,
+      "--ab-ob": !guarded || dark ? 1 : darkAlready ? -3 : 9,
+      "--ab-gg": ground ? 1 : 0,
+      "--ab-ig": ink ? 1 : 0,
+      "--ab-c0": ground ? deep - slope * 0.12 : 0,
+      "--ab-c1": ground ? slope : 0,
+      "--ab-ct": (ownInk ? 0.2 : 0.045) * inkStrength,
+      "--ab-gn": ground ? 0 : 1,
+      "--ab-in": ink ? 0 : 1,
+      "--ab-ih": inkHue,
+      "--ab-ah": accentHue,
+      "--ab-ar": ownAccent ? Math.max(0, 1 - 6 * accent.strength) : accent ? Math.max(0.2, 1 - 4 * accent.strength) : 1,
+      "--ab-ac": ownAccent ? accent.strength * 1.1 - 0.7 : 0,
+      "--ab-al": accentLight * 0.4,
+      "--ab-ai": ownAccent && !night ? -0.05 : 0,
+      "--ab-ao": background?.tint || ownInk || ownAccent ? 1 : 0,
+      "--ab-gh": groundHue,
     };
+  };
+
+  const SEPIA = [0.6755, 0.6015, 0.469];
+  const turned = (degrees) => {
+    const angle = (degrees * Math.PI) / 180;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const [r, g, b] = SEPIA;
+    return [
+      (0.213 + cos * 0.787 - sin * 0.213) * r + (0.715 - cos * 0.715 - sin * 0.715) * g + (0.072 - cos * 0.072 + sin * 0.928) * b,
+      (0.213 - cos * 0.213 + sin * 0.143) * r + (0.715 + cos * 0.285 + sin * 0.14) * g + (0.072 - cos * 0.072 - sin * 0.283) * b,
+      (0.213 - cos * 0.213 - sin * 0.787) * r + (0.715 - cos * 0.715 + sin * 0.715) * g + (0.072 + cos * 0.928 + sin * 0.072) * b,
+    ];
+  };
+  const wheelHue = ([r, g, b]) => ((Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b) * 180) / Math.PI + 360) % 360;
+  const turnTo = (hue) => {
+    let best = 0;
+    let least = 360;
+    for (let degrees = 0; degrees < 360; degrees += 3) {
+      const away = Math.abs(((wheelHue(turned(degrees)) - hue + 540) % 360) - 180);
+      if (away < least) [best, least] = [degrees, away];
+    }
+    return best;
+  };
+  const pictureFilter = ({ tint, light, saturation }) => {
+    const steps = [];
+    if (saturation !== 100) steps.push(`saturate(${saturation}%)`);
+    if (tint) {
+      const turn = turnTo(tint.hue);
+      const amount = Number(tint.strength.toFixed(3));
+      steps.push(`hue-rotate(${-turn}deg) sepia(${amount}) hue-rotate(${turn}deg)`);
+      steps.push(`saturate(${Number((1 + 1.4 * amount ** 2).toFixed(3))})`);
+    }
+    if (light !== 100) steps.push(`brightness(${light}%)`);
+    return steps.join(" ");
   };
 
   const closing = (value, open) => {
@@ -409,6 +486,7 @@
   const roots = new Set([document]);
   const inlineSheets = new WeakMap();
   const base = new CSSStyleSheet();
+  const pictures = new CSSStyleSheet();
 
   const ask = (url) => {
     if (waiting.has(url) || refused.has(url)) return;
@@ -450,7 +528,7 @@
     ours.add(made);
     return made;
   };
-  const ours = new WeakSet([base]);
+  const ours = new WeakSet([base, pictures]);
 
   const quote = (value) => `"${value.replace(/["\\]/g, "\\$&").replace(/\n/g, "\\a ")}"`;
   const inlineRules = (root) => {
@@ -494,12 +572,8 @@
     return out.join("\n");
   };
 
-  const dress = (root) => {
-    const theirs = root.adoptedStyleSheets.filter((sheet) => !ours.has(sheet));
-    const wanted = root === document ? [base] : [];
-    for (const sheet of [...root.styleSheets, ...theirs]) {
-      if (!sheet.disabled) wanted.push(mirrorOf(sheet));
-    }
+  const mirrorsIn = (root, theirs) => {
+    const made = [...root.styleSheets, ...theirs].filter((sheet) => !sheet.disabled).map(mirrorOf);
     let inline = inlineSheets.get(root);
     if (!inline) {
       inline = { sheet: new CSSStyleSheet(), text: "" };
@@ -511,7 +585,14 @@
       inline.text = text;
       inline.sheet.replaceSync(text);
     }
-    wanted.push(inline.sheet);
+    return [...made, inline.sheet];
+  };
+
+  const dress = (root) => {
+    const theirs = root.adoptedStyleSheets.filter((sheet) => !ours.has(sheet));
+    const wanted = root === document ? [base] : [];
+    if (shown.photos) wanted.push(pictures);
+    if (isColored()) wanted.push(...mirrorsIn(root, theirs));
     const next = [...theirs, ...wanted];
     const now = root.adoptedStyleSheets;
     if (now.length !== next.length || now.some((sheet, at) => sheet !== next[at])) {
@@ -708,20 +789,26 @@
   let kept = "";
   let measured = 0;
   const effective = () => ({
-    tint: shown.tint,
+    ...shown,
     dark: shown.dark && !darkAlready,
     darkAlready,
   });
   let parts = "";
-  const isIdle = () => !shown.tint && !effective().dark;
+  const isColored = () => Boolean(shown.tint || effective().dark || shown.background || shown.text || shown.accents);
+  const isIdle = () => !isColored() && !shown.photos;
+  const modeNow = () => `${isColored()} ${Boolean(shown.photos)}`;
+  let mode = "";
   const extras = () => `${effective().dark ? kept : ""}\n${parts}\n${GLOWS}`;
   const lay = () => {
+    const changed = mode !== modeNow();
+    mode = modeNow();
+    if (shown.photos) pictures.replaceSync(`${PHOTOS}{filter:${pictureFilter(shown.photos)}}`);
     if (isIdle()) {
       roots.forEach(undress);
       return;
     }
     base.replaceSync(sheetFor(effective(), extras()));
-    if (!document.adoptedStyleSheets.includes(base)) roots.forEach(dress);
+    if (changed || !document.adoptedStyleSheets.includes(base)) roots.forEach(dress);
   };
   const measure = () => {
     if (!document.body) {
@@ -742,7 +829,7 @@
       lay();
       return;
     }
-    const elements = refused.size ? everyElement() : [];
+    const elements = refused.size && isColored() ? everyElement() : [];
     const before = elements.map(painted);
     base.replaceSync(sheetFor(effective(), HELD));
     if (elements.length) parts = markParts(elements, before);
@@ -857,8 +944,10 @@
   const show = (next) => {
     const was = shown;
     shown = next;
-    if (next && was) (next.dark === was.dark ? lay : measure)();
-    else if (next) begin();
+    if (next && was) {
+      if (next.dark === was.dark && mode === modeNow()) lay();
+      else settle();
+    } else if (next) begin();
     else if (was) end();
   };
   Object.defineProperty(globalThis, KEY, {

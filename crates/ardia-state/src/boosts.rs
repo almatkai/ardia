@@ -16,6 +16,7 @@ pub const MAX_CODE_BYTES: usize = 256 * 1024;
 pub const MAX_FONT_BYTES: usize = 128;
 pub const ADJUST_MIN: u16 = 50;
 pub const ADJUST_MAX: u16 = 150;
+pub const SATURATION_MAX: u16 = 200;
 pub const SIZES: [u16; 5] = [85, 100, 115, 130, 150];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,10 +67,52 @@ impl Tint {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Shade {
+    pub tint: Option<Tint>,
+    pub light: u16,
+    pub saturation: u16,
+}
+
+impl Default for Shade {
+    fn default() -> Shade {
+        Shade {
+            tint: None,
+            light: 100,
+            saturation: 100,
+        }
+    }
+}
+
+impl Shade {
+    pub fn is_plain(&self) -> bool {
+        *self == Shade::default()
+    }
+
+    fn sanitized(self) -> Shade {
+        Shade {
+            tint: self
+                .tint
+                .and_then(|tint| Tint::new(tint.hue, tint.strength)),
+            light: self.light.clamp(ADJUST_MIN, ADJUST_MAX),
+            saturation: self.saturation.min(SATURATION_MAX),
+        }
+    }
+
+    fn changed(self) -> Option<Shade> {
+        Some(self.sanitized()).filter(|shade| !shade.is_plain())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct Paint {
     pub tint: Option<Tint>,
     pub dark: bool,
+    pub background: Option<Shade>,
+    pub text: Option<Shade>,
+    pub accents: Option<Shade>,
+    pub photos: Option<Shade>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -77,6 +120,14 @@ pub struct Paint {
 pub struct Boost {
     pub enabled: bool,
     pub tint: Option<Tint>,
+    #[serde(skip_serializing_if = "Shade::is_plain")]
+    pub background: Shade,
+    #[serde(skip_serializing_if = "Shade::is_plain")]
+    pub text: Shade,
+    #[serde(skip_serializing_if = "Shade::is_plain")]
+    pub accents: Shade,
+    #[serde(skip_serializing_if = "Shade::is_plain")]
+    pub photos: Shade,
     pub dark: bool,
     pub brightness: u16,
     pub contrast: u16,
@@ -95,6 +146,10 @@ impl Default for Boost {
         Boost {
             enabled: true,
             tint: None,
+            background: Shade::default(),
+            text: Shade::default(),
+            accents: Shade::default(),
+            photos: Shade::default(),
             dark: false,
             brightness: 100,
             contrast: 100,
@@ -171,6 +226,14 @@ impl Boost {
         self.tint = self
             .tint
             .and_then(|tint| Tint::new(tint.hue, tint.strength));
+        for shade in [
+            &mut self.background,
+            &mut self.text,
+            &mut self.accents,
+            &mut self.photos,
+        ] {
+            *shade = shade.sanitized();
+        }
         for percent in [
             &mut self.brightness,
             &mut self.contrast,
@@ -270,13 +333,17 @@ impl Boost {
     }
 
     pub fn paint(&self) -> Option<Paint> {
-        let tint = self
-            .tint
-            .and_then(|tint| Tint::new(tint.hue, tint.strength));
-        (self.enabled && (self.dark || tint.is_some())).then_some(Paint {
-            tint,
+        let paint = Paint {
+            tint: self
+                .tint
+                .and_then(|tint| Tint::new(tint.hue, tint.strength)),
             dark: self.dark,
-        })
+            background: self.background.changed(),
+            text: self.text.changed(),
+            accents: self.accents.changed(),
+            photos: self.photos.changed(),
+        };
+        Some(paint).filter(|paint| self.enabled && *paint != Paint::default())
     }
 
     pub fn script_text(&self) -> Option<&str> {

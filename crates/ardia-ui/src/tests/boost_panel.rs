@@ -1,4 +1,4 @@
-use ardia_state::boosts::{Boost, TextCase};
+use ardia_state::boosts::{Boost, Shade, TextCase};
 use ardia_state::windows::WindowKind;
 use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
 
@@ -12,6 +12,7 @@ use crate::sidebar::create_menu::NEW_BOOST;
 const SITE: &str = "example.com";
 
 type Undo = fn(&mut Boost);
+type ShadeOf = fn(&mut Boost) -> &mut Shade;
 
 fn open(browser: &Browser, cx: &mut TestAppContext) {
     send(browser, cx, Msg::command(NEW_BOOST));
@@ -245,6 +246,52 @@ fn each_control_goes_back_to_its_default_alone(cx: &mut TestAppContext) {
     browser.keys(cx, "escape");
     browser.redraw(cx);
     assert!(browser.bounds(cx, "boost-panel").is_none());
+}
+
+#[gpui::test]
+fn each_part_of_the_page_has_its_own_color_and_brightness(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    assert!(browser.bounds(cx, "boost-shade").is_none());
+    let wheel = browser.bounds(cx, "boost-wheel").unwrap();
+    let mut colored = Boost::default();
+    let steps: [(&'static str, f32, ShadeOf); 4] = [
+        ("boost-part-background", 60.0, |boost| &mut boost.background),
+        ("boost-part-text", 70.0, |boost| &mut boost.text),
+        ("boost-part-links", 80.0, |boost| &mut boost.accents),
+        ("boost-part-photos", 90.0, |boost| &mut boost.photos),
+    ];
+    for (tab, away, shade) in steps {
+        browser.click(cx, tab);
+        browser.redraw(cx);
+        let at = point(wheel.center().x + px(away), wheel.center().y);
+        browser.click_at(cx, at);
+        let row = browser.bounds(cx, "boost-shade-light-row").unwrap();
+        browser.click_at(cx, point(row.right() - px(71.0), row.center().y));
+        let mut now = boost(&browser);
+        let changed = *shade(&mut now);
+        assert!(
+            changed.tint.is_some() && changed.light > 140,
+            "{tab}: {changed:?}"
+        );
+        *shade(&mut colored) = changed;
+        assert_eq!(now, colored, "{tab} changes nothing else");
+    }
+    let row = browser.bounds(cx, "boost-shade-saturation-row").unwrap();
+    browser.click_at(cx, point(row.left() + px(77.0), row.center().y));
+    assert!(boost(&browser).photos.saturation < 10);
+    let paint = browser.host.site_paint(SITE).unwrap().1;
+    assert_eq!(paint.tint, None);
+    assert!(paint.background.is_some() && paint.photos.is_some());
+    for reset in [
+        "boost-tint-reset",
+        "boost-shade-light-reset",
+        "boost-shade-saturation-reset",
+    ] {
+        press(&browser, cx, reset);
+    }
+    assert!(boost(&browser).photos.is_plain());
+    assert_eq!(boost(&browser).accents, colored.accents);
 }
 
 #[gpui::test]
