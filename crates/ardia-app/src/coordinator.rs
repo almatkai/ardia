@@ -4459,6 +4459,14 @@ impl UiHost for AppCoordinator {
         self.drop_site_style(id);
     }
 
+    fn set_site_paint(&self, id: &str, matches: Vec<String>, paint: ardia_state::boosts::Paint) {
+        self.put_site_paint(id, matches, paint);
+    }
+
+    fn clear_site_paint(&self, id: &str) {
+        self.drop_site_paint(id);
+    }
+
     fn set_site_script(&self, id: &str, matches: Vec<String>, code: String) {
         self.put_site_script(id, matches, code);
     }

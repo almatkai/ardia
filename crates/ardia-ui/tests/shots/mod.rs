@@ -464,6 +464,10 @@ pub fn main() {
             boost_panel::shoot_the_boost_panel_in_light_and_dark,
         ),
         (
+            "boost-panel-parts",
+            boost_panel::shoot_the_boost_panel_parts,
+        ),
+        (
             "boost-panel-zaps-and-code",
             boost_panel::shoot_the_boost_panel_with_zaps_and_code,
         ),

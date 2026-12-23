@@ -36,6 +36,10 @@ pub(super) fn shoot_the_boost_panel_in_light_and_dark() {
         let adjust = bounds_of(&mut shot, "boost-adjust").center();
         click(&mut shot, adjust, 1);
         shot.settle();
+        let contrast = bounds_of(&mut shot, "boost-contrast-row");
+        let bright = gpui::point(contrast.right() - gpui::px(85.0), contrast.center().y);
+        click(&mut shot, bright, 1);
+        shot.settle();
         shot.save(&format!("boost-panel-edited-{mode}"), 0, 2000);
         let off = bounds_of(&mut shot, "boost-off").center();
         click(&mut shot, off, 1);
@@ -89,6 +93,26 @@ fn scroll(shot: &mut Shot, body: gpui::Bounds<gpui::Pixels>, by: gpui::Pixels) {
     };
     mouse(shot, gpui::PlatformInput::Scroll(event));
     shot.settle();
+}
+
+pub(super) fn shoot_the_boost_panel_parts() {
+    for mode in ["light", "dark"] {
+        let shade = |hue| ardia_state::boosts::Shade {
+            tint: ardia_state::boosts::Tint::new(hue, 0.8),
+            ..Default::default()
+        };
+        let mut shot = open_panel(mode, |boost| {
+            boost.background = shade(250.0);
+            boost.text = shade(45.0);
+            boost.accents.light = 120;
+            boost.photos = shade(170.0);
+            boost.photos.saturation = 40;
+        });
+        for part in ["background", "photos"] {
+            press(&mut shot, &format!("boost-part-{part}"));
+            shot.save(&format!("boost-panel-{part}-{mode}"), 0, 2000);
+        }
+    }
 }
 
 pub(super) fn shoot_the_boost_panel_with_zaps_and_code() {
