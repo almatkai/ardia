@@ -17,7 +17,7 @@ use crate::look::Palette;
 use crate::msg::{Emit, Msg};
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::{
-    ButtonKind, PopUp, PushButton, Segmented, Slider, StepperButton, TextButton, TextLook, Toggle,
+    ButtonKind, PopUp, PushButton, Segmented, Slider, StepperButton, Toggle,
 };
 use crate::primitives::icons::Icon;
 use crate::primitives::theme_bridge::hsla;
@@ -554,6 +554,7 @@ impl ThemeStyler {
                             });
                         };
                         if !crate::primitives::pop_up_menu::show_native(
+                            None,
                             &host,
                             &choices,
                             window,
@@ -579,7 +580,7 @@ impl ThemeStyler {
                 .child(
                     div()
                         .h(px(116.0))
-                        .rounded(px(crate::primitives::tokens::radius::tile()))
+                        .rounded(px(crate::primitives::tokens::radius::control()))
                         .border(px(1.0))
                         .border_color(p.hairline)
                         .bg(p.control)
@@ -622,9 +623,8 @@ impl ThemeStyler {
                         .on_click(cx.listener(|this, _, window, cx| this.choose_photo(window, cx))),
                 ))
                 .child(
-                    TextButton::new("styler-photo-remove", "Remove", &p)
-                        .look(TextLook::Panel)
-                        .pad(6.0)
+                    PushButton::new("styler-photo-remove", "Remove", &p)
+                        .kind(ButtonKind::QuietLink)
                         .on_click(cx.listener(|this, _, window, cx| this.clear_photo(window, cx))),
                 ),
         )
@@ -965,12 +965,12 @@ impl ThemeStyler {
             .child(
                 div()
                     .text_color(p.text)
-                    .child(crate::i18n::t("Colours of the open page")),
+                    .child(crate::i18n::t("Colors of the open page")),
             )
             .child(named(
                 "styler-page-colors",
                 Toggle::new("styler-page-colors", on, &p)
-                    .label(crate::i18n::t("Colours of the open page"))
+                    .label(crate::i18n::t("Colors of the open page"))
                     .on_toggle(move |on, window, cx| {
                         let _ = entity.update(cx, |this, cx| {
                             this.page_colors = on.then(|| this.page_colors.unwrap_or_default());
@@ -992,9 +992,9 @@ impl ThemeStyler {
             .child(self.group_label("Page", None))
             .child(switch)
             .child(caption(if on {
-                "This space takes its colours from the page you’re on. Private windows keep the space’s own."
+                "This space takes its colors from the page you’re on. Private windows keep the space’s own."
             } else {
-                "Turn on to let this space take its colours from the page you’re on."
+                "Turn on to let this space take its colors from the page you’re on."
             }));
         if !on {
             return head.into_any_element();
@@ -1010,7 +1010,7 @@ impl ThemeStyler {
                     .w(px(84.0))
                     .flex_none()
                     .text_color(p.text)
-                    .child(crate::i18n::t("Colours")),
+                    .child(crate::i18n::t("Colors")),
             )
             .child(
                 div().flex_1().min_w_0().child(
@@ -1077,7 +1077,7 @@ impl ThemeStyler {
                 cx,
             ))
             .child(caption(
-                "Higher picks up colour from pages with only a little of it. Pages with less give the space a quiet grey.",
+                "Higher picks up color from pages with only a little of it. Pages with less give the space a quiet gray.",
             ))
             .child(self.page_slider(
                 "Fade",
@@ -1091,9 +1091,8 @@ impl ThemeStyler {
             .child(
                 div().ml(px(-6.0)).child(named(
                     "styler-page-defaults",
-                    TextButton::new("styler-page-defaults", "Default Tuning", &p)
-                        .look(TextLook::Panel)
-                        .pad(6.0)
+                    PushButton::new("styler-page-defaults", "Default Tuning", &p)
+                        .kind(ButtonKind::QuietLink)
                         .on_click(move |_, window, cx| {
                             let _ = reset_entity.update(cx, |this, cx| {
                                 this.page_colors = Some(PageColors::default());
@@ -1218,7 +1217,7 @@ impl ThemeStyler {
         div()
             .id("styler-wheel")
             .debug_selector(|| "styler-wheel".into())
-            .a11y(Role::Slider, crate::i18n::t("Colour wheel"))
+            .a11y(Role::Slider, crate::i18n::t("Color wheel"))
             .aria_value(format!(
                 "{}° {}%",
                 (h * 360.0).round() as i32,
@@ -1358,7 +1357,7 @@ impl Render for ThemeStyler {
             .relative()
             .w(px(LEFT))
             .h(px(height))
-            .rounded(px(crate::primitives::tokens::radius::tile()))
+            .rounded(px(crate::primitives::tokens::radius::control()))
             .overflow_hidden()
             .bg(p.control)
             .cursor_crosshair()
@@ -1392,7 +1391,7 @@ impl Render for ThemeStyler {
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(crate::primitives::tokens::radius::tile()))
+                    .rounded(px(crate::primitives::tokens::radius::control()))
                     .border(px(1.0))
                     .border_color(p.hairline),
             )
@@ -1644,7 +1643,7 @@ impl Render for ThemeStyler {
             .flex_col()
             .gap(px(6.0))
             .child(self.group_label(
-                "Colour",
+                "Color",
                 Some(format!("{} {}", crate::i18n::t("Point"), self.selected + 1)),
             ))
             .child(
@@ -1663,7 +1662,7 @@ impl Render for ThemeStyler {
                             .child(
                                 div()
                                     .flex_1()
-                                    .rounded(px(crate::primitives::tokens::radius::tile()))
+                                    .rounded(px(crate::primitives::tokens::radius::control()))
                                     .bg(hsla(self.art.points[self.selected].color.to_rgba()))
                                     .border(px(1.0))
                                     .border_color(p.hairline),
@@ -1721,7 +1720,7 @@ impl Render for ThemeStyler {
                 .child(
                     Segmented::new("styler-tabs", selected, &p)
                         .fill(true)
-                        .option("Colour", None)
+                        .option("Color", None)
                         .option("Photo", None)
                         .option("Pattern", None)
                         .option("Effects", None)
@@ -1776,9 +1775,8 @@ impl Render for ThemeStyler {
                     .gap(px(2.0))
                     .ml(px(-6.0))
                     .child(
-                        TextButton::new("styler-reset", "Reset", &p)
-                            .look(TextLook::Panel)
-                            .pad(6.0)
+                        PushButton::new("styler-reset", "Reset", &p)
+                            .kind(ButtonKind::QuietLink)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.art = preset(0);
                                 this.selected = 0;
@@ -1786,9 +1784,8 @@ impl Render for ThemeStyler {
                             })),
                     )
                     .child(
-                        TextButton::new("styler-shuffle", "Shuffle", &p)
-                            .look(TextLook::Panel)
-                            .pad(6.0)
+                        PushButton::new("styler-shuffle", "Shuffle", &p)
+                            .kind(ButtonKind::QuietLink)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.shuffled();
                                 this.apply(window, cx);
@@ -1976,9 +1973,9 @@ fn focus_title(focus: Focus) -> &'static str {
 
 fn focus_caption(focus: Focus) -> &'static str {
     match focus {
-        Focus::Main => "The colour that covers most of the page.",
-        Focus::Accent => "A small colour that stands out, like a logo or a button.",
-        Focus::Vivid => "The brightest colour on the page, however little of it there is.",
-        Focus::Mix => "The main colour together with an accent.",
+        Focus::Main => "The color that covers most of the page.",
+        Focus::Accent => "A small color that stands out, like a logo or a button.",
+        Focus::Vivid => "The brightest color on the page, however little of it there is.",
+        Focus::Mix => "The main color together with an accent.",
     }
 }

@@ -168,7 +168,7 @@ pub fn render(
     let name_row = div()
         .flex_none()
         .h(px(ardia_theme::layout::sidebar::row_height()))
-        .rounded(px(radius::tile()))
+        .rounded(px(radius::control()))
         .bg(p.field)
         .border(px(1.))
         .border_color(p.field_border)
@@ -200,7 +200,7 @@ pub fn render(
                 .a11y_raw(Role::Button, SharedString::from(emoji))
                 .w(px(cell))
                 .h(px(CHOICE_SIZE))
-                .rounded(px(radius::tile()))
+                .rounded(px(radius::control()))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -233,7 +233,7 @@ pub fn render(
                 .a11y_raw(Role::Button, crate::i18n::t("More Icons"))
                 .w(px(cell))
                 .h(px(CHOICE_SIZE))
-                .rounded(px(radius::tile()))
+                .rounded(px(radius::control()))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -272,7 +272,7 @@ pub fn render(
                 .flex_none()
                 .h(px(PERSON_ROW))
                 .px(px(space::S))
-                .rounded(px(radius::tile()))
+                .rounded(px(radius::control()))
                 .flex()
                 .items_center()
                 .gap(px(space::S))
@@ -443,7 +443,7 @@ pub fn render(
                     PushButton::new("create-customize-theme", "Customize Theme…", p)
                         .icon(crate::primitives::icons::Icon::Sliders)
                         .height(ardia_theme::layout::sidebar::row_height())
-                        .corner(radius::tile())
+                        .corner(radius::control())
                         .on_click(
                             cx.listener(|layer, _, window, cx| layer.customize_theme(window, cx)),
                         ),
@@ -465,7 +465,7 @@ pub fn render(
                     PushButton::new("create-confirm", words.confirm, p)
                         .kind(ButtonKind::Primary)
                         .height(ardia_theme::layout::sidebar::row_height())
-                        .corner(radius::tile())
+                        .corner(radius::control())
                         .disabled(
                             typed.trim().is_empty()
                                 || (kind == PageKind::Space && selected.is_none()),
@@ -484,7 +484,7 @@ pub fn render(
                 .child(
                     PushButton::new("create-cancel", "Cancel", p)
                         .height(ardia_theme::layout::sidebar::row_height())
-                        .corner(radius::tile())
+                        .corner(radius::control())
                         .on_click(cx.listener(|layer, _, _, cx| layer.close(cx))),
                 ),
         );

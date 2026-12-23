@@ -5,16 +5,16 @@ use std::time::{Duration, Instant};
 use ardia_state::actions::PageUpdate;
 use ardia_state::model::{Orientation, TabPin};
 use ardia_state::settings::SettingsPatch;
-use ardia_state::windows::Popover;
+use ardia_state::windows::{Popover, WindowKind};
 use ardia_state::{Action, NewTab, TabId};
 use ardia_theme::{IconTheme, ProfileColor, RgbaColor, layout};
 use gpui::{
-    Bounds, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, RenderImage, ScrollDelta,
-    ScrollEvent, ScrollPhase, TestAppContext, VisualTestContext, point, px,
+    Bounds, Modifiers, MouseButton, MouseDownEvent, Pixels, Point, RenderImage, ScrollPhase,
+    TestAppContext, VisualTestContext, point, px,
 };
 use serde_json::{Value, json};
 
-use super::support::{Browser, release};
+use super::support::{Browser, SteppedClock, release, swipe_event};
 use crate::mock::HostCall;
 use crate::msg::Msg;
 use crate::sidebar::{dock_drag, drag, drag_motion, hover_card, pager, strip_hover, strip_layout};
@@ -223,7 +223,7 @@ fn drag_to(v: &mut VisualTestContext, at: Point<Pixels>, steps: usize) {
 
 fn rest_on(v: &mut VisualTestContext, at: Point<Pixels>) {
     drag_to(v, at, 2);
-    std::thread::sleep(Duration::from_millis(drag::SPLIT_HOLD_MS + 40));
+    std::thread::sleep(Duration::from_millis(drag::SPLIT_HOLD_DEBOUNCE_MS + 40));
     mv(v, at + point(px(1.), px(0.)), Some(MouseButton::Left));
 }
 
@@ -287,15 +287,6 @@ fn drop_below_tile(b: &H, cx: &mut TestAppContext, tile: &TabId, tab: &TabId) {
     release(&mut v, below);
 }
 
-fn swipe_event(at: Point<Pixels>, dx: f32, phase: ScrollPhase) -> ScrollEvent {
-    ScrollEvent {
-        position: at,
-        delta: ScrollDelta::Pixels(point(px(dx), px(0.))),
-        gesture_phase: phase,
-        ..ScrollEvent::default()
-    }
-}
-
 #[gpui::test]
 fn row_close_button_and_double_click_rename(cx: &mut TestAppContext) {
     let (b, [tab]) = H::open_tabs(cx, ["https://example.org/"]);
@@ -349,7 +340,7 @@ fn the_hover_card_waits_for_the_pointer_to_rest(cx: &mut TestAppContext) {
     advance(&mut v, 400);
     assert!(v.debug_bounds("tab-hover-card").expect("card").origin.x >= row.right());
     v.simulate_mouse_move(other.center(), None, Modifiers::none());
-    advance(&mut v, hover_card::AIM_HOLD_MS + 10);
+    advance(&mut v, hover_card::AIM_HOLD_DEBOUNCE_MS + 10);
     advance(&mut v, ardia_theme::motion::HOVER_CARD_FADE_MS + 40);
     assert!(v.debug_bounds("tab-hover-card").is_none());
 }
@@ -372,7 +363,7 @@ fn the_hover_card_wears_the_sidebar_backdrop(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn row_drag_cancels_with_escape_or_reorders_on_release(cx: &mut TestAppContext) {
-    let _clock = super::support::SteppedClock::start();
+    let _clock = SteppedClock::start();
     let (b, [a, mid, c]) = H::open_hosts(cx, ["a", "b", "c"]);
     b.settle_rows(cx);
     let (from, onto) = (b.row(cx, &a), b.row(cx, &c));
@@ -569,6 +560,7 @@ fn peek_badge_row_icon_insets_and_tile_icon_rounding(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_profile_swipe_that_ends_over_the_page_still_settles_on_a_page(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
     let b = H::open(cx);
     b.create_profile(cx, "Work", Some(ProfileColor::Green));
     b.redraw(cx);
@@ -591,11 +583,7 @@ fn a_profile_swipe_that_ends_over_the_page_still_settles_on_a_page(cx: &mut Test
     v.simulate_event(swipe_event(over_page, 0.0, ScrollPhase::Ended));
     v.run_until_parked();
     assert!(!pager::with_pager(&window, |p| p.engaged()));
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while pager::paging(&window) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(8));
-        b.redraw(cx);
-    }
+    b.settle_rows(cx);
     assert!(!pager::paging(&window));
     let state = b.state();
     let active = &state.window(b.window.as_str()).expect("window").profile_id;
@@ -605,7 +593,7 @@ fn a_profile_swipe_that_ends_over_the_page_still_settles_on_a_page(cx: &mut Test
         .position(|p| p == active)
         .expect("profile");
     assert_eq!(
-        pager::with_pager(&window, |p| p.position(Instant::now())),
+        pager::with_pager(&window, |p| p.position(crate::sidebar::motion_clock::now())),
         index as f32
     );
 }
@@ -669,6 +657,43 @@ fn single_move_onto_the_page_splits_from_sidebar_and_tab_strip(cx: &mut TestAppC
         let mut v = b.visual(cx);
         release(&mut v, edge);
         assert!(b.state().split_of(other.as_str()).is_some());
+    }
+}
+
+#[gpui::test]
+fn unpinned_sidebar_divider_meets_the_toolbar_hairline_or_follows_the_space_row(
+    cx: &mut TestAppContext,
+) {
+    for kind in [WindowKind::Incognito, WindowKind::Main] {
+        let b = H(Browser::open_kind(cx, kind, |_| {}));
+        b.new_tab(cx, "https://page.test/");
+        for compact in [false, true] {
+            b.set(
+                cx,
+                &[
+                    ("addressBar", json!("toolbar")),
+                    ("showClearButton", json!(true)),
+                    ("compactToolbar", json!(compact)),
+                ],
+            );
+            b.settle_rows(cx);
+            let divider = b.rect(cx, "clear-divider");
+            let toolbar = b.rect(cx, "toolbar");
+            let (meets, space) = match b.bounds(cx, "sidebar-space-title") {
+                Some(space) => (
+                    divider.top()
+                        - space.bottom()
+                        - crate::scale::px(crate::sidebar::space_title::TITLE_TO_ROWS),
+                    Some(space),
+                ),
+                None => (divider.center().y - toolbar.bottom(), None),
+            };
+            assert_eq!(space.is_some(), kind == WindowKind::Main, "{kind:?}");
+            assert!(
+                meets.abs() <= px(0.5),
+                "{kind:?} compact={compact} divider={divider:?} toolbar={toolbar:?} space={space:?}"
+            );
+        }
     }
 }
 
@@ -818,7 +843,17 @@ fn strip_tiles_and_corner_radius_follow_settings(cx: &mut TestAppContext) {
     b.set1(cx, "tabCornerRadius", 4);
     assert_eq!(strip_layout::tab_radius(), 4.0);
     assert_eq!(strip_layout::pinned_face_radius(), 2.0);
-    assert_eq!(strip_layout::tab_close_radius(), 0.0);
+    for (outer, close, speaker) in [(4, 2.0, 2.0), (0, 0.0, 0.0), (20, 10.0, 8.0)] {
+        b.set1(cx, "tabCornerRadius", outer);
+        assert_eq!(
+            strip_layout::strip_control_radius(strip_layout::CLOSE_BOX),
+            close
+        );
+        assert_eq!(
+            strip_layout::strip_control_radius(strip_layout::SPEAKER_BOX),
+            speaker
+        );
+    }
     b.set1(cx, "tabCornerRadius", Value::Null);
     assert_eq!(strip_layout::tab_radius(), 10.0);
 }
@@ -1130,10 +1165,12 @@ fn pinned_tiles_are_painted_with_continuous_corners(cx: &mut TestAppContext) {
         (window.painted_quads(), window.scale_factor())
     });
     let width = f32::from(tile.size.width) * scale;
+    let height = f32::from(tile.size.height) * scale;
     let on_the_tile: Vec<_> = quads
         .iter()
         .filter(|quad| {
             (quad.bounds.size.width.0 - width).abs() < 1.0
+                && (quad.bounds.size.height.0 - height).abs() < 1.0
                 && (quad.bounds.origin.x.0 - f32::from(tile.origin.x) * scale).abs() < 1.0
                 && (quad.bounds.origin.y.0 - f32::from(tile.origin.y) * scale).abs() < 1.0
                 && quad.corner_radii.top_left.0 > 0.0

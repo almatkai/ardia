@@ -80,9 +80,16 @@ impl BoostPanel {
     ) {
         let panel = cx.entity().downgrade();
         let host = Arc::clone(&self.host);
-        let native = show_native(&host, &choices, window, cx, move |index, window, cx| {
-            let _ = panel.update(cx, |this, cx| picked(this, index, window, cx));
-        });
+        let native = show_native(
+            None,
+            &host,
+            &choices,
+            window,
+            cx,
+            move |index, window, cx| {
+                let _ = panel.update(cx, |this, cx| picked(this, index, window, cx));
+            },
+        );
         if native {
             return;
         }

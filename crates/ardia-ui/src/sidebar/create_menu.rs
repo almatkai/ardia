@@ -15,7 +15,7 @@ use crate::primitives::controls::tooltip;
 use crate::primitives::icons::{Icon, icon};
 use crate::profiles::layer::PeopleMsg;
 use crate::scale::px;
-use crate::sidebar::header::{DOWNLOADS_GLYPH, DOWNLOADS_RADIUS, DOWNLOADS_SIZE};
+use crate::sidebar::header::{DOWNLOADS_GLYPH, DOWNLOADS_SIZE};
 use crate::window::chrome::Chrome;
 
 pub fn shown(c: &Chrome) -> bool {
@@ -112,7 +112,7 @@ pub fn button(c: &Chrome) -> AnyElement {
         .a11y(Role::Button, crate::i18n::t("Create"))
         .flex_none()
         .size(px(DOWNLOADS_SIZE))
-        .rounded(px(DOWNLOADS_RADIUS))
+        .rounded(px(ardia_theme::tokens::radius::toolbar()))
         .flex()
         .items_center()
         .justify_center()

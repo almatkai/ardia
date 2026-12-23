@@ -584,7 +584,7 @@ impl BoostPanel {
             )
             .child(self.round(
                 "boost-reset",
-                Icon::ResetArrow,
+                Icon::Reset,
                 "Reset Boost",
                 boost.is_plain(),
                 window,
@@ -653,21 +653,21 @@ impl BoostPanel {
         div()
             .id("boost-pad")
             .debug_selector(|| "boost-pad".into())
-            .a11y(Role::Slider, crate::i18n::t("Colour tint"))
+            .a11y(Role::Slider, crate::i18n::t("Color tint"))
             .aria_value(value)
             .track_focus(&focus)
             .relative()
             .flex_none()
             .w_full()
             .h(px(INNER))
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .bg(p.control)
             .cursor_crosshair()
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(radius::tile()))
+                    .rounded(px(radius::control()))
                     .border(px(if ring { 2.0 } else { 1.0 }))
                     .border_color(if ring { p.form_accent } else { p.hairline }),
             )
@@ -997,7 +997,7 @@ impl BoostPanel {
             .p(px(FONT_INSET))
             .border(px(1.0))
             .border_color(p.control_border)
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .bg(p.control)
             .flex()
             .flex_col()

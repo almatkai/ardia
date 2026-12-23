@@ -410,19 +410,20 @@ pub fn run(state: &BrowserState, window: &str, id: &str) -> Option<Run> {
         "split:exit" => store(Action::Unsplit {
             split: split?.id.clone(),
         }),
-        "profile:moveTab" => Run::Menu(
-            ardia_state::people::spaces(state)
-                .iter()
-                .map(|id| {
+        "profile:moveTab" => Run::Menu({
+            let spaces = ardia_state::people::spaces(state);
+            crate::primitives::pop_up_menu::profile_rows(state, &spaces)
+                .map(|row| {
+                    let id = row.id;
                     let here = *id == c.tab.profile_id;
-                    MenuItem::new(format!("moveTo:{id}"), profile_name(state, id))
+                    MenuItem::profile(format!("moveTo:{id}"), &row)
                         .checked(here)
                         .enabled(!here)
                         .msg(move_to(&c.tab.id, id))
                         .entry()
                 })
-                .collect(),
-        ),
+                .collect()
+        }),
         "profile:rename" => Run::Msgs(
             state
                 .window(window)
