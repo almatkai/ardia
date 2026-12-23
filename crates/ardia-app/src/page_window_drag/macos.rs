@@ -198,14 +198,22 @@ fn page_header_hit(app: &AppCoordinator, event: &NSEvent) -> Option<PageHit> {
     (active
         && web
         && !crate::webkit::page::has(&tab)
-        && (state.settings.drag_window_from_any_site
-            || state.page_frame_inset_in(window, false) == 0.0))
-        .then(|| PageHit {
-            tab,
-            engine_tab,
-            view: ObjcWeak::new(&*view),
-            point,
-        })
+        && page_header_moves_window(
+            state.settings.drag_window_from_any_site,
+            state.page_frame_inset_in(window, false),
+        ))
+    .then(|| PageHit {
+        tab,
+        engine_tab,
+        view: ObjcWeak::new(&*view),
+        point,
+    })
+}
+
+const GRABBABLE_TOP_FRAME: f32 = 8.0;
+
+fn page_header_moves_window(any_site: bool, top_frame: f32) -> bool {
+    any_site || top_frame < GRABBABLE_TOP_FRAME
 }
 
 fn frame(window: &AnyObject) -> NSRect {
@@ -549,7 +557,7 @@ pub(crate) fn install(app: Weak<AppCoordinator>) {
 mod tests {
     use super::{
         MAX_BUFFERED_DRAGS, NSEvent, NSEventType, NSPoint, Probe, buffer_drag, inside_header,
-        moved, moved_origin, same_event,
+        moved, moved_origin, page_header_moves_window, same_event,
     };
 
     #[test]
@@ -616,5 +624,22 @@ mod tests {
         assert!(!moved(start, NSPoint::new(103.0, 150.0)));
         assert!(!moved(start, NSPoint::new(102.0, 148.0)));
         assert!(moved(start, NSPoint::new(102.5, 147.5)));
+    }
+
+    #[test]
+    fn a_frame_too_thin_to_grab_lets_the_top_of_the_page_move_the_window() {
+        for thin in [0.0, 4.0, 5.0, 7.0] {
+            assert!(page_header_moves_window(false, thin), "{thin} pt frame");
+        }
+        for grabbable in [8.0, 9.0, 12.0] {
+            assert!(
+                !page_header_moves_window(false, grabbable),
+                "{grabbable} pt frame"
+            );
+            assert!(
+                page_header_moves_window(true, grabbable),
+                "{grabbable} pt frame, any site"
+            );
+        }
     }
 }
