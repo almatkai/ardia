@@ -1,0 +1,42 @@
+{
+  "manifest": 3,
+  "id": "ai-maker",
+  "name": "AI Maker",
+  "version": "1.0.0",
+  "description": "Describe a Chrome extension, a Boost for the site you're on, or an Ardia plugin, and make it with the AI subscription or API key you choose.",
+  "main": "src/main.ts",
+  "capabilities": {
+    "process": ["claude", "codex", "gemini", "opencode", "a custom command you choose"],
+    "net": [
+      "api.anthropic.com",
+      "api.openai.com",
+      "openrouter.ai",
+      "generativelanguage.googleapis.com",
+      "a custom AI server you choose"
+    ],
+    "fs": ["~/Ardia Extensions", "~/.config/ardia/plugins"],
+    "secrets": true,
+    "storage": true,
+    "tabs": true,
+    "browser": true,
+    "engine": true,
+    "extensions": true,
+    "chrome": true
+  },
+  "contributes": {
+    "docks": [
+      {
+        "id": "ai-maker.panel",
+        "title": "AI Maker",
+        "edge": "right",
+        "view": "src/panel.tsx"
+      }
+    ],
+    "commands": [
+      { "id": "ai-maker.make-extension", "title": "AI Maker: Make an Extension" },
+      { "id": "ai-maker.boost-site", "title": "AI Maker: Boost This Site with AI" },
+      { "id": "ai-maker.make-plugin", "title": "AI Maker: Make a Plugin" },
+      { "id": "ai-maker.stop", "title": "AI Maker: Stop" }
+    ]
+  }
+}
