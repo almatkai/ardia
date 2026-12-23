@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use ardia_state::boosts::{Boost, MAX_CODE_BYTES};
@@ -9,6 +10,7 @@ use gpui::{
 use super::{BoostPanel, Surface};
 use crate::primitives::controls::{Toggle, keyboard_focus, presses_focused_button};
 use crate::primitives::icons::{Icon, icon};
+use crate::primitives::pop_up_menu::{PopUpChoice, show_native};
 use crate::primitives::text_editing::Substitutions;
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput, multiline_text_field};
 use crate::primitives::tokens::{radius, type_size};
@@ -169,6 +171,30 @@ impl BoostPanel {
         self.store(Some(boost), cx);
     }
 
+    fn show_code_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_code(cx);
+        let boost = self.boost();
+        let choices = [
+            PopUpChoice::new("Clear CSS", false, Vec::new()).enabled(!boost.css.is_empty()),
+            PopUpChoice::new("Clear JavaScript", false, Vec::new()).enabled(!boost.js.is_empty()),
+        ];
+        let panel = cx.entity().downgrade();
+        let host = Arc::clone(&self.host);
+        show_native(&host, &choices, window, cx, move |index, _, cx| {
+            let _ = panel.update(cx, |this, cx| {
+                this.save_code(cx);
+                let mut boost = this.boost();
+                if index == 0 {
+                    boost.css.clear();
+                } else {
+                    boost.js.clear();
+                    boost.js_enabled = false;
+                }
+                this.store(Some(boost), cx);
+            });
+        });
+    }
+
     pub(super) fn code_section(
         &self,
         boost: &Boost,
@@ -198,6 +224,15 @@ impl BoostPanel {
                 |this, window, cx| this.toggle_code(window, cx),
             )
             .aria_expanded(open);
+        let written = !boost.css.is_empty() || !boost.js.is_empty();
+        let reset = self.reset_mark(
+            written.then_some("boost-code-reset"),
+            "Clear Code",
+            super::reset::ON_CORNER,
+            window,
+            cx,
+            |this, window, cx| this.show_code_reset(window, cx),
+        );
         let editors = self.code.editors.as_ref().filter(|_| open);
         let css = editors.map(|editors| self.editor("boost-css", &editors.css, window, cx));
         let script = editors.map(|editors| {
@@ -216,7 +251,7 @@ impl BoostPanel {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(button)
+            .child(self.resettable(button, reset).flex_none())
             .children(css)
             .when_some(script, |this, (heading, body)| {
                 this.child(heading).children(body.into_iter().flatten())

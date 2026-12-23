@@ -26,6 +26,7 @@ use crate::scale::px;
 use crate::window::layout::Rect;
 
 mod code;
+mod reset;
 mod zap;
 
 use code::CodeSection;
@@ -44,6 +45,7 @@ const FONT_CELL: f32 = 34.0;
 const FONT_INSET: f32 = 4.0;
 const DIMMED: f32 = 0.4;
 const ROW: f32 = 40.0;
+const CENTER_PULL: f64 = 0.06;
 const SYSTEM_FACES: [&str; 2] = [
     "/System/Library/Fonts/NewYork.ttf",
     "/System/Library/Fonts/SFNSMono.ttf",
@@ -314,7 +316,8 @@ impl BoostPanel {
         }
         let x = f64::from(f32::from(at.x - b.left()) / side);
         let y = f64::from(f32::from(at.y - b.top()) / side);
-        self.edit(|boost| boost.tint = pad_tint(x, y), cx);
+        let tint = pad_tint(x, y).filter(|tint| tint.strength > CENTER_PULL);
+        self.edit(|boost| boost.tint = tint, cx);
     }
 
     fn nudge_pad(&mut self, dx: f64, dy: f64, cx: &mut Context<Self>) {
@@ -665,6 +668,7 @@ impl BoostPanel {
                     "right" => this.nudge_pad(step, 0.0, cx),
                     "up" => this.nudge_pad(0.0, -step, cx),
                     "down" => this.nudge_pad(0.0, step, cx),
+                    "backspace" | "delete" => this.edit(|boost| boost.tint = None, cx),
                     _ => return,
                 }
                 cx.stop_propagation();
@@ -719,6 +723,38 @@ impl BoostPanel {
             self.fill(adjusted)
         };
         let dim = if boost.enabled { 1.0 } else { DIMMED };
+        let adjust = self
+            .tool(
+                "boost-adjust",
+                Icon::Sliders,
+                "Adjust",
+                adjust_fill,
+                ink(adjusted),
+                window,
+                cx,
+                |this, _, cx| {
+                    this.adjusting = !this.adjusting;
+                    cx.notify();
+                },
+            )
+            .aria_expanded(self.adjusting);
+        let adjust_reset = self.reset_mark(
+            (boost.enabled && adjusted).then_some("boost-adjust-reset"),
+            "Reset Adjustments",
+            reset::ON_CORNER,
+            window,
+            cx,
+            |this, _, cx| {
+                this.edit(
+                    |boost| {
+                        boost.brightness = 100;
+                        boost.contrast = 100;
+                        boost.saturation = 100;
+                    },
+                    cx,
+                );
+            },
+        );
         div()
             .flex_none()
             .flex()
@@ -741,23 +777,7 @@ impl BoostPanel {
                 .a11y_toggled(boost.dark)
                 .opacity(dim),
             )
-            .child(
-                self.tool(
-                    "boost-adjust",
-                    Icon::Sliders,
-                    "Adjust",
-                    adjust_fill,
-                    ink(adjusted),
-                    window,
-                    cx,
-                    |this, _, cx| {
-                        this.adjusting = !this.adjusting;
-                        cx.notify();
-                    },
-                )
-                .aria_expanded(self.adjusting)
-                .opacity(dim),
-            )
+            .child(self.resettable(adjust, adjust_reset).flex_1().opacity(dim))
             .child(
                 self.tool(
                     "boost-off",
@@ -778,14 +798,28 @@ impl BoostPanel {
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn slider(
         &self,
         id: &'static str,
         label: &'static str,
         value: u16,
+        live: bool,
         set: fn(&mut Boost, u16),
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
+        let reset = (live && value != 100).then(|| {
+            self.reset_button(
+                format!("{id}-reset"),
+                "Reset",
+                window,
+                cx,
+                move |this, _, cx| {
+                    this.edit(|boost| set(boost, 100), cx);
+                },
+            )
+        });
         let panel = cx.entity().downgrade();
         let span = f32::from(ADJUST_MAX - ADJUST_MIN);
         let shown = format!("{value}%");
@@ -824,10 +858,11 @@ impl BoostPanel {
                     .text_color(self.p.text_tertiary)
                     .child(shown),
             )
+            .child(div().flex_none().size(px(reset::SIDE)).children(reset))
             .into_any_element()
     }
 
-    fn adjust(&self, boost: &Boost, cx: &Context<Self>) -> AnyElement {
+    fn adjust(&self, boost: &Boost, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         div()
             .debug_selector(|| "boost-adjust-section".into())
             .flex_none()
@@ -838,21 +873,27 @@ impl BoostPanel {
                 "boost-brightness",
                 "Brightness",
                 boost.brightness,
+                boost.enabled,
                 |boost, v| boost.brightness = v,
+                window,
                 cx,
             ))
             .child(self.slider(
                 "boost-contrast",
                 "Contrast",
                 boost.contrast,
+                boost.enabled,
                 |boost, v| boost.contrast = v,
+                window,
                 cx,
             ))
             .child(self.slider(
                 "boost-saturation",
                 "Saturation",
                 boost.saturation,
+                boost.enabled,
                 |boost, v| boost.saturation = v,
+                window,
                 cx,
             ))
             .into_any_element()
@@ -906,6 +947,7 @@ impl BoostPanel {
             .debug_selector(|| "boost-fonts".into())
             .a11y(Role::Group, crate::i18n::t("Font"))
             .flex_none()
+            .w_full()
             .p(px(FONT_INSET))
             .border(px(1.0))
             .border_color(p.control_border)
@@ -938,26 +980,44 @@ impl BoostPanel {
     }
 
     fn text_row(&self, boost: &Boost, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let size = self.cycle(
+            "boost-size",
+            "Size",
+            format!("{}%", boost.size).into(),
+            window,
+            cx,
+            |this, _, cx| this.edit(|boost| boost.size = boost.next_size(), cx),
+        );
+        let size_reset = self.reset_mark(
+            (boost.enabled && boost.size != 100).then_some("boost-size-reset"),
+            "Reset Size",
+            reset::ON_CORNER,
+            window,
+            cx,
+            |this, _, cx| this.edit(|boost| boost.size = 100, cx),
+        );
+        let case = self.cycle(
+            "boost-case",
+            "Case",
+            crate::i18n::t(case_label(boost.case)).into(),
+            window,
+            cx,
+            |this, _, cx| this.edit(|boost| boost.case = boost.case.next(), cx),
+        );
+        let case_reset = self.reset_mark(
+            (boost.enabled && boost.case != TextCase::None).then_some("boost-case-reset"),
+            "Reset Case",
+            reset::ON_CORNER,
+            window,
+            cx,
+            |this, _, cx| this.edit(|boost| boost.case = TextCase::None, cx),
+        );
         div()
             .flex_none()
             .flex()
             .gap(px(8.0))
-            .child(self.cycle(
-                "boost-size",
-                "Size",
-                format!("{}%", boost.size).into(),
-                window,
-                cx,
-                |this, _, cx| this.edit(|boost| boost.size = boost.next_size(), cx),
-            ))
-            .child(self.cycle(
-                "boost-case",
-                "Case",
-                crate::i18n::t(case_label(boost.case)).into(),
-                window,
-                cx,
-                |this, _, cx| this.edit(|boost| boost.case = boost.case.next(), cx),
-            ))
+            .child(self.resettable(size, size_reset).flex_1())
+            .child(self.resettable(case, case_reset).flex_1())
             .into_any_element()
     }
 }
@@ -969,8 +1029,24 @@ impl Render for BoostPanel {
         let dim = if boost.enabled { 1.0 } else { DIMMED };
         let header = self.header(&boost, window, cx);
         let pad = self.pad(&boost, window, cx);
+        let tint_reset = self.reset_mark(
+            (boost.enabled && boost.tint.is_some()).then_some("boost-tint-reset"),
+            "Reset Color",
+            reset::INSIDE,
+            window,
+            cx,
+            |this, _, cx| this.edit(|boost| boost.tint = None, cx),
+        );
+        let font_reset = self.reset_mark(
+            (boost.enabled && boost.font.is_some()).then_some("boost-font-reset"),
+            "Reset Font",
+            reset::ON_CORNER,
+            window,
+            cx,
+            |this, _, cx| this.edit(|boost| boost.font = None, cx),
+        );
         let tools = self.tools(&boost, window, cx);
-        let adjust = self.adjusting.then(|| self.adjust(&boost, cx));
+        let adjust = self.adjusting.then(|| self.adjust(&boost, window, cx));
         let fonts = self.fonts(&boost, window, cx);
         let text = self.text_row(&boost, window, cx);
         let zap = self.zap_section(&boost, window, cx);
@@ -1029,10 +1105,10 @@ impl Render for BoostPanel {
                     .flex()
                     .flex_col()
                     .gap(px(PAD))
-                    .child(div().flex_none().opacity(dim).child(pad))
+                    .child(self.resettable(pad, tint_reset).flex_none().opacity(dim))
                     .child(tools)
                     .children(adjust.map(|rows| div().flex_none().opacity(dim).child(rows)))
-                    .child(div().flex_none().opacity(dim).child(fonts))
+                    .child(self.resettable(fonts, font_reset).flex_none().opacity(dim))
                     .child(div().flex_none().opacity(dim).child(text))
                     .child(zap.opacity(dim))
                     .child(code),

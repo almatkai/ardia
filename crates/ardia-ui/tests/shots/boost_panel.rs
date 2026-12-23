@@ -36,6 +36,10 @@ pub(super) fn shoot_the_boost_panel_in_light_and_dark() {
         let adjust = bounds_of(&mut shot, "boost-adjust").center();
         click(&mut shot, adjust, 1);
         shot.settle();
+        let contrast = bounds_of(&mut shot, "boost-contrast-row");
+        let bright = gpui::point(contrast.right() - gpui::px(85.0), contrast.center().y);
+        click(&mut shot, bright, 1);
+        shot.settle();
         shot.save(&format!("boost-panel-edited-{mode}"), 0, 2000);
         let off = bounds_of(&mut shot, "boost-off").center();
         click(&mut shot, off, 1);

@@ -11,6 +11,8 @@ use crate::sidebar::create_menu::NEW_BOOST;
 
 const SITE: &str = "example.com";
 
+type Undo = fn(&mut Boost);
+
 fn open(browser: &Browser, cx: &mut TestAppContext) {
     send(browser, cx, Msg::command(NEW_BOOST));
     browser.redraw(cx);
@@ -155,7 +157,7 @@ fn adjust_expands_three_sliders_that_fold_into_the_filter(cx: &mut TestAppContex
     browser.redraw(cx);
     let rows = browser.bounds(cx, "boost-contrast-row").unwrap();
     let start = rows.left() + px(76.0);
-    let end = rows.right() - px(44.0);
+    let end = rows.right() - px(70.0);
     browser.click_at(cx, point(end - px(1.0), rows.center().y));
     assert!(boost(&browser).contrast > 140);
     browser.click_at(cx, point(start + (end - start) / 2.0, rows.center().y));
@@ -183,6 +185,78 @@ fn off_stops_injection_keeps_the_settings_and_reset_clears_them(cx: &mut TestApp
     assert!(browser.host.boosts().get(SITE).is_none());
     assert!(browser.host.site_style(SITE).is_none());
     assert!(browser.bounds(cx, "boost-panel").is_some());
+}
+
+#[gpui::test]
+fn each_control_goes_back_to_its_default_alone(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let full = Boost {
+        tint: pad_tint(1.0, 0.5),
+        dark: true,
+        brightness: 80,
+        contrast: 120,
+        saturation: 140,
+        font: Some("Georgia".into()),
+        size: 130,
+        case: TextCase::Uppercase,
+        zaps: vec!["#ad".into(), "div.promo".into()],
+        css: "h1{color:red}".into(),
+        js: "document.title = 'x'".into(),
+        js_enabled: true,
+        ..Boost::default()
+    };
+    let mut left = full.clone();
+    seed(&browser, cx, full);
+    open(&browser, cx);
+    browser.click(cx, "boost-adjust");
+    open_code(&browser, cx);
+    browser.host.set_menu_pick(Some(Some("0".into())));
+    let mut width = |selector| browser.bounds(cx, selector).expect(selector).size.width;
+    assert_eq!(width("boost-fonts"), width("boost-pad"));
+    let steps: [(&'static str, Undo); 8] = [
+        ("boost-tint-reset", |boost| boost.tint = None),
+        ("boost-contrast-reset", |boost| boost.contrast = 100),
+        ("boost-adjust-reset", |boost| {
+            boost.brightness = 100;
+            boost.saturation = 100;
+        }),
+        ("boost-font-reset", |boost| boost.font = None),
+        ("boost-size-reset", |boost| boost.size = 100),
+        ("boost-case-reset", |boost| boost.case = TextCase::None),
+        ("boost-zaps-reset", |boost| boost.zaps.clear()),
+        ("boost-code-reset", |boost| boost.css.clear()),
+    ];
+    for (reset, change) in steps {
+        press(&browser, cx, reset);
+        change(&mut left);
+        assert_eq!(boost(&browser), left, "{reset}");
+        if reset != "boost-code-reset" {
+            assert!(browser.bounds(cx, reset).is_none(), "{reset} is done");
+        }
+    }
+    browser.host.set_menu_pick(Some(Some("1".into())));
+    press(&browser, cx, "boost-code-reset");
+    left.js.clear();
+    left.js_enabled = false;
+    assert_eq!(boost(&browser), left);
+    assert!(browser.bounds(cx, "boost-code-reset").is_none());
+    press(&browser, cx, "boost-dark");
+    assert!(boost(&browser).is_plain());
+    browser.keys(cx, "escape");
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "boost-panel").is_none());
+}
+
+#[gpui::test]
+fn the_middle_of_the_wheel_catches_a_near_miss(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    let wheel = browser.bounds(cx, "boost-wheel").unwrap();
+    let middle = wheel.center();
+    browser.click_at(cx, point(middle.x + px(40.0), middle.y));
+    assert!(boost(&browser).tint.is_some());
+    browser.click_at(cx, point(middle.x + px(4.0), middle.y - px(3.0)));
+    assert_eq!(boost(&browser).tint, None);
 }
 
 #[gpui::test]
