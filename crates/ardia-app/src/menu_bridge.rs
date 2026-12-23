@@ -20,6 +20,7 @@ pub const IDC_OPEN_IN_PWA_WINDOW: i32 = 34055;
 pub const IDC_CARET_BROWSING_TOGGLE: i32 = 40260;
 
 pub const RELEASE_NOTES_URL: &str = "https://ardia.dev/release-notes";
+pub const ARDIOS_RELEASES_URL: &str = "https://github.com/almatkai/ardia/releases";
 pub const REPORT_PROBLEM_URL: &str = "https://github.com/ardia-browser/ardia/issues/new";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
