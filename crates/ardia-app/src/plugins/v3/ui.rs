@@ -249,6 +249,7 @@ impl UiState {
                     title: title.into(),
                     owner: owner.clone().into(),
                     view: shown.clone().into(),
+                    starts_hidden: false,
                 };
                 let outcome = chrome_slots::register_dock_panel_checked(edge, panel, cx)
                     .map(|handle| self.keep(owner, handle, Some(shown), Some(id)));
