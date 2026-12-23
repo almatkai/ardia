@@ -282,6 +282,35 @@ impl UiHost for AppCoordinator {
         self.mark_dirty();
     }
 
+    fn page_corner_radii(&self, window: WindowId, radii: Vec<(TabId, f64)>) {
+        if self.is_shutting_down() || self.store.snapshot().window(window.as_str()).is_none() {
+            return;
+        }
+        let rounds_pages = self
+            .engine()
+            .is_some_and(|engine| engine.backend() == ardia_engine::EngineBackend::Windows);
+        let radii: Vec<_> = if rounds_pages {
+            radii
+                .into_iter()
+                .filter(|(_, radius)| radius.is_finite() && *radius > 0.0)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut bridge = self.bridge.lock();
+        let known = bridge.page_radii.get(&window);
+        if known.map_or(radii.is_empty(), |known| known == &radii) {
+            return;
+        }
+        if radii.is_empty() {
+            bridge.page_radii.remove(&window);
+        } else {
+            bridge.page_radii.insert(window, radii);
+        }
+        drop(bridge);
+        self.mark_dirty();
+    }
+
     fn set_mounted_viewports(&self, window: WindowId, mut tabs: Vec<TabId>) {
         if self.is_shutting_down() {
             return;
@@ -980,6 +1009,14 @@ impl UiHost for AppCoordinator {
         self.drop_site_style(id);
     }
 
+    fn set_site_paint(&self, id: &str, matches: Vec<String>, paint: ardia_state::boosts::Paint) {
+        self.put_site_paint(id, matches, paint);
+    }
+
+    fn clear_site_paint(&self, id: &str) {
+        self.drop_site_paint(id);
+    }
+
     fn set_site_script(&self, id: &str, matches: Vec<String>, code: String) {
         self.put_site_script(id, matches, code);
     }
@@ -1042,6 +1079,29 @@ impl UiHost for AppCoordinator {
 
     fn media_session(&self, tab_id: &TabId) -> Option<ardia_ui::media::session::Session> {
         self.media_session_of(tab_id)
+    }
+
+    fn media_spectrum(
+        &self,
+        tab_id: &TabId,
+    ) -> Option<Arc<ardia_ui::media::visualizer::spectrum::SpectrumChannel>> {
+        self.spectrum_channel(tab_id)
+    }
+
+    fn media_visualizer_palette(
+        &self,
+        profile: &ProfileId,
+        url: &str,
+    ) -> Option<ardia_ui::media::visualizer::palette::VisualizerPalette> {
+        self.media_artwork(profile, url);
+        self.bridge
+            .lock()
+            .artwork
+            .palette(&(profile.clone(), url.to_owned()))
+    }
+
+    fn note_browser_visibility(&self, window: &WindowId, visible: bool) {
+        self.note_visualizer_visibility(window, visible);
     }
 
     fn menu_bar_shown_over(&self, window: &gpui::Window) -> bool {
@@ -1887,6 +1947,7 @@ impl UiHost for AppCoordinator {
     }
 
     fn unregister_gpui_window(&self, window_id: WindowId) {
+        self.note_visualizer_visibility(&window_id, false);
         crate::popup_host::forget_window(self, &window_id);
         self.end_capture_in(&window_id);
         let removed = self.unregister_gpui_bridge(&window_id);

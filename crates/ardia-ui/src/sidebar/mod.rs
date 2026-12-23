@@ -875,6 +875,7 @@ fn empty_divider_align(c: &Chrome, profile: &ProfileId) -> f32 {
     if c.sections.pinned.is_empty()
         && !live_folders::has_folders(c, profile)
         && divider_actions_visible(c)
+        && !space_title::shown(c, profile)
     {
         divider_toolbar_align(c)
     } else {
@@ -1259,8 +1260,12 @@ fn page(
     );
     let rows = div()
         .size_full()
+        .relative()
         .flex()
         .flex_col()
+        .children(crate::media::sidebar_player::page_visualizer(
+            c, profile, docked,
+        ))
         .child(div().flex_none().h(px(top_gap.max(0.0))))
         .when(fixed, |this| {
             let grid = if top_apps_anchored {
@@ -1928,6 +1933,11 @@ fn pages(
         .mx(px(-sidebar::INSET))
         .mt(px(-GLOW_ROOM))
         .when(index.is_some(), |this| this.overflow_hidden())
+        .children(crate::media::sidebar_player::shared_visualizer(
+            c,
+            position,
+            |profile| docked_for(&format!("{window_key}:{profile}")),
+        ))
         .children(children)
         .children(shared_player)
         .children(anchored_profile.map(|profile| {

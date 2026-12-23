@@ -1363,3 +1363,47 @@ fn compact_list_rows_end_with_their_profile_in_one_lane(cx: &mut TestAppContext)
         "one profile's tabs need no names"
     );
 }
+
+#[gpui::test]
+fn the_page_in_front_is_read_again_while_page_colours_are_on(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let profile = browser.profile();
+    let mut theme =
+        ardia_theme::ProfileTheme::starting(ardia_theme::RgbaColor::new(0.5, 0.2, 0.8, 1.0));
+    theme.page_colors = Some(ardia_theme::page_palette::PageColors::default());
+    browser.act(
+        cx,
+        ardia_state::Action::UpdateProfile {
+            profile,
+            patch: ardia_state::ProfilePatch {
+                theme: Some(Some(std::sync::Arc::new(theme))),
+                ..ardia_state::ProfilePatch::default()
+            },
+        },
+    );
+    let tab = browser.new_tab(cx, "https://late-content.example/");
+    browser.redraw(cx);
+    let reads = |browser: &Browser| {
+        browser
+            .host
+            .sampled_page_colors()
+            .iter()
+            .filter(|read| **read == tab)
+            .count()
+    };
+    cx.executor()
+        .advance_clock(crate::page_colors::SECOND_LOOK + Duration::from_millis(50));
+    cx.run_until_parked();
+    let settled = reads(&browser);
+    assert_eq!(settled, 2, "the page is read twice while it settles");
+    for _ in 0..3 {
+        cx.executor()
+            .advance_clock(crate::page_colors::KEEP_LOOKING + Duration::from_millis(10));
+        cx.run_until_parked();
+    }
+    assert_eq!(
+        reads(&browser),
+        settled + 3,
+        "the page keeps being read for content that arrives after it loads"
+    );
+}

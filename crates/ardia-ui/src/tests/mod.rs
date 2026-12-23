@@ -72,6 +72,7 @@ mod little_ardia_prompts;
 mod load_and_drag_counts;
 mod media;
 mod media_sessions;
+mod media_visualizer;
 mod meeting_alert_view;
 mod menu_target_gone;
 mod menus;

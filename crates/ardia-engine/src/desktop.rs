@@ -741,6 +741,7 @@ struct DesktopTab {
     pending_frame: Option<Rect>,
     slot_frame: Option<Rect>,
     slot_holes: Vec<PageHole>,
+    slot_radius: f64,
     app_places: bool,
     slot_shown: bool,
     slot_generation: u64,
@@ -1760,10 +1761,13 @@ fn show_args(key: &str, frame: Option<Rect>) -> Value {
     args
 }
 
-fn slot_args(key: &str, frame: Option<Rect>, holes: &[PageHole]) -> Value {
+fn slot_args(key: &str, frame: Option<Rect>, holes: &[PageHole], radius: f64) -> Value {
     let mut args = show_args(key, frame);
     if frame.is_some() {
         args["unit"] = json!("px");
+        if radius.is_finite() && radius > 0.0 {
+            args["radius"] = json!(radius);
+        }
         let cut: Vec<Value> = holes
             .iter()
             .filter(|hole| hole.is_valid())
@@ -2293,7 +2297,7 @@ impl<T: DesktopTransport> DesktopEngine<T> {
             state.tabs.get(&tab).and_then(|entry| {
                 entry
                     .slot_frame
-                    .map(|frame| slot_args(key, Some(frame), &entry.slot_holes))
+                    .map(|frame| slot_args(key, Some(frame), &entry.slot_holes, entry.slot_radius))
                     .or_else(|| entry.frame.map(|frame| show_args(key, Some(frame))))
             })
         };
@@ -2585,6 +2589,7 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
                 entry.window = Some(window);
                 entry.slot_frame = None;
                 entry.slot_holes.clear();
+                entry.slot_radius = 0.0;
                 entry.app_places = false;
                 entry.invalidate_slot_shown();
             }
@@ -3300,7 +3305,23 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
         frame: Option<Rect>,
         holes: &[PageHole],
     ) -> EngineResult<()> {
+        self.set_rounded_tab_slot(window, tab, frame, holes, 0.0)
+    }
+
+    fn set_rounded_tab_slot(
+        &self,
+        window: EngineWindowId,
+        tab: EngineTabId,
+        frame: Option<Rect>,
+        holes: &[PageHole],
+        radius: f64,
+    ) -> EngineResult<()> {
         self.on_owner()?;
+        let radius = if radius.is_finite() {
+            radius.max(0.0)
+        } else {
+            0.0
+        };
         if frame.is_some_and(|frame| !frame.is_valid() || frame.width <= 0.0 || frame.height <= 0.0)
         {
             return Err(EngineError::bad_argument(
@@ -3318,7 +3339,9 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
                 && entry.slot_shown
                 && entry.slot_frame.is_some()
                 && holes.is_empty()
-                && entry.slot_holes.is_empty();
+                && entry.slot_holes.is_empty()
+                && radius == 0.0
+                && entry.slot_radius == 0.0;
             let key = entry.key.clone();
             let generation = entry.slot_generation;
             let native = state.window(window)?.native;
@@ -3330,7 +3353,7 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
             }
             (key, native, generation)
         };
-        let answer = self.sync("tab.show", slot_args(&key, frame, holes), native)?;
+        let answer = self.sync("tab.show", slot_args(&key, frame, holes, radius), native)?;
         acknowledged("tab.show", &answer)?;
         let mut state = self.shared.state.lock();
         if let Some(entry) = state
@@ -3344,9 +3367,11 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
                     entry.slot_shown = true;
                 }
                 entry.slot_holes = holes.to_vec();
+                entry.slot_radius = radius;
             } else {
                 entry.invalidate_slot_shown();
                 entry.slot_holes = Vec::new();
+                entry.slot_radius = 0.0;
             }
         }
         if frame.is_none()
@@ -4070,7 +4095,7 @@ mod tests {
         };
         assert_eq!(
             shows(),
-            frames.map(|(tab, frame)| slot_args(&key_of(&engine, tab), Some(frame), &[]))
+            frames.map(|(tab, frame)| slot_args(&key_of(&engine, tab), Some(frame), &[], 0.0))
         );
         assert_eq!(shows()[0]["unit"], json!("px"));
         assert!(shows()[0].get("holes").is_none());
@@ -4225,6 +4250,73 @@ mod tests {
             before + 2,
             "without holes the app moves the page itself again"
         );
+    }
+
+    #[test]
+    fn a_rounded_page_slot_sends_its_corner_radius_and_keeps_it_when_moved() {
+        let (engine, host, window, profile) = desktop();
+        *host.linux.lock() = true;
+        *host.v2.lock() = true;
+        host.replies
+            .lock()
+            .insert("tab.op:".into(), json!({ "handle": "4660" }));
+        let tab = open(&engine, window, profile, true);
+        let shows = || {
+            host.calls
+                .lock()
+                .iter()
+                .filter(|(verb, _, _)| verb == "tab.show")
+                .map(|(_, args, _)| args.clone())
+                .collect::<Vec<_>>()
+        };
+        engine
+            .set_rounded_tab_slot(
+                window,
+                tab,
+                Some(Rect::new(0.0, 0.0, 800.0, 600.0)),
+                &[],
+                15.0,
+            )
+            .unwrap();
+        assert_eq!(shows().last().unwrap()["radius"], json!(15.0));
+        engine.native_view_handle(tab).unwrap();
+        let before = shows().len();
+        engine
+            .set_rounded_tab_slot(
+                window,
+                tab,
+                Some(Rect::new(8.0, 0.0, 792.0, 600.0)),
+                &[],
+                15.0,
+            )
+            .unwrap();
+        assert_eq!(
+            shows().len(),
+            before + 1,
+            "the corners are cut relative to the page, so a moved page needs them again"
+        );
+        engine
+            .set_rounded_tab_slot(
+                window,
+                tab,
+                Some(Rect::new(8.0, 0.0, 792.0, 600.0)),
+                &[],
+                0.0,
+            )
+            .unwrap();
+        let squared = shows();
+        assert_eq!(squared.len(), before + 2, "squaring the corners is sent");
+        assert!(squared.last().unwrap().get("radius").is_none());
+        engine
+            .set_rounded_tab_slot(
+                window,
+                tab,
+                Some(Rect::new(8.0, 0.0, 792.0, 600.0)),
+                &[],
+                f64::NAN,
+            )
+            .unwrap();
+        assert!(shows().last().unwrap().get("radius").is_none());
     }
 
     #[test]

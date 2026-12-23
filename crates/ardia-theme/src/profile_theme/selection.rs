@@ -72,6 +72,7 @@ mod tests {
             },
             mode: ThemeMode::Dark,
             dark: None,
+            page_colors: None,
         });
         Theme::custom(&custom, ProfileColor::Neutral, true, LookSource::Own, true)
     }

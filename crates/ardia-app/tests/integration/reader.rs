@@ -70,6 +70,12 @@ fn devtools(h: &Harness, method: &str) -> Vec<Option<serde_json::Value>> {
 #[test]
 fn reader_opens_inside_the_page_and_closes_again() {
     let h = Harness::new("reader");
+    h.app
+        .dispatch_action(Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new().set("passkeySignInBrowser", "off"),
+            from_sync: false,
+        })
+        .expect("settings");
     let page = reader_page(&h, true);
     let window = h.window();
     let tab = h.open(&window, "https://reads.example/story");

@@ -337,6 +337,24 @@ fn favicon_tones()
     TONES.get_or_init(|| parking_lot::Mutex::new(BoundedLru::new(FAVICON_TONES_KEPT)))
 }
 
+pub fn favicon_accent(favicon: &Favicon) -> Option<crate::media::visualizer::palette::IconAccent> {
+    use crate::media::visualizer::palette::IconAccent;
+    static ACCENTS: std::sync::OnceLock<
+        parking_lot::Mutex<BoundedLru<gpui::ImageId, Option<IconAccent>>>,
+    > = std::sync::OnceLock::new();
+    let (Favicon::Image(image) | Favicon::Template { image, .. }) = favicon else {
+        return None;
+    };
+    let accents =
+        ACCENTS.get_or_init(|| parking_lot::Mutex::new(BoundedLru::new(FAVICON_TONES_KEPT)));
+    if let Some(accent) = accents.lock().get(&image.id).copied() {
+        return accent;
+    }
+    let accent = rgba_from_render_image(image).map(|raster| IconAccent::of(raster.as_raw()));
+    accents.lock().insert(image.id, accent);
+    accent
+}
+
 pub fn tone_of_raster(raster: &image::RgbaImage) -> Option<ardia_theme::FaviconTone> {
     ardia_theme::favicon_tone(ardia_theme::IconPixels {
         width: raster.width() as usize,

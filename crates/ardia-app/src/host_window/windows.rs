@@ -27,6 +27,7 @@ use crate::platform::gpui_window_handle;
 
 const FIRST_ROUNDED_BUILD: u32 = 22000;
 const ROUNDED_RADIUS: f64 = 8.0;
+const REGION_RADIUS: f64 = 16.0;
 
 type IsWindowArranged = unsafe extern "system" fn(HWND) -> i32;
 
@@ -38,7 +39,7 @@ pub(crate) fn windowed_radius(build: u32) -> f64 {
     if build >= FIRST_ROUNDED_BUILD {
         ROUNDED_RADIUS
     } else {
-        0.0
+        REGION_RADIUS
     }
 }
 

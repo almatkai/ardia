@@ -78,6 +78,19 @@ class Sweep(unittest.TestCase):
         self.assertEqual(doomed, [oldest, middle])
         self.assertNotIn(newest, doomed)
 
+    def test_a_built_app_waits_out_the_idle_time_even_over_the_cap(self):
+        target = self.root / "wt" / "target"
+        bundle = target / "dev-app" / "Ardia Dev.app" / "Contents"
+        bundle.mkdir(parents=True)
+        (bundle / "ardia").write_bytes(b"x" * (1 << 20))
+        stamp = self.now - 1 * HOUR
+        for path in [*sorted((target / "dev-app").rglob("*"), reverse=True), target / "dev-app"]:
+            os.utime(path, (stamp, stamp))
+        doomed = [b["path"] for b in sweep.plan([target], self.now, 3 * HOUR, 0, [], set())]
+        self.assertEqual(doomed, [])
+        later = [b["path"] for b in sweep.plan([target], self.now + 3 * HOUR, 3 * HOUR, 0, [], set())]
+        self.assertEqual(later, [target / "dev-app"])
+
     def test_a_target_left_without_builds_goes_unless_a_build_is_writing_to_it(self):
         target = self.root / "wt" / "target"
         (target / "gpui-ubo").mkdir(parents=True)

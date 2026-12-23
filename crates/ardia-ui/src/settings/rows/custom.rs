@@ -1,4 +1,5 @@
 use super::Flag;
+use ardia_state::settings::VisualizerKnob;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Custom {
@@ -52,6 +53,10 @@ pub enum Custom {
     HighContrast,
     AfterClosing,
     TabStripMode,
+    MusicVisualizer,
+    VisualizerColors,
+    VisualizerEnd(bool),
+    VisualizerKnob(VisualizerKnob),
     CommandBarPlacement,
     CommandBarOnClick,
     BookmarksBar,

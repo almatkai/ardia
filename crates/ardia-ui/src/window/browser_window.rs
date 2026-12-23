@@ -383,6 +383,7 @@ impl BrowserWindowView {
     ) -> Self {
         crate::sidebar::tab_strip::forget_window(&window_id);
         crate::sidebar::strip_drag::note_window_visibility(&window_id, window.is_visible());
+        host.note_browser_visibility(&window_id, window.is_visible());
         let (applied_revision, state) = host.store().current();
         crate::scale::sync(&state, cx);
         crate::look::note_window_glass(window);
@@ -435,6 +436,8 @@ impl BrowserWindowView {
                 crate::scale::sync(&this.state, cx);
             }),
             cx.observe_window_visibility(window, |this, visibility, _, cx| {
+                this.host
+                    .note_browser_visibility(&this.window_id, visibility.is_visible());
                 crate::sidebar::strip_drag::note_window_visibility(
                     &this.window_id,
                     visibility.is_visible(),
@@ -887,10 +890,14 @@ impl BrowserWindowView {
         };
         let host = Arc::clone(&self.host);
         cx.spawn(async move |_, cx| {
-            for wait in [
+            let settling = [
                 crate::page_colors::FIRST_LOOK,
                 crate::page_colors::SECOND_LOOK.saturating_sub(crate::page_colors::FIRST_LOOK),
-            ] {
+            ];
+            for wait in settling
+                .into_iter()
+                .chain(std::iter::repeat(crate::page_colors::KEEP_LOOKING))
+            {
                 cx.background_executor().timer(wait).await;
                 if !crate::page_colors::settle_current(&key, generation) {
                     return;

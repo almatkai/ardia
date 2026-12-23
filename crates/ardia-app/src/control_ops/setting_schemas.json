@@ -815,6 +815,66 @@
   "synced": true
  },
  {
+  "key": "musicVisualizer",
+  "schema": {
+   "type": "string",
+   "enum": ["off", "glow", "dots", "breathing", "sparks", "beam", "lava"]
+  },
+  "default": "off",
+  "writable": true,
+  "synced": true
+ },
+ {
+  "key": "musicVisualizerColors",
+  "schema": {
+   "type": "string",
+   "enum": ["space", "cover", "custom"]
+  },
+  "default": "space",
+  "writable": true,
+  "synced": true
+ },
+ {
+  "key": "musicVisualizerTuning",
+  "schema": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object",
+    "properties": {
+     "height": {"type": "number", "minimum": 0.2, "maximum": 2},
+     "brightness": {"type": "number", "minimum": 0.2, "maximum": 1.6},
+     "sensitivity": {"type": "number", "minimum": 0.4, "maximum": 1.6},
+     "detail": {"type": "number", "minimum": 0.4, "maximum": 1.6},
+     "speed": {"type": "number", "minimum": 0.2, "maximum": 3},
+     "colors": {"type": "string", "enum": ["space", "cover", "custom"]},
+     "from": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+     "to": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"}
+    }
+   }
+  },
+  "default": {},
+  "writable": true,
+  "synced": true
+ },
+ {
+  "key": "playingTabEqualizer",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": false,
+  "writable": true,
+  "synced": true
+ },
+ {
+  "key": "playerTrackWave",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": false,
+  "writable": true,
+  "synced": true
+ },
+ {
   "key": "commandScrollZoom",
   "schema": {
    "type": "boolean"

@@ -91,6 +91,17 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("pipCaptionLines", "must be 1, 2, or 3"),
     ("playingNowAcrossProfiles", "must be true or false"),
     ("sidebarMediaControls", "must be true or false"),
+    (
+        "musicVisualizer",
+        "must be off, glow, dots, breathing, sparks, beam or lava",
+    ),
+    ("musicVisualizerColors", "must be space, cover or custom"),
+    (
+        "musicVisualizerTuning",
+        "must be an object of styles, each with height, brightness, sensitivity, detail, speed, colors, from and to",
+    ),
+    ("playingTabEqualizer", "must be true or false"),
+    ("playerTrackWave", "must be true or false"),
     ("commandScrollZoom", "must be true or false"),
     (
         "defaultPageZoom",

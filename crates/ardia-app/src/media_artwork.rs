@@ -8,6 +8,7 @@ use gpui::{Image, ImageFormat};
 
 use crate::coordinator::AppCoordinator;
 use crate::favicons;
+use ardia_ui::media::visualizer::palette::VisualizerPalette;
 
 pub const MAX_ARTWORK_BYTES: usize = 2 * 1024 * 1024;
 pub const ARTWORK_SIDE: u32 = 256;
@@ -21,6 +22,7 @@ pub type ArtworkKey = (ProfileId, String);
 #[derive(Default)]
 pub struct ArtworkCache {
     ready: HashMap<ArtworkKey, Arc<Image>>,
+    palettes: HashMap<ArtworkKey, VisualizerPalette>,
     order: VecDeque<ArtworkKey>,
     loading: HashSet<ArtworkKey>,
     resting: HashMap<ArtworkKey, Instant>,
@@ -36,6 +38,10 @@ impl ArtworkCache {
             self.order.push_back(used);
         }
         Some(image)
+    }
+
+    pub fn palette(&self, key: &ArtworkKey) -> Option<VisualizerPalette> {
+        self.palettes.get(key).copied()
     }
 
     pub fn begin(&mut self, key: &ArtworkKey, now: Instant) -> bool {
@@ -70,6 +76,7 @@ impl ArtworkCache {
                 while self.order.len() > MAX_CACHED_ARTWORK {
                     if let Some(oldest) = self.order.pop_front() {
                         self.ready.remove(&oldest);
+                        self.palettes.remove(&oldest);
                         self.rest(oldest, now);
                     }
                 }
@@ -162,7 +169,7 @@ impl AppCoordinator {
             };
             match bytes {
                 Some(bytes) => me.decode_artwork_off_main(key, bytes),
-                None => me.artwork_settled(key, None),
+                None => me.artwork_settled(key, None, None),
             }
         });
     }
@@ -175,26 +182,43 @@ impl AppCoordinator {
             crate::counted::token(),
             move || {
                 let image = decode_artwork(&bytes);
+                let palette = image
+                    .as_ref()
+                    .and_then(|image| image::load_from_memory(&image.bytes).ok())
+                    .and_then(|image| {
+                        let rgba = image.to_rgba8();
+                        VisualizerPalette::cover(rgba.as_raw(), rgba.width(), rgba.height())
+                    });
                 if let Some(me) = me.upgrade() {
-                    me.post(move |coordinator| coordinator.artwork_settled(worker_key, image));
+                    me.post(move |coordinator| {
+                        coordinator.artwork_settled(worker_key, image, palette)
+                    });
                 }
             },
         );
         if started.is_err() {
-            self.artwork_settled(key, None);
+            self.artwork_settled(key, None, None);
         }
     }
 
-    fn artwork_settled(&self, key: ArtworkKey, image: Option<Arc<Image>>) {
+    fn artwork_settled(
+        &self,
+        key: ArtworkKey,
+        image: Option<Arc<Image>>,
+        palette: Option<VisualizerPalette>,
+    ) {
         ardia_telemetry::counts::count(if image.is_some() {
             "media_artwork_loads"
         } else {
             "media_artwork_failures"
         });
-        self.bridge
-            .lock()
-            .artwork
-            .settle(key, image, Instant::now());
+        {
+            let mut bridge = self.bridge.lock();
+            if let Some(palette) = palette {
+                bridge.artwork.palettes.insert(key.clone(), palette);
+            }
+            bridge.artwork.settle(key, image, Instant::now());
+        }
         self.signal.emit(ardia_ui::host_data::HostTopics::PAGE);
         for window in self.store.snapshot().window_order.iter() {
             self.touch(window.clone());

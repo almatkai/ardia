@@ -6,7 +6,7 @@ use ardia_state::windows::{Popover, WindowKind};
 use gpui::{TestAppContext, VisualTestContext};
 
 use super::support::settings_window;
-use super::support::{AnyWindow, Browser, OpenWindow};
+use super::support::{AnyWindow, Browser, InWindow, OpenWindow};
 use crate::host_data::{
     CastDevice, CastDeviceKind, CastDeviceState, CastPanel, ExtensionItem, ExtensionPopupView,
     StageState, SyncFolderState, SyncStatus,
@@ -240,6 +240,34 @@ fn an_extension_popup_cuts_no_page_hole_until_it_is_sized_and_shown(cx: &mut Tes
         !browser.host.measured_page_holes().is_empty(),
         "the shown popup cuts its hole"
     );
+}
+
+#[gpui::test]
+fn a_placed_page_tells_the_host_the_card_corners_it_sits_in(cx: &mut TestAppContext) {
+    let browser = Browser::open_with(cx, |host| host.enable_page_slots());
+    browser.redraw(cx);
+    cx.run_until_parked();
+    let (radius, toolbar) = browser.view(cx, |view| {
+        let layout = view.layout.unwrap();
+        (layout.frame.radius, layout.toolbar)
+    });
+    let scale = cx.in_window(browser.handle.into(), |_, window, _| window.scale_factor());
+    let radii = browser.host.measured_page_radii();
+    let slots = browser.host.measured_page_slots();
+    assert!(!slots.is_empty(), "the page takes a slot");
+    if radius > 0.0 && toolbar <= 0.0 {
+        let wanted = f64::from(radius * scale).round();
+        assert_eq!(
+            radii,
+            slots
+                .iter()
+                .map(|(tab, _)| (tab.clone(), wanted))
+                .collect::<Vec<_>>(),
+            "every placed page is rounded like the card it sits in"
+        );
+    } else {
+        assert!(radii.is_empty(), "a square card keeps its page square");
+    }
 }
 
 #[gpui::test]

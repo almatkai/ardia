@@ -310,6 +310,7 @@ pub trait UiHost: Send + Sync + 'static {
         _holes: Vec<(TabId, ardia_engine::PageHole)>,
     ) {
     }
+    fn page_corner_radii(&self, _window: WindowId, _radii: Vec<(TabId, f64)>) {}
     fn devtools_layout(
         &self,
         _tab_id: TabId,
@@ -419,6 +420,23 @@ pub trait UiHost: Send + Sync + 'static {
     fn media_session(&self, _tab_id: &TabId) -> Option<crate::media::session::Session> {
         None
     }
+
+    fn media_spectrum(
+        &self,
+        _tab_id: &TabId,
+    ) -> Option<Arc<crate::media::visualizer::spectrum::SpectrumChannel>> {
+        None
+    }
+
+    fn media_visualizer_palette(
+        &self,
+        _profile: &ProfileId,
+        _url: &str,
+    ) -> Option<crate::media::visualizer::palette::VisualizerPalette> {
+        None
+    }
+
+    fn note_browser_visibility(&self, _window: &WindowId, _visible: bool) {}
 
     fn hover_player_waits_for_playback(&self, _tab_id: &TabId) -> bool {
         false
@@ -823,6 +841,11 @@ pub trait UiHost: Send + Sync + 'static {
     fn set_site_style(&self, _id: &str, _matches: Vec<String>, _css: String) {}
 
     fn clear_site_style(&self, _id: &str) {}
+
+    fn set_site_paint(&self, _id: &str, _matches: Vec<String>, _paint: ardia_state::boosts::Paint) {
+    }
+
+    fn clear_site_paint(&self, _id: &str) {}
 
     fn set_site_script(&self, _id: &str, _matches: Vec<String>, _code: String) {}
 

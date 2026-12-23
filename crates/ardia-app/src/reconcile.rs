@@ -121,6 +121,7 @@ fn is_still_opening(problem: &EngineError) -> bool {
 pub(crate) struct SlotTarget {
     pub(crate) frame: Rect,
     pub(crate) holes: Vec<ardia_engine::PageHole>,
+    pub(crate) radius: f64,
 }
 
 impl From<Rect> for SlotTarget {
@@ -128,6 +129,7 @@ impl From<Rect> for SlotTarget {
         Self {
             frame,
             holes: Vec::new(),
+            radius: 0.0,
         }
     }
 }
@@ -444,6 +446,7 @@ impl AppCoordinator {
         let state = self.store().snapshot();
         self.apply_tab_settings(&state, &engine);
         self.apply_auto_pip_for(&state, &engine);
+        self.apply_spectrum();
         self.apply_video_upscaling(state.settings.video_upscaling, &engine);
         self.apply_adaptive_dark(&state, &engine);
         self.apply_pip_close_pauses_video(state.settings.pip_close_pauses_video, &engine);
@@ -1011,12 +1014,13 @@ impl AppCoordinator {
         engine: &dyn BrowserEngine,
     ) {
         let now = self.clock_now();
-        let (frames, mut placed, holes) = {
+        let (frames, mut placed, holes, radii) = {
             let bridge = self.bridge.lock();
             (
                 bridge.page_slots.get(window).cloned().unwrap_or_default(),
                 bridge.placed_slots.get(window).cloned().unwrap_or_default(),
                 bridge.page_holes.get(window).cloned().unwrap_or_default(),
+                bridge.page_radii.get(window).cloned().unwrap_or_default(),
             )
         };
         let wanted: HashMap<_, _> = frames
@@ -1065,14 +1069,19 @@ impl AppCoordinator {
                 .filter(|(cut, _)| cut == state_tab)
                 .map(|(_, hole)| *hole)
                 .collect();
+            let radius = radii
+                .iter()
+                .find(|(rounded, _)| rounded == state_tab)
+                .map_or(0.0, |(_, radius)| *radius);
             let mut placement = placed.get(&tab).cloned().unwrap_or_default();
             let was_visible = placement.is_visible();
             let target = SlotTarget {
                 frame,
                 holes: tab_holes.clone(),
+                radius,
             };
             match placement.try_update(Some(target), now, |frame| {
-                engine.set_tab_slot(engine_window, tab, frame, &tab_holes)
+                engine.set_rounded_tab_slot(engine_window, tab, frame, &tab_holes, radius)
             }) {
                 Some(Ok(())) => {
                     if !was_visible {
@@ -1209,6 +1218,7 @@ impl AppCoordinator {
                 bridge.shown.remove(&window);
                 bridge.page_slots.remove(&window);
                 bridge.page_holes.remove(&window);
+                bridge.page_radii.remove(&window);
                 bridge.mounted_viewports.remove(&window);
                 bridge.chrome_recoverable.remove(&window);
                 bridge.placed_slots.remove(&window);
@@ -2829,6 +2839,7 @@ impl AppCoordinator {
 
     pub(crate) fn unbind_tab(&self, tab: &TabId) {
         crate::scroll_zoom::forget_tab(tab);
+        self.stop_spectrum(tab);
         let closed = self.store().snapshot().tab(tab.as_str()).is_none();
         let (engine_tab, share_idle) = {
             let mut bridge = self.bridge.lock();
@@ -5054,18 +5065,27 @@ mod tests {
         let with_menu = SlotTarget {
             frame: small,
             holes: vec![menu],
+            radius: 0.0,
         };
         let with_square = SlotTarget {
             frame: small,
             holes: vec![square],
+            radius: 0.0,
+        };
+        let rounded = SlotTarget {
+            frame: small,
+            holes: Vec::new(),
+            radius: 15.0,
         };
         assert_ne!(SlotTarget::from(small), with_menu);
         assert_ne!(with_menu, with_square);
+        assert_ne!(SlotTarget::from(small), rounded);
         assert_eq!(
             SlotTarget::from(small),
             SlotTarget {
                 frame: small,
                 holes: Vec::new(),
+                radius: 0.0,
             }
         );
     }
@@ -5400,6 +5420,34 @@ mod tests {
             h.engine_sends("tab", json!({"key": key, "name": "windowClose"}));
             assert!(!h.app.devtools_open(&h.tab));
             assert!(!h.app.devtools_open(&other));
+        }
+    }
+
+    #[test]
+    fn a_windows_page_slot_carries_the_card_corner_radius_and_resends_when_it_changes() {
+        let _scope = ControlScope::isolated();
+        for backend in [EngineBackend::Windows, EngineBackend::Linux] {
+            let h = SlotApp::build(backend, false);
+            h.app
+                .page_corner_radii(h.window.clone(), vec![(h.tab.clone(), 15.0)]);
+            h.slots(Vec::new());
+            let shown = h.show_calls();
+            let rounded = backend == EngineBackend::Windows;
+            assert_eq!(
+                shown.last().unwrap().get("radius"),
+                rounded.then(|| json!(15.0)).as_ref(),
+                "{backend:?}"
+            );
+            let before = shown.len();
+            h.app.page_corner_radii(h.window.clone(), Vec::new());
+            h.slots(Vec::new());
+            let squared = h.show_calls();
+            if rounded {
+                assert_eq!(squared.len(), before + 1, "squaring the page is sent");
+                assert!(squared.last().unwrap().get("radius").is_none());
+            } else {
+                assert_eq!(squared.len(), before, "{backend:?} never sends a radius");
+            }
         }
     }
 

@@ -55,6 +55,8 @@ string_enum!(EngineMode { Automatic = "automatic", Chromium = "chromium", Webkit
 string_enum!(ReaderTextSize { Small = "small", Medium = "medium", Large = "large", Larger = "larger", Largest = "largest" } default Medium);
 string_enum!(ReaderFont { Serif = "serif", Sans = "sans" } default Serif);
 string_enum!(Language { System = "system", English = "en", SimplifiedChinese = "zh-Hans" } default System);
+string_enum!(MusicVisualizer { Off = "off", Glow = "glow", Dots = "dots", Breathing = "breathing", Sparks = "sparks", Beam = "beam", Lava = "lava" } default Off);
+string_enum!(MusicVisualizerColors { Space = "space", Cover = "cover", Custom = "custom" } default Space);
 
 impl SelectedTabGlowSetting {
     pub const fn glow(self) -> ardia_theme::SelectedTabGlow {
@@ -305,7 +307,9 @@ fn empty_array() -> Value {
 }
 
 mod serialization;
+mod visualizer;
 pub use serialization::to_json;
+pub use visualizer::{VisualizerKnob, VisualizerTuning};
 
 fn parse_value<T: DeserializeOwned>(value: &Value, valid: fn(&T) -> bool) -> Option<T> {
     T::deserialize(value).ok().filter(valid)
@@ -455,6 +459,11 @@ settings! {
     pip_caption_lines: "pipCaptionLines" => u8 = 2, |v| (1..=3).contains(v), true;
     playing_now_across_profiles: "playingNowAcrossProfiles" => bool = true, any, true;
     sidebar_media_controls: "sidebarMediaControls" => bool = true, any, true;
+    music_visualizer: "musicVisualizer" => MusicVisualizer = MusicVisualizer::Off, any, true;
+    music_visualizer_colors: "musicVisualizerColors" => MusicVisualizerColors = MusicVisualizerColors::Space, any, true;
+    music_visualizer_tuning: "musicVisualizerTuning" => IndexMap<String, VisualizerTuning> = IndexMap::new(), visualizer::tunings, true;
+    playing_tab_equalizer: "playingTabEqualizer" => bool = false, any, true;
+    player_track_wave: "playerTrackWave" => bool = false, any, true;
     command_scroll_zoom: "commandScrollZoom" => bool = true, any, true;
     default_page_zoom: "defaultPageZoom" => f64 = 1.0, valid_default_page_zoom, false;
     block_autoplay_everywhere: "blockAutoplayEverywhere" => bool = false, any, true;
@@ -869,7 +878,7 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 171);
+        assert_eq!(SETTINGS.len(), 176);
         assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 19);
     }
 
@@ -897,6 +906,35 @@ mod tests {
             assert_eq!(settings.get(key), Some(value));
         }
         assert_eq!(Settings::from_value(Some(&settings.to_value())), settings);
+    }
+
+    #[test]
+    fn music_visualizer_defaults_are_opt_in_and_all_choices_parse() {
+        let defaults = Settings::default();
+        assert_eq!(defaults.get("musicVisualizer"), Some(json!("off")));
+        assert_eq!(defaults.get("musicVisualizerColors"), Some(json!("space")));
+        assert_eq!(defaults.get("playingTabEqualizer"), Some(json!(false)));
+        assert_eq!(defaults.get("playerTrackWave"), Some(json!(false)));
+        for style in ["off", "glow", "dots", "breathing", "sparks", "beam", "lava"] {
+            let settings = Settings::from_value(Some(
+                &json!({"musicVisualizer": style, "musicVisualizerColors": "cover", "playingTabEqualizer": true, "playerTrackWave": true}),
+            ));
+            assert_eq!(settings.music_visualizer.key(), style);
+            assert_eq!(
+                settings.music_visualizer_colors,
+                MusicVisualizerColors::Cover
+            );
+            assert!(settings.playing_tab_equalizer && settings.player_track_wave);
+        }
+        let bad = Settings::from_value(Some(
+            &json!({"musicVisualizer": "rainbow", "musicVisualizerColors": "unknown", "playingTabEqualizer": "yes", "playerTrackWave": 1}),
+        ));
+        assert_eq!(bad.music_visualizer, defaults.music_visualizer);
+        assert_eq!(
+            bad.music_visualizer_colors,
+            defaults.music_visualizer_colors
+        );
+        assert!(!bad.playing_tab_equalizer && !bad.player_track_wave);
     }
 
     #[test]

@@ -7,14 +7,20 @@ use gpui::{WindowAppearance, WindowKind};
 use windows::{
     Win32::{
         Foundation::*,
-        Graphics::Dwm::*,
+        Graphics::{
+            Dwm::*,
+            Gdi::{ClientToScreen, CreateRoundRectRgn, DeleteObject, SetWindowRgn},
+        },
         System::SystemInformation::OSVERSIONINFOW,
-        UI::{Controls::MARGINS, WindowsAndMessaging::*},
+        UI::{Controls::MARGINS, HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
     },
     core::Result,
 };
 
 const FIRST_BUILD_WITH_CORNER_PREFERENCE: u32 = 22000;
+const REGION_CORNER_RADIUS: i32 = 16;
+const REGION_RESIZE_EDGE: i32 = 5;
+const REGION_RESIZE_CORNER: i32 = 10;
 
 const FRAME_MARGINS: MARGINS = MARGINS {
     cxLeftWidth: 0,
@@ -138,6 +144,79 @@ pub(crate) fn set_corner_preference(
             std::mem::size_of::<DWM_WINDOW_CORNER_PREFERENCE>() as u32,
         )
     }
+}
+
+pub(crate) fn rounds_by_region(rounds_corners: bool, hides_title_bar: bool) -> bool {
+    rounds_corners && hides_title_bar && !supports_corner_preference()
+}
+
+pub(crate) fn scaled_for_dpi(value: i32, dpi: u32) -> i32 {
+    value * dpi as i32 / USER_DEFAULT_SCREEN_DPI as i32
+}
+
+pub(crate) fn round_window_corners(hwnd: HWND) -> Result<()> {
+    unsafe {
+        let mut window = RECT::default();
+        GetWindowRect(hwnd, &mut window)?;
+        let mut client = RECT::default();
+        GetClientRect(hwnd, &mut client)?;
+        let mut origin = POINT::default();
+        ClientToScreen(hwnd, &mut origin).ok()?;
+        let left = origin.x - window.left;
+        let top = origin.y - window.top;
+        let diameter = 2 * scaled_for_dpi(REGION_CORNER_RADIUS, GetDpiForWindow(hwnd));
+        let region = CreateRoundRectRgn(
+            left,
+            top,
+            left + client.right + 1,
+            top + client.bottom + 1,
+            diameter,
+            diameter,
+        );
+        if region.is_invalid() {
+            return Err(windows::core::Error::from_thread());
+        }
+        if SetWindowRgn(hwnd, Some(region), true) == 0 {
+            let _ = DeleteObject(region.into());
+            return Err(windows::core::Error::from_thread());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn square_window_corners(hwnd: HWND) {
+    unsafe { SetWindowRgn(hwnd, None, true) };
+}
+
+pub(crate) fn inner_resize_edge(client: RECT, point: POINT, dpi: u32) -> Option<u32> {
+    let edge = scaled_for_dpi(REGION_RESIZE_EDGE, dpi);
+    let corner = scaled_for_dpi(REGION_RESIZE_CORNER, dpi);
+    let near_left = point.x < corner;
+    let near_right = point.x >= client.right - corner;
+    let near_top = point.y < corner;
+    let near_bottom = point.y >= client.bottom - corner;
+    let on_left = point.x < edge;
+    let on_right = point.x >= client.right - edge;
+    let on_top = point.y < edge;
+    let on_bottom = point.y >= client.bottom - edge;
+    let hit = if (on_top && near_left) || (on_left && near_top) {
+        HTTOPLEFT
+    } else if (on_top && near_right) || (on_right && near_top) {
+        HTTOPRIGHT
+    } else if (on_bottom && near_left) || (on_left && near_bottom) {
+        HTBOTTOMLEFT
+    } else if (on_bottom && near_right) || (on_right && near_bottom) {
+        HTBOTTOMRIGHT
+    } else if on_left {
+        HTLEFT
+    } else if on_right {
+        HTRIGHT
+    } else if on_bottom {
+        HTBOTTOM
+    } else {
+        return None;
+    };
+    Some(hit)
 }
 
 pub(crate) fn choose_chrome_appearance(appearance: Option<WindowAppearance>) -> bool {
@@ -442,7 +521,7 @@ mod tests {
         }
         let icon = include_str!("window_icon.rs");
         assert!(icon.contains(concat!("taskbar_icon::show(", "hwnd, image.is_some())")));
-        let events = include_str!("events.rs");
+        let events = include_str!("events.rs").replace("\r\n", "\n");
         let destroyed = &events[events
             .find(concat!("fn handle_destroy", "_msg("))
             .expect("the destroy handler")..];
@@ -453,6 +532,60 @@ mod tests {
         );
         let platform = include_str!("platform.rs");
         assert!(platform.contains(concat!("taskbar_icon::use", "_app_id(identifier)")));
+    }
+
+    #[test]
+    fn only_custom_framed_windows_without_dwm_corners_round_by_region() {
+        assert_eq!(rounds_by_region(true, true), !supports_corner_preference());
+        assert!(!rounds_by_region(false, true));
+        assert!(!rounds_by_region(true, false));
+    }
+
+    #[test]
+    fn a_region_rounded_window_resizes_from_inside_its_edges() {
+        let client = RECT {
+            left: 0,
+            top: 0,
+            right: 800,
+            bottom: 600,
+        };
+        let at = |x, y| inner_resize_edge(client, POINT { x, y }, USER_DEFAULT_SCREEN_DPI);
+        assert_eq!(at(400, 300), None);
+        assert_eq!(at(400, 2), None, "the top edge keeps its own hit test");
+        assert_eq!(at(1, 300), Some(HTLEFT));
+        assert_eq!(at(798, 300), Some(HTRIGHT));
+        assert_eq!(at(400, 598), Some(HTBOTTOM));
+        assert_eq!(at(2, 2), Some(HTTOPLEFT));
+        assert_eq!(at(797, 8), Some(HTTOPRIGHT));
+        assert_eq!(at(8, 597), Some(HTBOTTOMLEFT));
+        assert_eq!(at(798, 592), Some(HTBOTTOMRIGHT));
+        assert_eq!(at(6, 300), None);
+        let doubled =
+            inner_resize_edge(client, POINT { x: 8, y: 300 }, 2 * USER_DEFAULT_SCREEN_DPI);
+        assert_eq!(
+            doubled,
+            Some(HTLEFT),
+            "the grip grows with the display scale"
+        );
+    }
+
+    #[test]
+    fn a_real_app_window_takes_and_drops_a_rounded_region() {
+        let window = app_window();
+        round_window_corners(window.0).expect("the window takes a rounded region");
+        use windows::Win32::Graphics::Gdi::{GetWindowRgnBox, RGN_ERROR};
+        let mut bounds = RECT::default();
+        assert_ne!(unsafe { GetWindowRgnBox(window.0, &mut bounds) }, RGN_ERROR);
+        let mut client = RECT::default();
+        unsafe { GetClientRect(window.0, &mut client) }.expect("the client rect");
+        let width = bounds.right - bounds.left;
+        assert!(
+            (client.right..=client.right + 1).contains(&width),
+            "the region covers the content, not the resize frame: {width} vs {}",
+            client.right
+        );
+        square_window_corners(window.0);
+        assert_eq!(unsafe { GetWindowRgnBox(window.0, &mut bounds) }, RGN_ERROR);
     }
 
     #[test]

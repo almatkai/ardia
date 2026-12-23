@@ -29,6 +29,18 @@ pub fn set(scale: f32) -> bool {
     })
 }
 
+pub fn shrunk<R>(by: f32, f: impl FnOnce() -> R) -> R {
+    struct Restore(f32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            INTERFACE_SCALE.with(|cell| cell.set(self.0));
+        }
+    }
+    let _restore = Restore(current());
+    INTERFACE_SCALE.with(|cell| cell.set(cell.get() * by));
+    f()
+}
+
 pub fn sync(state: &BrowserState, cx: &mut App) -> bool {
     let scaled = set(sanitize(state.settings.interface_scale));
     let cornered = crate::sidebar::row_look::sync_chrome_radius(
@@ -112,6 +124,16 @@ mod tests {
         assert_eq!(current(), INTERFACE_SCALE_MAX as f32);
         set(f32::NAN);
         assert_eq!(current(), 1.0);
+        set(1.0);
+    }
+
+    #[test]
+    fn a_shrunk_scale_lasts_only_for_its_closure() {
+        set(1.5);
+        assert_eq!(shrunk(0.5, || px(10.0)), gpui::px(7.5));
+        assert_eq!(current(), 1.5);
+        assert!(std::panic::catch_unwind(|| shrunk(0.5, || panic!("inside"))).is_err());
+        assert_eq!(current(), 1.5);
         set(1.0);
     }
 

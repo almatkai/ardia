@@ -23,6 +23,7 @@ struct Measured {
     frames: Vec<(TabId, Rect)>,
     holes: Vec<(usize, PageHole)>,
     shades: Vec<(usize, f32)>,
+    radii: Vec<(TabId, f64)>,
 }
 
 type Shared = Rc<RefCell<Measured>>;
@@ -64,6 +65,7 @@ impl PageSlots {
             if window.shades_foreign_windows() {
                 window.set_foreign_window_shades(page_shades(&measured));
             }
+            host.page_corner_radii(id.clone(), measured.radii);
             host.page_slots(id, measured.frames, holes);
         });
         Some(slots)
@@ -75,13 +77,24 @@ impl PageSlots {
     }
 
     pub(crate) fn measure(&self, tab: &TabId) -> impl IntoElement {
+        self.measure_rounded(tab, 0.0)
+    }
+
+    pub(crate) fn measure_rounded(&self, tab: &TabId, radius: f32) -> impl IntoElement {
         let measured = Rc::clone(&self.0);
         let tab = tab.clone();
         canvas(
             move |bounds, window, _| {
                 let bounds = window.visible_native_view_bounds(bounds);
-                if let Some(frame) = device_frame(bounds, window.scale_factor()) {
-                    measured.borrow_mut().frames.push((tab, frame));
+                let scale = window.scale_factor();
+                if let Some(frame) = device_frame(bounds, scale) {
+                    let mut measured = measured.borrow_mut();
+                    if radius > 0.0 {
+                        measured
+                            .radii
+                            .push((tab.clone(), f64::from(radius * scale).round()));
+                    }
+                    measured.frames.push((tab, frame));
                 }
             },
             |_, (), _, _| {},
@@ -942,7 +955,7 @@ pub(crate) fn web_slot(
                 .size_full()
                 .relative()
                 .child(page)
-                .child(slots.measure(&tab.id))
+                .child(slots.measure_rounded(&tab.id, corners.top.min(corners.bottom)))
                 .into_any_element()
         } else {
             page
@@ -987,6 +1000,11 @@ pub(crate) fn web_slot(
             )
             .into_any_element();
     }
+    let page_radius = if devtools.is_none() {
+        corners.top.min(corners.bottom)
+    } else {
+        0.0
+    };
     frame
         .flex()
         .child(
@@ -995,7 +1013,9 @@ pub(crate) fn web_slot(
                 .min_w_0()
                 .h_full()
                 .relative()
-                .when_some(slots, |pane, slots| pane.child(slots.measure(&tab.id)))
+                .when_some(slots, |pane, slots| {
+                    pane.child(slots.measure_rounded(&tab.id, page_radius))
+                })
                 .child(page),
         )
         .when_some(devtools, |this, devtools| {

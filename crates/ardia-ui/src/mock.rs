@@ -349,6 +349,7 @@ struct Recorded {
     theme_photos: Option<std::path::PathBuf>,
     boosts: Arc<ardia_state::boosts::Boosts>,
     site_styles: std::collections::BTreeMap<String, (Vec<String>, String)>,
+    site_paints: std::collections::BTreeMap<String, (Vec<String>, ardia_state::boosts::Paint)>,
     site_scripts: std::collections::BTreeMap<String, (Vec<String>, String)>,
     zaps: Vec<ZapAsk>,
     tracks_page_slots: bool,
@@ -356,6 +357,7 @@ struct Recorded {
     editing_pages: HashMap<TabId, Option<bool>>,
     page_slots: Vec<(TabId, ardia_engine::Rect)>,
     page_holes: Vec<(TabId, ardia_engine::PageHole)>,
+    page_radii: Vec<(TabId, f64)>,
     mounted_viewports: HashMap<WindowId, Vec<TabId>>,
     page_presses: std::collections::HashSet<WindowId>,
     swipe_lists: Vec<(WindowId, crate::window::swipe_overlay::SwipeList)>,
@@ -367,6 +369,7 @@ struct Recorded {
     media_access: HashMap<TabId, crate::host_data::MediaCapture>,
     media_pips: HashSet<TabId>,
     remembered_pictures: Vec<TabId>,
+    sampled_page_colors: Vec<TabId>,
     finished_tab_switches: Vec<(WindowId, TabId)>,
     switcher_keys_up: bool,
     launch_cards: std::collections::HashSet<TabId>,
@@ -476,6 +479,7 @@ pub struct MockUiHost {
     recorded: Mutex<Recorded>,
     signal: HostSignal,
     media: Mutex<crate::media::session::MediaBook>,
+    spectrum: Mutex<crate::media::visualizer::spectrum::SpectrumBook>,
     display: Mutex<HashMap<TabId, crate::media::share::DisplayRequest>>,
     shares: Mutex<HashMap<TabId, (TabId, crate::media::share::TabShare)>>,
     unlock_refused: Mutex<bool>,
@@ -516,6 +520,14 @@ impl MockUiHost {
             .lock()
             .site_styles
             .get(&ardia_state::boosts::style_id(site))
+            .cloned()
+    }
+
+    pub fn site_paint(&self, site: &str) -> Option<(Vec<String>, ardia_state::boosts::Paint)> {
+        self.recorded
+            .lock()
+            .site_paints
+            .get(&ardia_state::boosts::paint_id(site))
             .cloned()
     }
 
@@ -560,6 +572,11 @@ impl MockUiHost {
             .filter(|(cut, _)| cut == tab)
             .map(|(_, hole)| *hole)
             .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn measured_page_radii(&self) -> Vec<(TabId, f64)> {
+        self.recorded.lock().page_radii.clone()
     }
 
     pub fn set_tab_picture(&self, tab: &TabId, picture: Arc<gpui::RenderImage>) {
@@ -613,6 +630,10 @@ impl MockUiHost {
 
     pub fn remembered_pictures(&self) -> Vec<TabId> {
         self.recorded.lock().remembered_pictures.clone()
+    }
+
+    pub fn sampled_page_colors(&self) -> Vec<TabId> {
+        self.recorded.lock().sampled_page_colors.clone()
     }
 
     pub fn take_finished_tab_switches(&self) -> Vec<(WindowId, TabId)> {
@@ -748,6 +769,7 @@ impl MockUiHost {
             }),
             signal: HostSignal::new(),
             media: Mutex::new(crate::media::session::MediaBook::default()),
+            spectrum: Mutex::new(crate::media::visualizer::spectrum::SpectrumBook::default()),
             display: Mutex::new(HashMap::new()),
             shares: Mutex::new(HashMap::new()),
             unlock_refused: Mutex::new(false),
@@ -1327,6 +1349,17 @@ impl UiHost for MockUiHost {
         self.recorded.lock().site_styles.remove(id);
     }
 
+    fn set_site_paint(&self, id: &str, matches: Vec<String>, paint: ardia_state::boosts::Paint) {
+        self.recorded
+            .lock()
+            .site_paints
+            .insert(id.to_owned(), (matches, paint));
+    }
+
+    fn clear_site_paint(&self, id: &str) {
+        self.recorded.lock().site_paints.remove(id);
+    }
+
     fn set_site_script(&self, id: &str, matches: Vec<String>, code: String) {
         self.recorded
             .lock()
@@ -1514,6 +1547,13 @@ impl UiHost for MockUiHost {
         self.recorded
             .lock()
             .remembered_pictures
+            .push(tab_id.clone());
+    }
+
+    fn sample_page_colors(&self, tab_id: &TabId) {
+        self.recorded
+            .lock()
+            .sampled_page_colors
             .push(tab_id.clone());
     }
 
@@ -1726,6 +1766,13 @@ impl UiHost for MockUiHost {
 
     fn media_session(&self, tab_id: &TabId) -> Option<crate::media::session::Session> {
         self.media.lock().session(tab_id).cloned()
+    }
+
+    fn media_spectrum(
+        &self,
+        tab_id: &TabId,
+    ) -> Option<Arc<crate::media::visualizer::spectrum::SpectrumChannel>> {
+        Some(self.spectrum.lock().channel(tab_id))
     }
 
     fn display_request(&self, tab_id: &TabId) -> Option<crate::media::share::DisplayRequest> {
@@ -2093,6 +2140,10 @@ impl UiHost for MockUiHost {
         let mut recorded = self.recorded.lock();
         recorded.page_slots = frames;
         recorded.page_holes = holes;
+    }
+
+    fn page_corner_radii(&self, _: WindowId, radii: Vec<(TabId, f64)>) {
+        self.recorded.lock().page_radii = radii;
     }
 
     fn devtools_layout(

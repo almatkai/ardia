@@ -129,6 +129,10 @@ const REVIEWED: &[(&str, &str)] = &[
         "page_keys.rs give_back_if_untouched executor",
         "no-telemetry",
     ),
+    (
+        "passkey_sign_in/devtools_pipe.rs launch thread",
+        "no-telemetry",
+    ),
     ("page_swipe/macos.rs hit_chain block", "per-event"),
     ("page_window_drag/macos.rs install block", "per-event"),
     ("peek_links/macos.rs install block", "per-event"),
@@ -366,6 +370,7 @@ const REVIEWED_QUEUES: &[(&str, &str)] = &[
     ("notifications_freedesktop.rs shown", "data"),
     ("page_swipe/mod.rs queued", "data"),
     ("page_window_drag/macos.rs queued", "data"),
+    ("passkey_sign_in/devtools_pipe.rs pending", "data"),
     ("plugins/v3/event_journal.rs disk_tx", "data"),
     ("plugins/v3/event_journal.rs events", "data"),
     ("plugins/v3/event_journal.rs pending_wipes", "data"),

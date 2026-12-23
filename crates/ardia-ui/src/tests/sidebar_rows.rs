@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use ardia_state::actions::PageUpdate;
 use ardia_state::model::{Orientation, TabPin};
 use ardia_state::settings::SettingsPatch;
-use ardia_state::windows::Popover;
+use ardia_state::windows::{Popover, WindowKind};
 use ardia_state::{Action, NewTab, TabId};
 use ardia_theme::{IconTheme, ProfileColor, RgbaColor, layout};
 use gpui::{
@@ -661,25 +661,39 @@ fn single_move_onto_the_page_splits_from_sidebar_and_tab_strip(cx: &mut TestAppC
 }
 
 #[gpui::test]
-fn unpinned_sidebar_divider_meets_the_toolbar_hairline(cx: &mut TestAppContext) {
-    let b = H::open(cx);
-    b.new_tab(cx, "https://page.test/");
-    for compact in [false, true] {
-        b.set(
-            cx,
-            &[
-                ("addressBar", json!("toolbar")),
-                ("showClearButton", json!(true)),
-                ("compactToolbar", json!(compact)),
-            ],
-        );
-        b.settle_rows(cx);
-        let divider = b.rect(cx, "clear-divider");
-        let toolbar = b.rect(cx, "toolbar");
-        assert!(
-            (divider.center().y - toolbar.bottom()).abs() <= px(0.5),
-            "compact={compact} divider={divider:?} toolbar={toolbar:?}"
-        );
+fn unpinned_sidebar_divider_meets_the_toolbar_hairline_or_follows_the_space_row(
+    cx: &mut TestAppContext,
+) {
+    for kind in [WindowKind::Incognito, WindowKind::Main] {
+        let b = H(Browser::open_kind(cx, kind, |_| {}));
+        b.new_tab(cx, "https://page.test/");
+        for compact in [false, true] {
+            b.set(
+                cx,
+                &[
+                    ("addressBar", json!("toolbar")),
+                    ("showClearButton", json!(true)),
+                    ("compactToolbar", json!(compact)),
+                ],
+            );
+            b.settle_rows(cx);
+            let divider = b.rect(cx, "clear-divider");
+            let toolbar = b.rect(cx, "toolbar");
+            let (meets, space) = match b.bounds(cx, "sidebar-space-title") {
+                Some(space) => (
+                    divider.top()
+                        - space.bottom()
+                        - crate::scale::px(crate::sidebar::space_title::TITLE_TO_ROWS),
+                    Some(space),
+                ),
+                None => (divider.center().y - toolbar.bottom(), None),
+            };
+            assert_eq!(space.is_some(), kind == WindowKind::Main, "{kind:?}");
+            assert!(
+                meets.abs() <= px(0.5),
+                "{kind:?} compact={compact} divider={divider:?} toolbar={toolbar:?} space={space:?}"
+            );
+        }
     }
 }
 
@@ -712,7 +726,8 @@ fn sidebar_field_load_fill_and_drop_pinning_zones(cx: &mut TestAppContext) {
     let first = b.order()[0].clone();
     let (top, row) = (b.row(cx, &first), b.row(cx, &tab));
     let list_top = b
-        .bounds(cx, "clear-divider")
+        .bounds(cx, "sidebar-space-title")
+        .or_else(|| b.bounds(cx, "clear-divider"))
         .map_or(top.origin.y, |d| d.origin.y);
     let above = point(top.center().x, list_top - px(4.));
     assert!(b.drag_probe(cx, row.center(), above, "pin-slot-zone"));

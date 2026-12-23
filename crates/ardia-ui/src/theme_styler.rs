@@ -3,7 +3,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ardia_state::{ProfileId, WindowId};
-use ardia_theme::page_palette::{MOST_COLORS, PageColors};
+use ardia_theme::page_palette::{Focus, MOST_COLORS, PageColors};
 use ardia_theme::theme_art::{
     MAX_POINTS, PatternInk, PatternKind, PhotoFilter, ThemeArt, ThemeEffects, ThemePattern,
 };
@@ -992,9 +992,9 @@ impl ThemeStyler {
             .child(self.group_label("Page", None))
             .child(switch)
             .child(caption(if on {
-                "This space takes its colours from the page you’re on. Private windows keep the space’s own."
+                "This space takes its colors from the page you’re on. Private windows keep the space’s own."
             } else {
-                "Turn on to let this space take its colours from the page you’re on."
+                "Turn on to let this space take its colors from the page you’re on."
             }));
         if !on {
             return head.into_any_element();
@@ -1032,39 +1032,35 @@ impl ThemeStyler {
                         }),
                 ),
             );
+        let focus_entity = cx.entity().downgrade();
+        let focus = Focus::ALL
+            .iter()
+            .fold(
+                Segmented::new(
+                    "styler-page-focus",
+                    Focus::ALL
+                        .iter()
+                        .position(|focus| *focus == tuning.focus)
+                        .unwrap_or(0),
+                    &p,
+                )
+                .fill(true),
+                |control, focus| control.option(crate::i18n::t(focus_title(*focus)), None),
+            )
+            .on_select(move |index, window, cx| {
+                let _ = focus_entity.update(cx, |this, cx| {
+                    this.tune(|tuning| tuning.focus = Focus::ALL[index.min(Focus::ALL.len() - 1)]);
+                    this.apply_page_colors(window, cx);
+                });
+            });
         let look = div()
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .child(self.group_label("Look", None))
-            .child(self.page_slider(
-                "Strength",
-                tuning.mix,
-                0.0,
-                100.0,
-                "%",
-                |tuning, v| tuning.mix = v,
-                cx,
-            ))
-            .child(self.page_slider(
-                "Vividness",
-                tuning.vividness,
-                0.0,
-                PageColors::MOST_VIVIDNESS,
-                "%",
-                |tuning, v| tuning.vividness = v,
-                cx,
-            ))
-            .child(self.page_slider(
-                "Brightness",
-                tuning.brightness,
-                -PageColors::MOST_BRIGHTNESS,
-                PageColors::MOST_BRIGHTNESS,
-                "%",
-                |tuning, v| tuning.brightness = v,
-                cx,
-            ))
-            .child(colours);
+            .child(self.group_label("Follow", None))
+            .child(named("styler-page-focus", focus))
+            .child(caption(focus_caption(tuning.focus)))
+            .child(div().pt(px(4.0)).child(colours));
         let reset_entity = cx.entity().downgrade();
         let reading = div()
             .flex()
@@ -1081,7 +1077,7 @@ impl ThemeStyler {
                 cx,
             ))
             .child(caption(
-                "Higher picks up colour from pages with only a little of it.",
+                "Higher picks up color from pages with only a little of it. Pages with less give the space a quiet gray.",
             ))
             .child(self.page_slider(
                 "Fade",
@@ -1964,4 +1960,22 @@ pub(crate) fn preset(index: usize) -> ThemeArt {
 
 fn named(id: &'static str, element: impl IntoElement) -> gpui::Div {
     div().debug_selector(move || id.into()).child(element)
+}
+
+fn focus_title(focus: Focus) -> &'static str {
+    match focus {
+        Focus::Main => "Main",
+        Focus::Accent => "Accent",
+        Focus::Vivid => "Vivid",
+        Focus::Mix => "Mix",
+    }
+}
+
+fn focus_caption(focus: Focus) -> &'static str {
+    match focus {
+        Focus::Main => "The color that covers most of the page.",
+        Focus::Accent => "A small color that stands out, like a logo or a button.",
+        Focus::Vivid => "The brightest color on the page, however little of it there is.",
+        Focus::Mix => "The main color together with an accent.",
+    }
 }

@@ -125,7 +125,10 @@ impl WindowsWindowInner {
             WM_ACTIVATE => self.handle_activate_msg(wparam),
             WM_CREATE => self.handle_create_msg(handle),
             WM_MOVE => self.handle_move_msg(handle, lparam),
-            WM_SIZE => self.handle_size_msg(handle, wparam, lparam),
+            WM_SIZE => {
+                self.shape_corners();
+                self.handle_size_msg(handle, wparam, lparam)
+            }
             WM_GETMINMAXINFO => self.handle_get_min_max_info_msg(lparam),
             WM_ENTERSIZEMOVE | WM_ENTERMENULOOP => self.handle_size_move_loop(handle),
             WM_EXITSIZEMOVE | WM_EXITMENULOOP => self.handle_size_move_loop_exit(handle),
@@ -1171,6 +1174,13 @@ impl WindowsWindowInner {
         };
 
         unsafe { ScreenToClient(handle, &mut cursor_point).ok().log_err() };
+        if self.is_resizable && !self.state.is_maximized() && self.corners_are_shaped() {
+            let mut client = RECT::default();
+            unsafe { GetClientRect(handle, &mut client) }.log_err();
+            if let Some(edge) = crate::window_frame::inner_resize_edge(client, cursor_point, dpi) {
+                return Some(edge as _);
+            }
+        }
         if self.is_resizable
             && !self.state.is_maximized()
             && 0 <= cursor_point.y
