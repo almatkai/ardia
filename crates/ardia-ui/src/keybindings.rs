@@ -95,6 +95,8 @@ pub const MENU_RESERVED: &[&str] = &[
     "toggleDevTools",
 ];
 
+const RESERVED_WITHOUT_A_MENU_BAR: &[&str] = &["editBoost"];
+
 const UNDO_HISTORY: &[&str] = &["std:undo:", "std:redo:"];
 
 const LEFT_TO_THE_PLATFORM: &[&str] = &[
@@ -474,7 +476,8 @@ pub fn is_reserved_on(platform: Platform, id: &str) -> bool {
         .strip_prefix("std:")
         .and_then(|rest| rest.strip_suffix(':'))
         .unwrap_or(base);
-    !platform.is_mac() && MENU_RESERVED.contains(&menu_name)
+    !platform.is_mac()
+        && (MENU_RESERVED.contains(&menu_name) || RESERVED_WITHOUT_A_MENU_BAR.contains(&base))
 }
 
 pub fn handled_by_platform(id: &str) -> bool {
@@ -1530,6 +1533,7 @@ mod tests {
             ("ctrl-n", "newWindow"),
             ("ctrl-tab", "tabSwitcher:forward"),
             ("ctrl-1", "selectTab:1"),
+            ("ctrl-alt-shift-b", "editBoost"),
         ] {
             assert_eq!(command(keys, &browser).as_deref(), Some(id), "{keys}");
         }
