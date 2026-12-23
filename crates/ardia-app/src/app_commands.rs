@@ -676,7 +676,8 @@ impl AppCoordinator {
         ) {
             return;
         }
-        if !plan.updated {
+        let opens = config.release_notes_after_update || config.force_release_notes;
+        if !plan.updated || !opens {
             self.save_release_notes_in_background(plan);
             return;
         }
@@ -1213,6 +1214,34 @@ mod tests {
             .map(|tab| tab.url.clone())
             .collect();
         assert_eq!(relaunch_urls, vec!["https://restored.example/".to_owned()]);
+    }
+
+    #[test]
+    fn a_build_without_the_page_after_an_update_only_notes_the_new_version() {
+        let dir = tempfile::tempdir().expect("dir");
+        let data = ardia_state::DataDir::new(dir.path());
+        save_tracked_release_notes(&data, "0.1.8");
+        let app = coordinator_for_release_notes(
+            dir.path(),
+            "0.1.9",
+            true,
+            "https://restored.example/",
+            crate::CoordinatorConfig {
+                dev_build: false,
+                release_notes_after_update: false,
+                ..crate::CoordinatorConfig::default()
+            },
+        );
+        let window = app.focused_window().expect("window");
+        let urls: Vec<String> = app
+            .store()
+            .snapshot()
+            .view_tabs(window.as_str(), None)
+            .into_iter()
+            .map(|tab| tab.url.clone())
+            .collect();
+        assert_eq!(urls, vec!["https://restored.example/".to_owned()]);
+        wait_for_marker(&data, "0.1.9");
     }
 
     #[test]
