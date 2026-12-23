@@ -192,6 +192,7 @@ jobs:
                 "apps/dashboard/**",
                 "apps/videos/**",
                 "apps/browser/official-plugins.json",
+                "apps/browser/ardios-plugins.json",
                 "apps/browser/official-plugins-history.json",
                 "apps/browser/assets/offline-game/**",
                 "apps/browser/assets/offline-game-pipeline/**",
@@ -222,6 +223,7 @@ jobs:
               ],
               "pin": [
                 "apps/browser/official-plugins.json",
+                "apps/browser/ardios-plugins.json",
                 "scripts/release/official-plugins.py",
                 "scripts/linux/runtime_files.py",
                 ".github/workflows/checks.yml"
