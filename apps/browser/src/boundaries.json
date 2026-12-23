@@ -24,7 +24,8 @@
     "vault-client": "any client on the internet reaching the Cloud Vault service, which writes its own headers, forwarded hops and request bodies",
     "phone-darwin-notify": "a Darwin notification on iPhone, which any process on the device can post by name and which carries no payload",
     "phone-legacy": "the Expo iPhone app's browser.db (and its -wal), read once by the native core on first launch",
-    "search-engine": "the reply body of the chosen search engine's suggestion endpoint, fetched by the app's URLSession"
+    "search-engine": "the reply body of the chosen search engine's suggestion endpoint, fetched by the app's URLSession",
+    "ai-model": "the answer of an AI model the AI Maker plugin asked for, from a command-line tool the user is signed in to or an API the user added a key for, which can hold any text the model or a prompt-injecting page chose"
   },
   "customEvents": {
     "ardia:media-element": "Page-world shim names a media element for the isolated world to track; only an HTMLMediaElement is taken, and only its own playback state is read",
@@ -2445,6 +2446,21 @@
       "count": 8
     },
     {
+      "id": "rust-socket-area:boosts",
+      "source": "socket",
+      "guard": "parse_request caps and parses each line, control_admits refuses a program control isn't on for or that isn't approved, and control_ops::table checks each method's params against its SocketMethod schema (schema::schema_problem) before it runs, refusing wrong types and unknown fields; plugins reach the same methods through ardia/browser.call. boosts.get, boosts.set and boosts.remove take a site only as one host name that site_arg normalizes with boosts::site_of (no scheme, path, wildcard, @, % or whitespace, and a port only where site_of keeps one), and boosts.set refuses css or js over MAX_CODE_BYTES (256 KB) before anything changes. The css reaches pages only as a JSON-quoted string adopted as a stylesheet (live_js) and the js only inside the site's isolated world while jsEnabled is true, which boosts.set never switches on unless asked",
+      "checks": [
+        "crates/ardia-app/src/control_protocol.rs#pub fn parse_request",
+        "crates/ardia-app/src/ipc.rs#pub(crate) fn control_admits",
+        "crates/ardia-app/src/control_ops/table.rs#pub fn checked",
+        "crates/ardia-app/src/control_ops/boosts.rs#fn site_arg",
+        "crates/ardia-app/src/control_ops/boosts.rs#sites_that_arent_one_host_are_refused",
+        "crates/ardia-app/src/control_ops/boosts.rs#oversized_code_is_refused_and_nothing_changes",
+        "crates/ardia-app/src/control_ops/boosts.rs#set_merges_into_the_kept_boost_and_leaves_every_look_field_alone"
+      ],
+      "count": 4
+    },
+    {
       "id": "rust-socket-area:downloads",
       "source": "socket",
       "guard": "parse_request caps and parses each line, control_admits refuses a program control isn't on for or that isn't approved, and control_ops::table checks each method's params against its SocketMethod schema (schema::schema_problem) before it runs, refusing wrong types, out-of-range numbers and unknown fields; ids resolve only to tabs, windows and profiles the ardia command may use (kit::tab_of, window_of, profile_arg) and URLs pass openable_url",
@@ -3885,6 +3901,25 @@
         "apps/vault/src/routes.ts#VERIFY_FIRST",
         "apps/vault/src/repository.ts#export function overQuota(",
         "apps/vault/src/repository.ts#export function conflicted("
+      ],
+      "detected": false
+    },
+    {
+      "id": "ai-maker:model-answer",
+      "source": "ai-model",
+      "guard": "AI Maker treats a model's answer as hostile. It takes only the first ```json fence (or balanced {...}) that parses as an object with a files list, caps the answer at 8 MB, and before showing anything checks every path (relative, forward slashes, no empty, '.' or '..' parts, no hidden parts, no backslashes, control characters, drive letters or ~, at most 8 levels and 200 characters, letters, digits and ._-@+ only, and only the target's file types), at most 50 files, 512 KB each and 2 MB in all, with no path twice ignoring case. A Chrome extension needs manifest_version 3, a name and version, no update_url or background.scripts, no '_' files other than _locales, and every file its manifest names; its permissions, host patterns and sensitive permissions are listed and it installs only when the user presses Install, unpacked through ac_extensions_install from a folder under ~/Ardia Extensions. A plugin needs manifest 3, a valid id that isn't an Ardia plugin's or ai-maker, the same id when refined, and every file it names; it is written under ~/.config/ardia/plugins/<id> only if no folder there or in <data>/Plugins already has that id, and stays off until the user turns it on. A Boost is boost.css and boost.js only, and its JavaScript is sent with jsEnabled false until the user turns on Run JavaScript. AI Maker never runs the code itself, writes only inside its two folders, deletes only files it wrote before or a folder it made, and scrubs the API key from any error text",
+      "checks": [
+        "extras/plugins/ai-maker/src/protocol.ts#export function extractBundleJson(",
+        "extras/plugins/ai-maker/src/validate.ts#export function pathProblem(",
+        "extras/plugins/ai-maker/src/validate.ts#export function sizeProblems(",
+        "extras/plugins/ai-maker/src/validate.ts#function checkExtension(",
+        "extras/plugins/ai-maker/src/validate.ts#function checkPlugin(",
+        "extras/plugins/ai-maker/src/validate.ts#function checkBoost(",
+        "extras/plugins/ai-maker/src/install.ts#export async function pluginDestination(",
+        "extras/plugins/ai-maker/src/install.ts#export async function writeBundle(",
+        "extras/plugins/ai-maker/src/install.ts#export async function deleteFolder(",
+        "extras/plugins/ai-maker/src/install.ts#export async function applyBoost(",
+        "extras/plugins/ai-maker/src/providers.ts#export function redact("
       ],
       "detected": false
     },

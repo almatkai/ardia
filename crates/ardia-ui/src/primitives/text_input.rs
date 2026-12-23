@@ -1449,6 +1449,32 @@ impl TextInput {
         self.options.multiline && !self.options.secure
     }
 
+    pub fn wrapped_rows(&self, window: &Window) -> Option<usize> {
+        let shape = self.viewport.shape.as_ref()?;
+        let width = shape.wrap_width?;
+        if self.text.is_empty() {
+            return Some(1);
+        }
+        let text = SharedString::from(self.text.clone());
+        let run = TextRun {
+            len: text.len(),
+            font: shape.font.clone(),
+            color: shape.color,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let lines = window
+            .text_system()
+            .shape_text(text.clone(), shape.font_size, &[run], Some(width), None)
+            .ok()?;
+        Some(
+            WrappedText::new(text, lines, shape.line_height)
+                .rows()
+                .len(),
+        )
+    }
+
     fn normalized<'a>(&self, text: &'a str) -> Cow<'a, str> {
         if self.wraps() {
             normalize_newlines(text)

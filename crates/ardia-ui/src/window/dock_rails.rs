@@ -10,12 +10,15 @@ use gpui::{
 use crate::UiHost;
 use crate::chrome_slots::{self, DockPanel, SlotId};
 use crate::look::Palette;
-use crate::primitives::tokens::space;
+use crate::primitives::tokens::{THICK_HAIRLINE, space};
 use crate::scale::px;
 use crate::window::layout::{ChromeLayout, Rect};
 use crate::window::place_at::PlaceAt;
 
 pub const HEADER: f32 = 28.0;
+const HEADER_RULE: f32 = THICK_HAIRLINE;
+const TAB_INSET: f32 = space::XS;
+const TAB_HEIGHT: f32 = HEADER - HEADER_RULE - 2.0 * TAB_INSET;
 pub const SPLITTER: f32 = 6.0;
 
 #[derive(Clone)]
@@ -184,8 +187,8 @@ fn header(plan: &RailPlan, host: &Arc<dyn UiHost>, window: &WindowId, p: &Palett
         .flex_row()
         .items_center()
         .gap(px(space::XXS))
-        .px(px(space::S))
-        .border_b(px(crate::primitives::tokens::THICK_HAIRLINE))
+        .px(px(TAB_INSET))
+        .border_b(px(HEADER_RULE))
         .border_color(p.divider)
         .children(plan.panels.iter().enumerate().map(|(index, panel)| {
             let selected = index == plan.active;
@@ -200,6 +203,9 @@ fn header(plan: &RailPlan, host: &Arc<dyn UiHost>, window: &WindowId, p: &Palett
                 p,
             )
             .debug_selector(move || selector)
+            .h(px(TAB_HEIGHT))
+            .py(px(0.0))
+            .line_height(px(crate::primitives::tokens::line_height::small()))
             .on_click(move |_, _, _| {
                 dispatch(
                     &host,
