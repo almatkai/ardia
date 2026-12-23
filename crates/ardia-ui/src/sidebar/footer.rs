@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use crate::primitives::a11y::Accessible;
 use crate::scale::px;
+use ardia_state::shortcuts::Platform;
 use ardia_state::windows::WindowKind;
 use ardia_state::{Action, ProfileId};
 use ardia_theme::layout::sidebar;
@@ -365,7 +366,12 @@ fn mark(
 }
 
 pub fn create_fits(width: f32, left_room: f32, spaces: usize, pixel: f32) -> bool {
-    spaces as f32 * on_pixel_grid(switcher_cell(false), pixel)
+    let cell = if crate::window::caption_buttons::platform() == Platform::Windows {
+        SQUEEZED_CELL_MIN
+    } else {
+        switcher_cell(false)
+    };
+    spaces as f32 * on_pixel_grid(cell, pixel)
         <= width - left_room.max(sidebar::INSET) - side_room_beside_downloads()
 }
 
@@ -389,26 +395,10 @@ pub fn dots_shown(c: &Chrome) -> bool {
         && c.window.kind != WindowKind::Incognito
 }
 
-pub fn footer_update_fit(c: &Chrome) -> crate::sidebar::update_button::Fit {
-    use crate::sidebar::update_button::Fit;
-    let dots = if dots_shown(c) {
-        ardia_state::people::space_order(c.state, &c.window.profile_id).len() as f32
-            * switcher_cell(false)
-    } else {
-        0.0
-    };
-    let room = c.layout.sidebar_width - 2.0 * footer_side_room_for(c, Fit::Label);
-    if room >= dots { Fit::Label } else { Fit::Icon }
-}
-
 pub fn footer_side_room(c: &Chrome) -> f32 {
-    footer_side_room_for(c, footer_update_fit(c))
-}
-
-fn footer_side_room_for(c: &Chrome, fit: crate::sidebar::update_button::Fit) -> f32 {
     let downloads = has_downloads(c) && downloads_in_footer(c);
     let update = if in_footer_update(c) {
-        crate::sidebar::update_button::slot(c, fit)
+        crate::sidebar::update_button::footer_slot(c)
     } else {
         0.0
     };
@@ -944,10 +934,7 @@ fn stock_footer(c: &Chrome, position: f32) -> Option<AnyElement> {
                         .gap(px(crate::sidebar::update_button::GAP))
                         .when(footer_downloads, |this| this.child(downloads_button(c)))
                         .when(footer_update, |this| {
-                            this.children(crate::sidebar::update_button::update_button(
-                                c,
-                                footer_update_fit(c),
-                            ))
+                            this.children(crate::sidebar::update_button::footer_button(c))
                         }),
                 )
             })

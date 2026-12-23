@@ -220,7 +220,7 @@ pub fn titled_by_desktop(window: &Window) -> bool {
 
 pub fn sides(platform: Platform, maximized: bool, frame: WindowFrame) -> Sides {
     let (style, layout) = match platform {
-        Platform::Windows => (WindowButtons::Native, None),
+        Platform::Windows => (WindowButtons::TrafficLights, None),
         Platform::Linux if frame.titled_by_desktop => (WindowButtons::Hidden, None),
         Platform::Linux => (style(), desktop_layout()),
         Platform::Mac => return Sides::default(),
@@ -299,22 +299,7 @@ pub fn placement(platform: Platform, spot: Spot, maximized: bool, frame: WindowF
     let sides = sides(platform, maximized, frame);
     match platform {
         Platform::Mac => Placement::default(),
-        Platform::Windows => {
-            let shown = sides.all();
-            let mut row = vec![Control::Menu];
-            row.extend(shown.iter().copied());
-            if spot.bare() {
-                Placement {
-                    corner: shown,
-                    ..Placement::default()
-                }
-            } else {
-                Placement {
-                    spot: row,
-                    ..Placement::default()
-                }
-            }
-        }
+        Platform::Windows => windows_placement(sides, spot, maximized, frame),
         Platform::Linux if frame.full_screen => Placement {
             spot: if spot.bare() {
                 Vec::new()
@@ -324,6 +309,35 @@ pub fn placement(platform: Platform, spot: Spot, maximized: bool, frame: WindowF
             ..Placement::default()
         },
         Platform::Linux => linux_placement(sides, spot),
+    }
+}
+
+fn windows_placement(sides: Sides, spot: Spot, maximized: bool, frame: WindowFrame) -> Placement {
+    if spot.bare() {
+        return Placement {
+            corner: if frame.full_screen {
+                Vec::new()
+            } else {
+                native_sides(None, maximized).all()
+            },
+            ..Placement::default()
+        };
+    }
+    let menu = if spot == Spot::Strip {
+        vec![Control::Menu]
+    } else {
+        Vec::new()
+    };
+    if frame.full_screen {
+        return Placement {
+            spot: menu,
+            ..Placement::default()
+        };
+    }
+    Placement {
+        spot: sides.all(),
+        corner: menu,
+        ..Placement::default()
     }
 }
 
@@ -434,10 +448,10 @@ pub fn caption_row(platform: Platform, spot: Spot, frame: WindowFrame) -> bool {
 }
 
 pub fn wants_corner(platform: Platform, spot: Spot, frame: WindowFrame) -> bool {
-    if platform == Platform::Linux {
-        !placement(platform, spot, false, frame).corner.is_empty()
-    } else {
+    if platform == Platform::Mac {
         spot.bare()
+    } else {
+        !placement(platform, spot, false, frame).corner.is_empty()
     }
 }
 
@@ -710,6 +724,10 @@ pub fn traffic_light(
         .items_center()
         .justify_center()
         .occlude();
+    let light = match control.area() {
+        Some(area) => light.window_control_area(area),
+        None => light,
+    };
     takes_clicks(light, control, close_with)
         .child(
             gpui::svg()
@@ -904,8 +922,6 @@ pub fn bar_trailing_edge(
     edge + toolbar_corner_room(layout, platform, bar_width)
 }
 
-pub const MOST_CONTROLS: usize = 4;
-
 pub fn controls_on_screen(
     first_light: [f32; 2],
     window_width: f32,
@@ -914,17 +930,17 @@ pub fn controls_on_screen(
     frame: WindowFrame,
 ) -> bool {
     let platform = platform();
-    let (count, row_end) = if platform == Platform::Linux {
-        let placed = placement(platform, spot, false, frame);
-        (placed.spot.len(), placed.row_end.len())
+    let placed = placement(platform, spot, false, frame);
+    let (count, row_end) = if platform == Platform::Mac {
+        (CAPTION_COUNT, 0)
     } else {
-        (MOST_CONTROLS, 0)
+        (placed.spot.len(), placed.row_end.len())
     };
     let inside = |first: [f32; 2], last: [f32; 2], m: Metrics| {
         first[0] - m.button / 2.0 >= 0.0 && last[0] + m.button / 2.0 <= window_width
     };
     let spot_inside = count == 0 || {
-        let m = if count == 1 && platform == Platform::Linux {
+        let m = if count == 1 && platform != Platform::Mac {
             caption_metrics_of(platform)
         } else {
             spot_metrics(frame)
@@ -1358,7 +1374,12 @@ pub fn strip_peek_controls(
     let mut out: Vec<Control> = strip
         .spot
         .into_iter()
-        .filter(|control| !cornered.contains(control) || *control == Control::Menu)
+        .filter(|control| {
+            *control == Control::Menu
+                || !cornered
+                    .iter()
+                    .any(|cornered| cornered.area() == control.area())
+        })
         .collect();
     if strip.corner.contains(&Control::Menu)
         && !cornered.contains(&Control::Menu)
@@ -1915,7 +1936,7 @@ mod tests {
             set_style(style);
             assert_eq!(
                 captions(Platform::Windows, false, WindowFrame::OWN),
-                vec![Minimize, Maximize, Close],
+                vec![CloseLight, MinimizeLight, ZoomLight],
                 "{style:?}"
             );
             assert!(
@@ -1959,13 +1980,20 @@ mod tests {
                     assert_eq!(windows.corner, vec![Minimize, Maximize, Close]);
                     assert!(windows.spot.is_empty());
                 } else {
-                    assert_eq!(windows.spot, menu_captions, "{style:?} {spot:?}");
-                    assert!(windows.corner.is_empty());
+                    assert_eq!(windows.spot, lights_set, "{style:?} {spot:?}");
+                    assert_eq!(
+                        windows.corner,
+                        if spot == Spot::Strip {
+                            vec![Menu]
+                        } else {
+                            Vec::new()
+                        }
+                    );
                 }
                 assert!(!windows.header_menu && !windows.caption_row);
                 assert_eq!(
                     wants_corner(Platform::Windows, spot, WindowFrame::OWN),
-                    spot.bare()
+                    spot.bare() || spot == Spot::Strip
                 );
                 assert_eq!(
                     wants_corner(Platform::Mac, spot, WindowFrame::OWN),
@@ -2139,25 +2167,38 @@ mod tests {
     }
 
     #[test]
-    fn windows_draws_the_menu_and_caption_buttons_where_the_mac_has_traffic_lights() {
+    fn windows_draws_the_same_traffic_lights_as_the_mac_in_the_same_spot() {
+        let _windows = Pinned::on(Platform::Windows);
         assert!(controls(Platform::Mac, false, WindowFrame::OWN).is_empty());
+        for maximized in [false, true] {
+            assert_eq!(
+                controls(Platform::Windows, maximized, WindowFrame::OWN),
+                vec![
+                    Control::CloseLight,
+                    Control::MinimizeLight,
+                    Control::ZoomLight
+                ]
+            );
+        }
         assert_eq!(
-            controls(Platform::Windows, false, WindowFrame::OWN),
-            vec![
-                Control::Menu,
-                Control::Minimize,
-                Control::Maximize,
-                Control::Close
-            ]
+            [0, 1, 2].map(|index| control_center(lights::ARC_CENTER, index, WindowFrame::OWN)[0]),
+            [25.0, 48.0, 71.0]
         );
+        assert!(controls(Platform::Windows, false, WindowFrame::own(true)).is_empty());
         assert_eq!(
-            controls(Platform::Windows, true, WindowFrame::OWN)[2],
-            Control::Restore
-        );
-        assert_eq!(
-            controls(Platform::Windows, false, WindowFrame::own(true)),
+            placement(
+                Platform::Windows,
+                Spot::Strip,
+                false,
+                WindowFrame::own(true)
+            )
+            .spot,
             vec![Control::Menu],
-            "full screen keeps the menu and drops the caption buttons"
+            "a full-screen tab strip keeps the menu and drops the lights"
+        );
+        assert_eq!(
+            placement(Platform::Windows, Spot::Bare, true, WindowFrame::OWN).corner,
+            vec![Control::Minimize, Control::Restore, Control::Close]
         );
         assert_eq!(
             controls(Platform::Windows, false, WindowFrame::OWN)
@@ -2165,10 +2206,9 @@ mod tests {
                 .map(Control::area)
                 .collect::<Vec<_>>(),
             vec![
-                None,
+                Some(WindowControlArea::Close),
                 Some(WindowControlArea::Min),
-                Some(WindowControlArea::Max),
-                Some(WindowControlArea::Close)
+                Some(WindowControlArea::Max)
             ]
         );
         assert_eq!(
@@ -2187,10 +2227,10 @@ mod tests {
     #[test]
     fn the_window_controls_stay_inside_the_sidebar_and_clear_of_its_toggle() {
         let _windows = Pinned::on(Platform::Windows);
-        let last = control_center(lights::ARC_CENTER, 3, WindowFrame::OWN);
+        let last = control_center(lights::ARC_CENTER, 2, WindowFrame::OWN);
         let toggle_left =
             crate::sidebar::header::TOOLS_TOGGLE_X - crate::sidebar::header::TOOLS_PLATE / 2.0;
-        assert!(last[0] + BUTTON / 2.0 <= toggle_left, "{last:?}");
+        assert!(last[0] + LIGHT / 2.0 <= toggle_left, "{last:?}");
         let first = control_center(lights::ARC_CENTER, 0, WindowFrame::OWN);
         assert!(
             first[0] - BUTTON / 2.0 >= ardia_theme::layout::CARD_INSET,
@@ -2204,14 +2244,14 @@ mod tests {
             PEEK_CONTROLS_LEFT, PEEK_HEIGHT, peek_controls_first, peek_controls_room,
         };
         assert_eq!(peek_controls_room(0, WindowFrame::OWN), 0.0);
-        let shown = controls(Platform::Windows, false, WindowFrame::OWN).len();
+        let shown = strip_peek_controls(Platform::Windows, false, WindowFrame::OWN, false).len();
         let first = control_center(peek_controls_first(WindowFrame::OWN), 0, WindowFrame::OWN);
         let last = control_center(
             peek_controls_first(WindowFrame::OWN),
             shown - 1,
             WindowFrame::OWN,
         );
-        assert!(first[0] - BUTTON / 2.0 >= PEEK_CONTROLS_LEFT, "{first:?}");
+        assert!(first[0] - LIGHT / 2.0 >= PEEK_CONTROLS_LEFT, "{first:?}");
         assert!(
             last[0] + BUTTON / 2.0
                 <= PEEK_CONTROLS_LEFT + peek_controls_room(shown, WindowFrame::OWN),
@@ -2303,7 +2343,11 @@ mod tests {
         }
         let strip = hidden_layout(EffectiveLayout::TopStrip, 1.0, 0.0, true);
         assert!(strip.controls.is_some());
-        assert_eq!(strip.caption_corner, None, "a shown tab strip holds them");
+        assert_eq!(
+            corner_controls_in(&strip, Platform::Windows, false, WindowFrame::OWN),
+            vec![Control::Menu],
+            "a shown tab strip holds the lights and leaves the menu in its corner"
+        );
         let full_screen =
             crate::window::layout::chrome_layout(crate::window::layout::LayoutInput {
                 full_screen: true,
@@ -2512,10 +2556,10 @@ mod tests {
                         );
                         if let Some(spot) = layout.controls {
                             let first = control_center(spot, 0, WindowFrame::OWN);
-                            let last = control_center(spot, MOST_CONTROLS - 1, WindowFrame::OWN);
+                            let last = control_center(spot, CAPTION_COUNT - 1, WindowFrame::OWN);
                             assert!(
-                                first[0] - BUTTON / 2.0 >= 0.0
-                                    && last[0] + BUTTON / 2.0 <= layout.width,
+                                first[0] - LIGHT / 2.0 >= 0.0
+                                    && last[0] + LIGHT / 2.0 <= layout.width,
                                 "{case}: the sidebar's controls are on screen: {first:?}..{last:?}"
                             );
                         }
@@ -2561,7 +2605,12 @@ mod tests {
         );
         assert_eq!(
             strip_peek_controls(Platform::Windows, false, WindowFrame::OWN, false),
-            controls(Platform::Windows, false, WindowFrame::OWN)
+            vec![
+                Control::CloseLight,
+                Control::MinimizeLight,
+                Control::ZoomLight,
+                Control::Menu
+            ]
         );
         let _linux = Pinned::on(Platform::Linux);
         for (style, corner_holds, peek) in [
@@ -2792,10 +2841,25 @@ mod tests {
         assert!(contrast(gpui::white(), close_pressed_fill()) >= 4.5);
     }
 
+    #[cfg(not(target_os = "macos"))]
+    fn hide_the_create_button(
+        browser: &crate::tests::support::Browser,
+        cx: &mut gpui::TestAppContext,
+    ) {
+        if platform() == Platform::Windows {
+            browser.patch(
+                cx,
+                ardia_state::settings::SettingsPatch::new().set("minimalismMode", true),
+            );
+            browser.redraw(cx);
+        }
+    }
+
     #[gpui::test]
     #[cfg(not(target_os = "macos"))]
     fn the_menu_button_opens_the_app_menu_on_windows_and_linux(cx: &mut gpui::TestAppContext) {
         let browser = crate::tests::support::Browser::open(cx);
+        hide_the_create_button(&browser, cx);
         let button = browser
             .bounds(cx, "app-menu")
             .expect("the menu button is drawn");
@@ -2824,6 +2888,7 @@ mod tests {
     ) {
         use crate::msg::{MenuTarget, Msg};
         let browser = crate::tests::support::Browser::open(cx);
+        hide_the_create_button(&browser, cx);
         browser.redraw(cx);
         for keys in ["tab", "shift-tab"] {
             browser
@@ -2895,10 +2960,10 @@ mod tests {
         browser.redraw(cx);
         let _ = sharing.taken("window_drags_native");
         for selector in [
-            "caption-minimize",
-            "caption-maximize",
-            "caption-close",
-            "app-menu",
+            "traffic-light-close",
+            "traffic-light-minimize",
+            "traffic-light-zoom",
+            "sidebar-create",
         ] {
             let bounds = browser
                 .bounds(cx, selector)

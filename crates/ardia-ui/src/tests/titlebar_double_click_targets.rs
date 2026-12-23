@@ -26,12 +26,13 @@ const TOOLBAR_CONTROLS: &[Control] = &[
     ("Bravo", None),
     ("Charlie", None),
 ];
-const DRAWN_OFF_MAC: &[Control] = &[
+const DRAWN_ON_LINUX: &[Control] = &[
     ("Menu", None),
     ("Minimize", None),
     ("Maximize", None),
     ("Close", None),
 ];
+const DRAWN_ON_WINDOWS: &[Control] = &[("Close", None), ("Minimize", None), ("Zoom", None)];
 
 struct Layout {
     name: &'static str,
@@ -325,10 +326,11 @@ fn empty_band(browser: &Browser, cx: &mut TestAppContext, layout: &Layout) -> Po
 
 #[gpui::test]
 fn double_clicking_any_top_bar_control_high_or_centred_never_zooms(cx: &mut TestAppContext) {
-    let off_mac: &[Control] = if ardia_state::shortcuts::Platform::current().is_mac() {
-        &[]
-    } else {
-        DRAWN_OFF_MAC
+    use ardia_state::shortcuts::Platform;
+    let off_mac: &[Control] = match Platform::current() {
+        Platform::Mac => &[],
+        Platform::Linux => DRAWN_ON_LINUX,
+        Platform::Windows => DRAWN_ON_WINDOWS,
     };
     for layout in LAYOUTS {
         let browser = open(cx, layout);

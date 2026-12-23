@@ -144,9 +144,15 @@ fn check(browser: &Browser, cx: &mut TestAppContext, label: &str) {
         inside(button, size),
         "{label}: {button:?} leaves the window {size:?}"
     );
+    let in_footer = button.origin.y > size.height / 2.0;
+    let height = if in_footer {
+        crate::sidebar::header::DOWNLOADS_SIZE
+    } else {
+        crate::sidebar::update_button::HEIGHT
+    };
     assert!(
-        (f32::from(button.size.height) - crate::sidebar::update_button::HEIGHT).abs() < 0.5,
-        "{label}: {button:?} isn't a full-height pill"
+        (f32::from(button.size.height) - height).abs() < 0.5,
+        "{label}: {button:?} isn't {height} high"
     );
     assert!(
         button.size.width >= button.size.height - px(0.5),
@@ -192,6 +198,37 @@ fn right_clicking_update_does_not_open_the_window_menu(cx: &mut TestAppContext) 
     visual.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
     visual.run_until_parked();
     assert_eq!(visual.take_window_menu(), None);
+}
+
+#[gpui::test]
+fn the_footer_update_button_is_an_icon_like_downloads_and_installs(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    settings(
+        &browser,
+        cx,
+        SettingsPatch::new().set("addressBar", "sidebar"),
+    );
+    with_download(&browser, cx);
+    browser.host.set_pending_update(ready());
+    browser.redraw(cx);
+    let button = browser.drawn(cx, "update-button");
+    let downloads = browser.drawn(cx, "downloads-button");
+    assert_eq!(button.size, downloads.size);
+    assert_eq!(button.center().y, downloads.center().y);
+    assert!(browser.bounds(cx, "update-button-dot").is_some());
+    assert!(browser.bounds(cx, "update-button-progress").is_none());
+    browser.click(cx, "update-button");
+    assert!(
+        browser
+            .host
+            .calls()
+            .contains(&HostCall::Update(crate::host::UpdateCommand::Install))
+    );
+    browser.host.set_pending_update(downloading());
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "update-button-dot").is_none());
+    assert!(browser.bounds(cx, "update-button-progress").is_some());
+    assert_eq!(browser.drawn(cx, "update-button").size, button.size);
 }
 
 #[gpui::test]

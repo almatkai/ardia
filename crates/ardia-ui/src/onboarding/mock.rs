@@ -1206,8 +1206,7 @@ pub(super) fn frame_lights(scale: f32) -> Div {
 }
 
 fn preview_draws_traffic_lights(platform: Platform, style: WindowButtons) -> bool {
-    platform == Platform::Mac
-        || (platform == Platform::Linux && style == WindowButtons::TrafficLights)
+    platform != Platform::Linux || style == WindowButtons::TrafficLights
 }
 
 fn lights_at(scale: f32, x: f32, y: f32) -> Div {
@@ -3694,7 +3693,7 @@ mod tests {
         let initial = caption_buttons::style();
         for (platform, style, expected) in [
             (Platform::Mac, WindowButtons::Native, 3),
-            (Platform::Windows, WindowButtons::Native, 0),
+            (Platform::Windows, WindowButtons::Native, 3),
             (Platform::Linux, WindowButtons::Native, 0),
             (Platform::Linux, WindowButtons::Hidden, 0),
             (Platform::Linux, WindowButtons::TrafficLights, 3),

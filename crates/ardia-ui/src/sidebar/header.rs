@@ -153,7 +153,13 @@ fn header_menu(c: &Chrome) -> bool {
         c.layout,
         crate::window::caption_buttons::platform(),
         window_frame(c),
-    )
+    ) || menu_left_without_a_create_button(c)
+}
+
+fn menu_left_without_a_create_button(c: &Chrome) -> bool {
+    crate::window::caption_buttons::platform() == Platform::Windows
+        && c.layout.strip.is_none()
+        && !crate::sidebar::create_menu::shown(c)
 }
 
 fn window_frame(c: &Chrome) -> crate::window::caption_buttons::WindowFrame {
@@ -167,8 +173,17 @@ pub(crate) fn mac_lights_end() -> f32 {
     lights::X + (2.0 * LIGHT_PITCH + LIGHT / 2.0 + 6.0) / crate::scale::current()
 }
 
-fn mac_toggle_x() -> f32 {
-    TOOLS_TOGGLE_X.max(mac_lights_end() + TOOLS_PLATE / 2.0)
+fn lights_end() -> f32 {
+    use crate::window::caption_buttons::{LIGHT, LIGHT_PITCH, platform};
+    if platform() == Platform::Mac {
+        mac_lights_end()
+    } else {
+        lights::X + 2.0 * LIGHT_PITCH + LIGHT / 2.0 + 6.0
+    }
+}
+
+fn lights_toggle_x() -> f32 {
+    TOOLS_TOGGLE_X.max(lights_end() + TOOLS_PLATE / 2.0)
 }
 
 fn dia_leading_overhang(c: &Chrome) -> f32 {
@@ -695,14 +710,11 @@ fn shows_arc_toggle(c: &Chrome) -> bool {
 fn arc_lights_hidden(c: &Chrome) -> bool {
     use crate::window::caption_buttons::{Spot, placement, platform};
     let platform = platform();
-    if platform == Platform::Mac {
-        return c.window.is_full_screen();
-    }
     if platform == Platform::Linux {
         let placed = placement(platform, Spot::of(c.layout), false, window_frame(c));
         return placed.caption_row || placed.spot.is_empty();
     }
-    c.window.is_full_screen() && !crate::sidebar::app_menu::shown_on(platform)
+    c.window.is_full_screen()
 }
 
 pub fn nav_plate(step: f32, first_from_toggle: Option<f32>) -> f32 {
@@ -770,20 +782,20 @@ fn arc_nav_layout(c: &Chrome, show_incognito: bool) -> ArcNav {
     let width = nav_width(c);
     let toggle = shows_arc_toggle(c);
     let clear = arc_lights_hidden(c);
-    let native = !clear && crate::window::caption_buttons::platform() == Platform::Mac;
-    let at = if native {
-        mac_toggle_x()
+    let beside_lights = !clear && crate::window::caption_buttons::platform() != Platform::Linux;
+    let at = if beside_lights {
+        lights_toggle_x()
     } else {
         toggle_x(clear)
     };
     let (buttons, step, plate) = if show_incognito {
         let left = arc_incognito_left(toggle, at);
         nav_buttons_fitting_from(width, left + INDICATOR_ICON_WIDTH + 6.0)
-    } else if native {
+    } else if beside_lights {
         let left = if toggle {
             at + TOOLS_PLATE / 2.0 + TOOLS_TOGGLE_GAP
         } else {
-            mac_lights_end()
+            lights_end()
         };
         nav_buttons_fitting_from(width, left)
     } else {
@@ -1209,11 +1221,11 @@ mod tests {
     }
 
     #[test]
-    fn mac_single_row_nav_fits_without_overlapping_lights_or_toggle() {
+    fn single_row_nav_fits_without_overlapping_lights_or_toggle() {
         for scale in [0.8_f32, 0.9, 1.0, 1.1] {
             crate::scale::set(scale);
-            let lights_end = mac_lights_end();
-            let toggle_center = mac_toggle_x();
+            let lights_end = lights_end();
+            let toggle_center = lights_toggle_x();
             for toggle in [false, true] {
                 let left_bound = if toggle {
                     toggle_center + TOOLS_PLATE / 2.0 + TOOLS_TOGGLE_GAP

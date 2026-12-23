@@ -15,9 +15,12 @@ use gpui::{
 };
 
 use crate::primitives::icon_glyphs::{glyph, icons};
+use ardia_state::shortcuts::Platform;
+
+const SYSTEM_SYMBOL_SPAN: f32 = 1.2;
 
 icons! {
-    SidebarLeft => "sidebar.left", "<rect x=\"1.75\" y=\"2.75\" width=\"12.5\" height=\"10.5\" rx=\"2.5\"/><path d=\"M6 2.75v10.5M3.6 5.4h.9M3.6 7.4h.9\"/>";
+    SidebarLeft => "sidebar.left", "<rect x=\"0.9\" y=\"2.6\" width=\"14.2\" height=\"10.8\" rx=\"2.4\" stroke-width=\"1.2\"/><path d=\"M6 2.6v10.8M2.9 5.1h1.2M2.9 7.1h1.2M2.9 9.1h1.2\" stroke-width=\"1.1\"/>";
     ChevronLeft => "chevron.left", "<path d=\"M10 2.75 4.75 8 10 13.25\"/>";
     ChevronRight => "chevron.right", "<path d=\"M6 2.75 11.25 8 6 13.25\"/>";
     ChevronDown => "chevron.down", "<path d=\"M3.25 5.75 8 10.5l4.75-4.75\"/>";
@@ -26,6 +29,9 @@ icons! {
     XMark => "xmark", "<path d=\"M4 4l8 8M12 4l-8 8\"/>";
     Plus => "plus", "<path d=\"M8 3v10M3 8h10\"/>";
     Minus => "minus", "<path d=\"M3 8h10\"/>";
+    Printer => "printer", "<path d=\"M4.5 5.25v-3h7v3M4.5 11.25h-1.25a1.5 1.5 0 0 1-1.5-1.5v-3a1.5 1.5 0 0 1 1.5-1.5h9.5a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5H11.5\"/><rect x=\"4.5\" y=\"9\" width=\"7\" height=\"4.75\" rx=\"0.75\"/>";
+    Power => "power", "<path d=\"M8 1.75v5.5M4.6 4.1a5.5 5.5 0 1 0 6.8 0\"/>";
+    ArrowUpCircle => "arrow.up.circle", "<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 11.25V5M5.5 7.5 8 5l2.5 2.5\"/>";
     ArrowDownCircle => "arrow.down.circle", "<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 4.75v6.25M5.5 8.5 8 11l2.5-2.5\"/>";
     Lock => "lock", "<rect x=\"3.25\" y=\"7\" width=\"9.5\" height=\"7\" rx=\"1.75\"/><path d=\"M5.25 7V5a2.75 2.75 0 0 1 5.5 0v2\"/>";
     Shield => "shield", "<path d=\"M8 1.75 13 3.75v3.9c0 3.15-2.1 5.6-5 6.6-2.9-1-5-3.45-5-6.6v-3.9Z\"/>";
@@ -312,6 +318,14 @@ impl Icon {
     pub fn symbol_name(self) -> &'static str {
         let key = self.key();
         key.strip_prefix("ardia-icon:").unwrap_or(key)
+    }
+}
+
+fn drawn_growth(platform: Platform) -> f32 {
+    if platform == Platform::Windows {
+        (SYSTEM_SYMBOL_SPAN - 1.0) / 2.0
+    } else {
+        0.0
     }
 }
 
@@ -602,7 +616,7 @@ impl Element for IconElement {
             }
         }
         let painted = window.paint_svg(
-            bounds,
+            bounds.dilate(self.size * drawn_growth(crate::window::caption_buttons::platform())),
             SharedString::new_static(self.icon.key()),
             Some(self.icon.svg().as_bytes()),
             TransformationMatrix::unit(),
@@ -672,6 +686,14 @@ mod tests {
     use super::*;
     use crate::primitives::symbol_glyphs::symbol_glyph;
     use std::collections::HashSet;
+
+    #[test]
+    fn drawn_icons_on_windows_reach_the_size_of_the_mac_symbols() {
+        let grown = 16.0 + 2.0 * 16.0 * drawn_growth(Platform::Windows);
+        assert!((grown - 19.2).abs() < 1e-3);
+        assert_eq!(drawn_growth(Platform::Mac), 0.0);
+        assert_eq!(drawn_growth(Platform::Linux), 0.0);
+    }
 
     #[test]
     fn every_icon_has_a_unique_key_and_a_well_formed_svg() {
