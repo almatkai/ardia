@@ -76,7 +76,7 @@ test("an extension's sites and sensitive permissions are spelled out before inst
     ]),
     "extension",
   );
-  assert.deepEqual(checked.access, ["Permissions: cookies, tabs", "Sites it can read and change: <all_urls>, https://example.com/*"]);
+  assert.deepEqual(checked.access, ["Permissions: cookies, tabs", "Sites it can read and change: every site, example.com"]);
   assert.ok(checked.warnings.some((line) => /every site/.test(line)));
   assert.ok(checked.warnings.some((line) => /sensitive permissions: cookies/.test(line)));
   assert.deepEqual(extensionReferences({ icons: { "16": "./i.png" }, action: { default_icon: "a.png" } }), ["a.png", "i.png"]);

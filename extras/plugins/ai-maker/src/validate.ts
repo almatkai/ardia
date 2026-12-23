@@ -27,6 +27,12 @@ type Fields = { [key: string]: unknown };
 
 export { byteLength };
 
+function siteLabel(pattern: string): string {
+  if (pattern === "<all_urls>") return "every site";
+  const whole = /^(?:\*|https?):\/\/([^/]+)\/\*$/.exec(pattern);
+  return whole ? (whole[1] === "*" ? "every site" : whole[1]) : pattern;
+}
+
 function isObject(value: unknown): value is Fields {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -182,7 +188,7 @@ function checkExtension(byPath: Map<string, FileEntry>, problems: string[], acce
   }
   access.push(permissions.length ? `Permissions: ${[...new Set(permissions)].join(", ")}` : "Permissions: none");
   const sites = [...new Set([...hosts, ...matches])];
-  if (sites.length) access.push(`Sites it can read and change: ${sites.join(", ")}`);
+  if (sites.length) access.push(`Sites it can read and change: ${[...new Set(sites.map(siteLabel))].join(", ")}`);
   if (sites.some((site) => BROAD_HOSTS.includes(site))) warnings.push("It asks to read and change every site you visit.");
   const sensitive = permissions.filter((permission) => SENSITIVE_PERMISSIONS.includes(permission));
   if (sensitive.length) warnings.push(`It asks for sensitive permissions: ${[...new Set(sensitive)].join(", ")}.`);

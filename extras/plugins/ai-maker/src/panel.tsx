@@ -1,5 +1,5 @@
 import type { ViewContext } from "ardia/ui";
-import { LiquidGlass, Markdown, Modal, TextInput } from "ardia/widgets";
+import { Markdown, Modal, TextInput } from "ardia/widgets";
 import { active, activeChanged } from "ardia/tabs";
 import { maker, startRuntime } from "./runtime.ts";
 import type { ProviderDraft, Result, Section } from "./maker.ts";
@@ -33,7 +33,7 @@ const LANGUAGES: Record<string, string> = {
 };
 
 function Button(props: { label: string; onClick: () => void; primary?: boolean; danger?: boolean; muted?: boolean }) {
-  const tone = props.primary ? "bg-accent text-background" : props.danger ? "bg-surface-hover text-danger" : props.muted ? "bg-surface text-muted" : "bg-surface-hover";
+  const tone = props.primary ? "bg-accent text-accent-foreground" : props.danger ? "bg-surface-hover text-danger" : props.muted ? "bg-surface text-muted" : "bg-surface-hover";
   return (
     <div class={`px-3 py-1 rounded-full text-xs cursor-pointer shrink-0 ${tone}`} onClick={() => props.onClick()}>
       {props.label}
@@ -42,11 +42,7 @@ function Button(props: { label: string; onClick: () => void; primary?: boolean; 
 }
 
 function Field(props: { placeholder: string; value: string; onChange: (value: string) => void; onSubmit?: (value: string) => void }) {
-  return (
-    <div class="rounded-lg bg-surface-hover px-2 py-1">
-      <TextInput placeholder={props.placeholder} value={props.value} onChange={props.onChange} onSubmit={props.onSubmit ?? (() => {})} />
-    </div>
-  );
+  return <TextInput placeholder={props.placeholder} value={props.value} onChange={props.onChange} onSubmit={props.onSubmit ?? (() => {})} />;
 }
 
 function SecretField(props: { placeholder: string; secret: string; onChange: (value: string) => void }) {
@@ -75,7 +71,7 @@ function Toggle(props: { on: boolean; label: string; onToggle: () => void }) {
   return (
     <div class="flex flex-row items-center gap-2 cursor-pointer" onClick={() => props.onToggle()}>
       <div class={props.on ? "w-8 h-4 rounded-full bg-accent" : "w-8 h-4 rounded-full bg-surface-hover border border-border"}>
-        <div class={props.on ? "size-4 rounded-full bg-background ml-4" : "size-4 rounded-full bg-muted"} />
+        <div class={props.on ? "size-4 rounded-full bg-accent-foreground ml-4" : "size-4 rounded-full bg-muted"} />
       </div>
       <div class="text-xs">{props.label}</div>
     </div>
@@ -296,7 +292,8 @@ function ResultCard(props: { result: Result; open: string | null; setOpen: (path
       <div class="flex flex-row items-start justify-between gap-2">
         <div class="flex flex-col min-w-0">
           <div class="text-sm font-semibold truncate">{checked.bundle.name}</div>
-          <div class="text-xs text-muted truncate">{`${info.noun} · ${result.providerName}${where ? ` · ${where}` : ""}`}</div>
+          <div class="text-xs text-muted">{`${info.noun} · ${result.providerName}`}</div>
+          {where ? <div class="text-xs text-muted">{where}</div> : null}
         </div>
         <Button label="Close" muted onClick={() => maker.clearResult()} />
       </div>
@@ -355,12 +352,7 @@ function ResultCard(props: { result: Result; open: string | null; setOpen: (path
       ) : null}
       {target === "extension" && !result.applied ? <div class="text-xs text-muted">Check what it asks for above. Install loads it unpacked from its folder.</div> : null}
       {target === "plugin" && !result.applied ? <div class="text-xs text-muted">Save writes it to your plugins folder. It stays off until you turn it on in Settings › Plugins.</div> : null}
-      <div class="relative rounded-2xl overflow-hidden">
-        <LiquidGlass radius={16} />
-        <div class="relative p-1">
-          <TextInput placeholder={busy ? "Working…" : "Ask for a change, like “make the button blue”"} value={props.refine} onChange={(value: string) => props.setRefine(value)} onSubmit={submit} />
-        </div>
-      </div>
+      <TextInput placeholder={busy ? "Working…" : "Ask for a change, like “make the button blue”"} value={props.refine} onChange={(value: string) => props.setRefine(value)} onSubmit={submit} />
       {!busy && props.refine.trim() ? <Button label="Refine" onClick={() => submit(props.refine)} /> : null}
     </div>
   );
@@ -401,7 +393,7 @@ function Make(props: {
           {view.providers.map((provider) => (
             <div
               key={provider.id}
-              class={provider.id === view.selected ? "px-3 py-1 rounded-full bg-accent text-background text-xs cursor-pointer" : "px-3 py-1 rounded-full bg-surface-hover text-xs cursor-pointer"}
+              class={provider.id === view.selected ? "px-3 py-1 rounded-full bg-accent text-accent-foreground text-xs cursor-pointer" : "px-3 py-1 rounded-full bg-surface-hover text-xs cursor-pointer"}
               onClick={() => void maker.select(provider.id)}
             >
               {provider.name}
@@ -414,9 +406,7 @@ function Make(props: {
       ) : (
         <Toggle on={props.includeTab} label={props.tab?.url && site ? `Tell the AI I'm on ${site}` : "Tell the AI which page I'm on"} onToggle={() => props.setIncludeTab(!props.includeTab)} />
       )}
-      <div class="rounded-lg bg-surface-hover px-2 py-1">
-        <TextInput multiline minLines={4} placeholder={TARGETS[target].placeholder} value={props.description} onChange={(value: string) => props.setDescription(value)} onSubmit={() => submit()} />
-      </div>
+      <TextInput multiline minLines={4} placeholder={TARGETS[target].placeholder} value={props.description} onChange={(value: string) => props.setDescription(value)} onSubmit={() => submit()} />
       {!busy ? (
         <div class="flex flex-row gap-2">
           <Button label={`Make ${TARGETS[target].label}`} primary onClick={submit} />
@@ -505,11 +495,7 @@ export default function AiMaker(_props: {}, cx: ViewContext<{}>) {
   };
   return (
     <div class="flex flex-col size-full bg-background text-foreground">
-      <div class="flex flex-row items-center justify-between gap-2 px-3 py-2 shrink-0">
-        <div class="text-sm font-semibold">AI Maker</div>
-        {view.busy && view.startedAt ? <Button label="Stop" danger onClick={() => maker.stop()} /> : null}
-      </div>
-      <div class="px-3 shrink-0">
+      <div class="px-3 pt-3 pb-2 shrink-0 border-b border-border">
         <Segmented options={SECTIONS} value={view.section} label={(section: Section) => SECTION_LABELS[section]} onSelect={(section: Section) => maker.setSection(section)} />
       </div>
       <div class="flex flex-col flex-1 min-h-0 gap-3 p-3 overflow-y-scroll">
