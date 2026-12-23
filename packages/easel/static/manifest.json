@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Easel",
+  "description": "A whiteboard for drawings, notes, pictures and live pages, made with Excalidraw.",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwLOwXJCuGJzuIhIUvu0PkdTS4+2qOrb0hyBeOUP80eEtpiSwsQmAgaTYwq7+WRDb3oIMAh0ZjcHsL315qKkEG0DUvtXqDdBkO2K2aaiuzDnslhpwsD0aPo3t9jO9BTCfckVPCJjTiFy1A4tzTRM0k3II4IHATFC51xcj1ZWTxG4UiDRcPR49xooJCQno1ThfZiVmTy6MGAEboaTQMOof2X81RF+yOVZOulBgVjO5PabgEjSmh2/nt0CF5eQb2ScwPjXyaQ7xahpLdVBPjESQtwx+Mkb3IlhF89bpx7/OXZbZcSMYJH7v2DeoN06cqBsjJtl1EnBmOL4SxAZaU+q5zwIDAQAB",
+  "incognito": "not_allowed",
+  "icons": { "128": "icon.png" },
+  "permissions": ["unlimitedStorage", "clipboardRead", "clipboardWrite"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' data: blob: https://libraries.excalidraw.com https://raw.githubusercontent.com; frame-src https: http://localhost:*; object-src 'none'"
+  },
+  "web_accessible_resources": [
+    { "resources": ["easel.html"], "matches": ["https://libraries.excalidraw.com/*"] }
+  ]
+}
