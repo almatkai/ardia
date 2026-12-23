@@ -28,6 +28,23 @@ pub fn style_file(id: &str) -> String {
     format!("css/{id}.js")
 }
 
+pub const PLACE_LAST_JS: &str = r#"(element) => {
+  const root = document.documentElement;
+  root.appendChild(element);
+  const watch = new MutationObserver(() => {
+    if (!element.isConnected) {
+      watch.disconnect();
+      return;
+    }
+    for (let next = element.nextElementSibling; next; next = next.nextElementSibling) {
+      if (next !== document.head && next !== document.body) continue;
+      root.appendChild(element);
+      return;
+    }
+  });
+  watch.observe(root, { childList: true });
+}"#;
+
 pub fn content_js(owner: &str) -> String {
     format!(
         r#"(() => {{
@@ -37,6 +54,7 @@ pub fn content_js(owner: &str) -> String {
   const idMark = {id_mark};
   const owner = {owner};
   const shown = new Map();
+  const placeLast = {place};
   const removeAll = () => {{
     for (const element of shown.values()) element.remove();
     shown.clear();
@@ -48,7 +66,7 @@ pub fn content_js(owner: &str) -> String {
       element.setAttribute(mark, owner);
       element.setAttribute(idMark, id);
       shown.set(id, element);
-      (document.head || document.documentElement).appendChild(element);
+      placeLast(element);
     }}
     element.textContent = css;
   }};
@@ -88,6 +106,7 @@ pub fn content_js(owner: &str) -> String {
         mark = text(WEBKIT_STYLE_MARK),
         id_mark = text(WEBKIT_STYLE_ID),
         owner = text(owner),
+        place = PLACE_LAST_JS,
         port = text(STYLE_PORT),
         check = STYLE_CHECK_MS,
     )
