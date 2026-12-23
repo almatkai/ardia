@@ -8,8 +8,8 @@ is what Ardia does for it: how it ships, how it's installed, and the contract th
 ## How Ardia ships it
 
 - **The pin.** `apps/browser/official-plugins.json` names each official plugin Ardia bundles: its version, the GitHub
-  release it comes from and the SHA-256 of each artifact (`macos-arm64`, the plugin folder; `linux-x64`, the command's
-  tarball; `installer`, `install.sh`). A `null` SHA-256 means not published yet, and every release step that needs it
+  release it comes from and the SHA-256 of each artifact (`macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` and
+  `windows-arm64`, the plugin folders; `<platform>-standalone`, the command's tarballs; `installer`, `install.sh`). A `null` SHA-256 means not published yet, and every release step that needs it
   refuses. `scripts/release/official-plugins.py pin cli <version>` writes the hashes of a published release, and
   `check` (in the tests) holds the file well formed and `apps/cli/install.sh` equal to the pinned installer. The app's
   official catalogue (`state/plugins/official.ts`) is held equal to it by a test.
@@ -25,6 +25,17 @@ is what Ardia does for it: how it ships, how it's installed, and the contract th
   with that top folder, the name the Linux engine's installer (`ac_linux_cli.cc`) expects; `scripts/linux/package.py`
   puts it in `lib/ardia/cli/` with `apps/cli/install.sh` and its digest. The smoke's `cli-install` checks that the
   installed `ardia --version` prints a version (the command's own, not the app's).
+- **Windows** installs the way macOS does, from the `windows-x64` or `windows-arm64` plugin folder (its manifest runs
+  `bin/ardia.exe`; `fetch` refuses a Windows folder whose programs don't end in `.exe`, `.com`, `.cmd` or `.bat` or
+  aren't in the archive). The app lists Command Line on Windows only once the pin has that folder's SHA-256.
+  `official-plugins.py pin cli <version>` pins the Windows archives as soon as the plugin's release has them. Until then
+  `pin-artifact cli windows-x64 <version> <release url>` pins one from a release of its own, and the macOS and Linux pins
+  stay as they are.
+- **PATH on Windows.** Installing copies the command to `<data folder>\ProgramsV3\cli\<version>` and points the junction
+  `ProgramsV3\cli\.live` at that version. Ardia adds `ProgramsV3\cli\.live\bin` to the user's PATH in
+  `HKCU\Environment`, so a program started afterwards finds the real `ardia.exe`. The `.cmd` launcher in
+  `<data folder>\bin` stays off PATH: `cmd.exe` would run whatever follows `&` in a URL passed to it. Uninstalling
+  removes the junction and the PATH entry. Isolated instances never touch PATH.
 - **`apps/cli/install.sh`** is the one file of the command kept here: the engine's Linux packaging test
   (`engine/patches/build/tests/test_linux_release.py`) reads it, and moving it would change the engine key. It is a copy
   of the pinned release's `install.sh`; when the engine is next rebuilt, that test can read the fetched installer and
@@ -43,8 +54,12 @@ the signed digest), and runs its after-update actions once per version (`ardia s
 **Program control is on by default**, even before you install the command. Use Settings › Advanced › Let programs
 control Ardia, or Settings › Plugins › Command Line once installed. Turning it off there or choosing Stop on the
 control pill keeps it off across launches, installs and updates. Closing the pill only hides it.
+Older versions saved Off as the default. When a verified, approved Command Line starts with that old default
+and no recorded choice, Ardia saves On. A legacy approval without control does not restore it.
 If the engine fails to start or stops listening, Ardia records its own Off separately. Installing Command Line,
-updating an approved copy or migrating a legacy approval that included control restores that automatic Off to On.
+updating an approved copy (automatically or in Settings) or migrating a legacy approval that included control
+restores that automatic Off to On. Once per install, the first launch of a build that turns plugins on after a
+browser update turns an installed Command Line and its control on even when either was off; a later Off is kept.
 Ardia counts the cause in `usage_counts.cli_control_self_stop_<cause>` (`policy`, `listen`, `deadline`, `stopped`, `other`).
 
 An install you approved moves to the version this Ardia pins by itself when the new version asks
@@ -66,9 +81,12 @@ managed link. An isolated `cliBinDir` links directly to its own CLI. Both PATH o
 A different system program named `ardia` still blocks linking. Systems without Ardia's launcher keep a direct CLI link.
 
 Bare launches, URLs, files, `--incognito` and `--new-window` open the browser. A command such as `ardia tabs`
-runs the executable at `${ARDIA_CLI_HOME:-$XDG_DATA_HOME/ardia/cli}/current/bin/ardia` when available. Adoption
-points that old install at the plugin. On fresh installs the launcher falls back to
-`${ARDIA_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/ardia-gpui}/ProgramsV3/cli/current/bin/ardia`.
+checks `$ARDIA_CLI_HOME/current/bin/ardia` first when `ARDIA_CLI_HOME` is set, then
+`$ARDIA_DATA_DIR/ProgramsV3/cli/current/bin/ardia` when `ARDIA_DATA_DIR` is set, then the legacy
+`${XDG_DATA_HOME:-$HOME/.local/share}/ardia/cli/current/bin/ardia` (when `ARDIA_CLI_HOME` is unset), and finally
+the Command Line plugin's default store at
+`${XDG_DATA_HOME:-$HOME/.local/share}/ardia-gpui/ProgramsV3/cli/current/bin/ardia`. Adoption points the old install
+at the plugin, and disabling or withdrawing the plugin clears `current` so the launcher never runs a disabled copy.
 `usage_counts.plugin_programs_left_to_ardia_launcher` counts links written to the browser launcher.
 
 While `cliControl` is on, `ardia` reaches Ardia two ways (`spec/automation.md`, `spec/control-socket.md`):
@@ -177,6 +195,12 @@ While `cliControl` is on, `ardia` reaches Ardia two ways (`spec/automation.md`, 
     once (more are refused), each has 3 s, one stops with an error if the page or the frame at the point navigates
     meanwhile, and one still running when its session detaches or its connection closes is called off.
 
+  A background tab lays out at its window's page area, the size it has when the person opens it, so a screenshot or
+  layout read from it matches what they'll see. On macOS the app keeps every tab bound to a window and not shown
+  (opened by the app, by `Target.createTarget` or in another profile's space) on a hidden shelf that follows the shown
+  page's slot as the window, sidebar or split changes (`hidden_pages/macos.rs`, #12388). Linux and Windows size a
+  hosted page only when it's shown (#10841, #12393).
+
   Background tabs the command attaches to keep drawing while its session is attached (`ac_cli_visible_tabs.cc`), and
   every engine-side state of a connection (sessions, visible holds, running hit tests, pending `Ardia.*` replies)
   goes the moment the connection closes, so a command that crashes or is killed leaves nothing behind. The control socket's
@@ -225,10 +249,27 @@ While `cliControl` is on, `ardia` reaches Ardia two ways (`spec/automation.md`, 
   wouldn't fit goes out summarized with `truncated: true`, and a decide request that wouldn't fit isn't sent (Ardia uses
   its default). A reader that falls behind loses its oldest events, never a reply or a decide message and never its connection
   in the middle of a line; the next event it gets carries `dropped: <n>`. Details in `spec/control-socket.md` › The 1 MiB line.
+- **Launching, containers and private windows (#10520).** Ardia needs no handshake of its own for `--launch`: the
+  command starts it (macOS `open -g -a Ardia`, so it never takes focus; Linux the installed launcher) and retries
+  `hello` on `ArdiaControl.sock` until it answers or its deadline passes, then says which of Ardia not starting,
+  `cliControl` being off (`failed` "control is off") or a protocol mismatch stopped it, as every other connection error
+  does. `--container <id or name>` maps to `container` on `windows.create` and `apply`'s `open` op, and `profiles.containers`
+  lists them; an older Ardia refuses the unknown field with `bad_request` naming it. `--private` maps to
+  `windows.create {private: true}`, which Ardia refuses until the person turns on Let it open private windows (Command
+  Line's page in Settings › Plugins, or Settings › Advanced › Let programs open private windows where Command Line isn't
+  installed; `settings.set` and `config.json` can't). The private window belongs to the connection that opened it (the
+  session's daemon keeps that connection), every other connection still sees no such window or tab, only that
+  connection can close it, and it closes when that connection ends. Driving a private page (`ardia browse snapshot`,
+  `click`) still needs the engine's token connection to let that one session into its own private target, which it
+  refuses today (`spec/control-socket.md` › Private stays private on the token connection too); until then a private
+  window is for pages the person finishes. The flags themselves live in the command (`plugins/cli`).
 - **Release smoke.** `scripts/release/cli-bootstrap-smoke.sh` checks that a fresh profile gets no `ardia` until it installs
   Command Line, and that an installed one gets `ardia` from the signed copy at the pinned version with `ardia tabs`
-  answering. `scripts/release/token-smoke.sh` runs `ardia browse` over the real token connection with the app's built-in
-  `ardia`. The React Native release smoke (`smoke.sh`, now on `release/legacy-desktop`) ran both; the GPUI release
+  answering. Run `scripts/release/token-smoke.sh <scratch Ardia.app> <pinned cli/bin/ardia>` on macOS to check the
+  real token connection. It snapshots a local page with 1,000 buttons, clicks one and closes the tab with
+  `ardia repl --close`. After three seconds to settle, the session daemon must average under 3% CPU for six seconds
+  with no commands running (#10923). The same session then handles the `ardia browse` checks.
+  The React Native release smoke (`smoke.sh`, now on `release/legacy-desktop`) ran both. The GPUI release
   smoke (`gpui-smoke.sh`) doesn't run them yet, so run them by hand on a candidate until it does.
 - **Telemetry.** The command's events go to the same service under `source = 'ardia-cli'` (the dashboard's CLI health
   page reads them); the What's Sent copy in the app lists them, since the consent is the app's. A new CLI event needs

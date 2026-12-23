@@ -28,6 +28,14 @@ pub fn bench() -> Bench {
     let config = scratch.root.join("config");
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&config).unwrap();
+    super::manager::upgrade::write_marker(
+        &data,
+        &super::manager::upgrade::UpgradeMarker {
+            command_line_turned_on_once: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let manager = Manager::new(
         ManagerConfig::isolated(&data, &config, false),
         Arc::new(NoBrowser),
@@ -241,11 +249,17 @@ fn enabling_links_disabling_unlinks_and_uninstalling_removes_the_copy() {
     assert_eq!(status["state"], "linked");
     assert_eq!(status["linked"], json!(["tool"]));
     assert_eq!(status["failed"], json!([]));
+    let store = bench.scratch.root.join("ProgramsV3").join("tool");
+    let commands = if cfg!(windows) {
+        store.join(".live").join("bin")
+    } else {
+        bench.scratch.places.bin_dir.clone()
+    };
+    let commands = commands.display().to_string();
     assert_eq!(
         status["binDir"],
-        json!(bench.scratch.places.bin_dir.display().to_string())
+        json!(commands.trim_start_matches(r"\\?\"))
     );
-    let store = bench.scratch.root.join("ProgramsV3").join("tool");
     assert!(store.join("current").exists(), "copied into the v3 store");
     assert!(!bench.scratch.root.join("Programs").join("tool").exists());
     assert!(bench.manager.disable("tool"));
@@ -516,4 +530,88 @@ fn a_41_char_manifest_v3_id_links_its_programs() {
     assert!(std::fs::symlink_metadata(&entry).is_ok());
     bench.manager.disable(&id);
     assert!(std::fs::symlink_metadata(&entry).is_err());
+}
+#[cfg(windows)]
+fn packed(bench: &Bench, version: &str) -> (PathBuf, PinEntry) {
+    let work = bench.scratch.root.join(format!("release-{version}"));
+    let text = programs_manifest("cli", version, &tool("ardia"), r#","official":true"#);
+    write_plugin(&work.join("cli"), &text, &["ardia"]);
+    std::fs::write(work.join("cli").join("bin").join("ardia.txt"), version).unwrap();
+    let archive = bench.scratch.root.join(format!("cli-{version}.tar.gz"));
+    let tar = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
+        .join("System32")
+        .join("tar.exe");
+    let made = std::process::Command::new(tar)
+        .args(["--format", "ustar", "-czf"])
+        .arg(&archive)
+        .arg("-C")
+        .arg(&work)
+        .arg("cli")
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let entry = PinEntry {
+        name: "cli".into(),
+        title: "Command Line".into(),
+        icon: "terminal.fill".into(),
+        version: version.into(),
+        sha256: crate::plugins::official::sha256_file(&archive).unwrap(),
+        trusted: Vec::new(),
+        preselected: false,
+        blurb: String::new(),
+        file: Some("cli.tar.gz".into()),
+        url: None,
+        reserved_programs: vec!["ardia".into()],
+        example: None,
+        legacy_install: None,
+        v3: true,
+    };
+    (archive, entry)
+}
+
+#[cfg(windows)]
+#[test]
+fn a_downloaded_official_plugin_installs_updates_and_uninstalls_on_windows() {
+    let bench = bench();
+    let store = bench.scratch.root.join("ProgramsV3").join("cli");
+    let shown = |version: &str| {
+        assert_eq!(
+            std::fs::read_to_string(store.join(".live").join("bin").join("ardia.txt")).unwrap(),
+            version
+        );
+        assert_eq!(
+            bench.manager.program_status("cli").unwrap()["state"],
+            "linked"
+        );
+        assert!(bench.manager.is_verified_official("cli"));
+    };
+    let (first, entry) = packed(&bench, "1.0.0");
+    bench.manager.set_official_catalog(vec![entry]);
+    let installed = bench
+        .manager
+        .install_official_archive("cli", &first)
+        .unwrap();
+    assert_eq!(installed.version, "1.0.0");
+    enable(&bench.manager, "cli");
+    shown("1.0.0");
+
+    let (second, entry) = packed(&bench, "1.1.0");
+    let refused = bench
+        .manager
+        .install_official_archive("cli", &second)
+        .unwrap_err();
+    assert!(refused.contains("doesn't match"), "{refused}");
+    shown("1.0.0");
+    bench.manager.set_official_catalog(vec![entry]);
+    let updated = bench
+        .manager
+        .install_official_archive("cli", &second)
+        .unwrap();
+    assert_eq!(updated.previous.as_deref(), Some("1.0.0"));
+    shown("1.1.0");
+
+    bench.manager.uninstall_official("cli").unwrap();
+    assert!(!bench.manager.official_root().join("cli").exists());
+    assert!(std::fs::symlink_metadata(store.join(".live")).is_err());
+    assert!(std::fs::symlink_metadata(launcher(&bench.scratch, "ardia")).is_err());
 }

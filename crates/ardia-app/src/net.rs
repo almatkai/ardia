@@ -66,18 +66,59 @@ pub trait Transport: Send + Sync {
     fn fetch_into(
         &self,
         url: &str,
+        deadline: Duration,
+        sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
+    ) -> Result<Fetched, NetError> {
+        self.fetch_range_into(url, 0, deadline, sink)
+    }
+
+    fn fetch_range_into(
+        &self,
+        url: &str,
+        from: u64,
         _deadline: Duration,
         sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
     ) -> Result<Fetched, NetError> {
-        let reply = self.send("GET", url, &[], None)?;
+        let reply = self.send("GET", url, &range_headers(from), None)?;
         let fetched = Fetched {
             status: reply.status,
             location: reply.header("location").map(str::to_owned),
         };
-        if reply.ok() {
+        if streams_from(reply.status, reply.header("content-range"), from)? {
             sink(&reply.body).map_err(|e| NetError::Unreachable(e.to_string()))?;
         }
         Ok(fetched)
+    }
+}
+
+pub fn range_headers(from: u64) -> Vec<(&'static str, String)> {
+    if from == 0 {
+        Vec::new()
+    } else {
+        vec![("range", format!("bytes={from}-"))]
+    }
+}
+
+pub fn streams_from(status: u16, content_range: Option<&str>, from: u64) -> Result<bool, NetError> {
+    if !(200..300).contains(&status) {
+        return Ok(false);
+    }
+    if from == 0 {
+        return Ok(true);
+    }
+    if status != 206 {
+        return Ok(false);
+    }
+    let start = content_range
+        .and_then(|range| range.trim().strip_prefix("bytes "))
+        .and_then(|range| range.split_once('-'))
+        .and_then(|(start, _)| start.trim().parse::<u64>().ok());
+    if start == Some(from) {
+        Ok(true)
+    } else {
+        Err(NetError::Unreachable(format!(
+            "the server resumed somewhere other than byte {from}"
+        )))
     }
 }
 
@@ -110,15 +151,16 @@ impl Transport for SharedTransport {
             .send(method, url, headers, body)
     }
 
-    fn fetch_into(
+    fn fetch_range_into(
         &self,
         url: &str,
+        from: u64,
         deadline: Duration,
         sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
     ) -> Result<Fetched, NetError> {
         shared()
             .ok_or_else(|| NetError::Unreachable("no HTTP client".to_owned()))?
-            .fetch_into(url, deadline, sink)
+            .fetch_range_into(url, from, deadline, sink)
     }
 }
 
@@ -189,17 +231,22 @@ impl Transport for HttpTransport {
         })
     }
 
-    fn fetch_into(
+    fn fetch_range_into(
         &self,
         url: &str,
+        from: u64,
         deadline: Duration,
         sink: &mut dyn FnMut(&[u8]) -> std::io::Result<()>,
     ) -> Result<Fetched, NetError> {
         ardia_profile::strict::blocking(ardia_profile::strict::Blocking::Network);
-        let request = Request::builder()
+        let mut builder = Request::builder()
             .method(Method::GET)
             .uri(url)
-            .follow_redirects(RedirectPolicy::NoFollow)
+            .follow_redirects(RedirectPolicy::NoFollow);
+        for (name, value) in range_headers(from) {
+            builder = builder.header(name, value);
+        }
+        let request = builder
             .body(AsyncBody::empty())
             .map_err(|e| NetError::Unreachable(e.to_string()))?;
         let client = Arc::clone(&self.client);
@@ -216,7 +263,11 @@ impl Transport for HttpTransport {
                     .and_then(|value| value.to_str().ok())
                     .map(str::to_owned),
             };
-            if !(200..300).contains(&fetched.status) {
+            let content_range = response
+                .headers()
+                .get("content-range")
+                .and_then(|value| value.to_str().ok());
+            if !streams_from(fetched.status, content_range, from)? {
                 return Ok(fetched);
             }
             let mut stream = response.into_body();
@@ -299,6 +350,23 @@ pub mod stub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_reply_that_resumes_at_the_asked_byte_is_streamed() {
+        assert_eq!(range_headers(0), Vec::new());
+        assert_eq!(range_headers(300), vec![("range", "bytes=300-".to_owned())]);
+        assert_eq!(streams_from(200, None, 0), Ok(true));
+        assert_eq!(streams_from(404, None, 0), Ok(false));
+        assert_eq!(streams_from(302, None, 300), Ok(false));
+        assert_eq!(
+            streams_from(200, None, 300),
+            Ok(false),
+            "a server that ignores the range sends the whole file, which can't be appended"
+        );
+        assert_eq!(streams_from(206, Some("bytes 300-999/1000"), 300), Ok(true));
+        assert!(streams_from(206, Some("bytes 0-999/1000"), 300).is_err());
+        assert!(streams_from(206, None, 300).is_err());
+    }
 
     #[test]
     fn forms_encode_like_encode_uri_component() {

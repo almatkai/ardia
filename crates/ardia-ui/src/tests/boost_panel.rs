@@ -322,6 +322,56 @@ fn the_title_menu_turns_the_boost_off_and_deletes_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn without_a_native_menu_the_panel_shows_its_own(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let full = Boost {
+        dark: true,
+        css: "h1{color:red}".into(),
+        js: "document.title = 'x'".into(),
+        js_enabled: true,
+        ..Boost::default()
+    };
+    seed(&browser, cx, full);
+    open(&browser, cx);
+    press(&browser, cx, "boost-code-reset");
+    let menu = browser.bounds(cx, "boost-menu").expect("the Code menu");
+    let row = browser.bounds(cx, "boost-code").expect("the Code row");
+    assert!(menu.right() <= row.right() + px(1.0), "{menu:?} {row:?}");
+    press(&browser, cx, "boost-menu-0");
+    assert!(browser.bounds(cx, "boost-menu").is_none());
+    assert_eq!(boost(&browser).css, "");
+    assert!(!boost(&browser).js.is_empty());
+    press(&browser, cx, "boost-code-reset");
+    press(&browser, cx, "boost-menu-0");
+    assert!(
+        browser.bounds(cx, "boost-menu").is_some(),
+        "Clear CSS is off once the CSS is gone"
+    );
+    press(&browser, cx, "boost-menu-1");
+    assert!(boost(&browser).js.is_empty() && !boost(&browser).js_enabled);
+
+    press(&browser, cx, "boost-site");
+    assert!(browser.bounds(cx, "boost-menu").is_some());
+    browser.keys(cx, "escape");
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "boost-menu").is_none());
+    assert!(browser.bounds(cx, "boost-panel").is_some());
+    press(&browser, cx, "boost-site");
+    browser.keys(cx, "down enter");
+    browser.redraw(cx);
+    assert!(!boost(&browser).enabled);
+    press(&browser, cx, "boost-site");
+    let menu = browser.bounds(cx, "boost-menu").unwrap();
+    browser.click_at(cx, point(menu.left() - px(20.0), menu.bottom() + px(60.0)));
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "boost-menu").is_none());
+    press(&browser, cx, "boost-site");
+    press(&browser, cx, "boost-menu-1");
+    assert!(browser.host.boosts().get(SITE).is_none());
+    assert!(browser.bounds(cx, "boost-panel").is_none());
+}
+
+#[gpui::test]
 fn the_panel_follows_the_active_tab_and_closes_off_the_web(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     let first = browser.active();

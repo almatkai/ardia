@@ -33,6 +33,22 @@
         "linux-arm64-standalone": {
           "file": "ardia-cli-0.11.0-linux-arm64.tar.gz",
           "sha256": "bd41d4f3f56a2050e3d48415212fd269410498e916a44b6df96e97b00d98c3e7"
+        },
+        "windows-x64": {
+          "file": "cli-plugin-0.12.1-windows-x64.tar.gz",
+          "sha256": "98dd3060b5c99aec510f664c98835e60464f5777fb33963e5aff0f4688fc0b5a",
+          "version": "0.12.1",
+          "release": "https://github.com/almatkai/plugins/releases/download/windows-cli-v0.12.1"
+        },
+        "windows-arm64": {
+          "file": "cli-plugin-0.12.1-windows-arm64.tar.gz",
+          "sha256": "e587462a681c9ab994b0e2a1bffeebfc00b922a6675cdee9c9a314c99223a951",
+          "version": "0.12.1",
+          "release": "https://github.com/almatkai/plugins/releases/download/windows-cli-v0.12.1"
+        },
+        "macos-arm64-standalone": {
+          "file": "ardia-cli-0.11.0-macos-arm64.tar.gz",
+          "sha256": "3a055ca1bcb70a1a7972e1d5d96e7a68b8209fb1a4ceef51d8fb7aef0286d3cf"
         }
       },
       "preselected": true,

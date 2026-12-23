@@ -96,9 +96,11 @@ impl AppCoordinator {
             *scanning = true;
         }
         let me = self.weak();
+        let carried = crate::counted::carried();
         let spawned = std::thread::Builder::new()
             .name("ardia-passkey-browsers".into())
             .spawn(move || {
+                let _counting = carried.enter();
                 let browsers = browsers::installed();
                 *SCAN.lock() = Some(Scan {
                     browsers,

@@ -9,7 +9,7 @@ use crate::primitives::controls::{ButtonKind, PushButton, tooltip};
 use crate::profiles::layer::{PeopleMsg, ProfilePlace};
 use crate::scale::px;
 use crate::settings::SettingsWindowView;
-use crate::settings::panes::{ROW_PAD_X, ROW_PAD_Y};
+use crate::settings::panes::{ROW_PAD_X, ROW_PAD_Y, revealed_block};
 use crate::settings::profiles::extra_row;
 
 const DELETE_PERSON: &str = "settings:deletePerson:";
@@ -129,7 +129,7 @@ fn space_row(view: &SettingsWindowView, id: &ProfileId, only: bool) -> AnyElemen
         .into_any_element()
 }
 
-pub fn list(view: &SettingsWindowView) -> AnyElement {
+pub fn list(view: &SettingsWindowView, row: &'static crate::settings::rows::Row) -> AnyElement {
     let people = people(&view.state);
     let only = people.len() == 1;
     let mut rows = Vec::new();
@@ -165,11 +165,11 @@ pub fn list(view: &SettingsWindowView) -> AnyElement {
             ))
             .into_any_element(),
     );
-    div()
-        .id("setting:profiles.people")
-        .debug_selector(|| "setting:profiles.people".into())
-        .child(crate::primitives::list::group(&view.look.p, rows))
-        .into_any_element()
+    revealed_block(
+        view,
+        row,
+        div().child(crate::primitives::list::group(&view.look.p, rows)),
+    )
 }
 
 pub fn delete_question(

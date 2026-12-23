@@ -19,7 +19,7 @@ use crate::primitives::controls::{
     EmptyDrag, Slider, keyboard_focus, keyboard_only, panel_shadows, shadow, tooltip,
 };
 use crate::primitives::icons::{Icon, icon};
-use crate::primitives::pop_up_menu::{PopUpChoice, show_native};
+use crate::primitives::pop_up_menu::PopUpChoice;
 use crate::primitives::sheets::sheet_tab_back;
 use crate::primitives::theme_bridge::hsla;
 use crate::primitives::tokens::{radius, type_size};
@@ -27,12 +27,14 @@ use crate::scale::px;
 use crate::window::layout::Rect;
 
 mod code;
+mod menu;
 mod parts;
 mod reset;
 mod zap;
 
 use code::CodeSection;
 pub use code::SAVE_AFTER;
+use menu::{MenuPlace, PanelMenu};
 use parts::Part;
 
 pub const CLOSE: &str = "boost-panel:close";
@@ -54,6 +56,31 @@ const SYSTEM_FACES: [&str; 2] = [
     "/System/Library/Fonts/SFNSMono.ttf",
 ];
 
+#[cfg(target_os = "windows")]
+pub const FONTS: [(&str, &str); 20] = [
+    ("system-ui", "Segoe UI"),
+    ("Arial", "Arial"),
+    ("Verdana", "Verdana"),
+    ("Tahoma", "Tahoma"),
+    ("Trebuchet MS", "Trebuchet MS"),
+    ("Calibri", "Calibri"),
+    ("Candara", "Candara"),
+    ("Corbel", "Corbel"),
+    ("Georgia", "Georgia"),
+    ("Cambria", "Cambria"),
+    ("Constantia", "Constantia"),
+    ("Palatino Linotype", "Palatino Linotype"),
+    ("Times New Roman", "Times New Roman"),
+    ("Bahnschrift", "Bahnschrift"),
+    ("Franklin Gothic Medium", "Franklin Gothic Medium"),
+    ("Consolas", "Consolas"),
+    ("Courier New", "Courier New"),
+    ("Lucida Console", "Lucida Console"),
+    ("Comic Sans MS", "Comic Sans MS"),
+    ("Impact", "Impact"),
+];
+
+#[cfg(not(target_os = "windows"))]
 pub const FONTS: [(&str, &str); 20] = [
     ("system-ui", "SF Pro"),
     ("ui-serif", "New York"),
@@ -104,6 +131,7 @@ pub struct BoostPanel {
     page: Page,
     zapping: Option<Task<()>>,
     code: CodeSection,
+    menu: PanelMenu,
     scroll: ScrollHandle,
     _saves_code: Subscription,
 }
@@ -206,6 +234,7 @@ impl BoostPanel {
             page,
             zapping: None,
             code: CodeSection::default(),
+            menu: PanelMenu::default(),
             scroll: ScrollHandle::new(),
             _saves_code: cx.on_release(|this, cx| this.save_code(cx)),
         }
@@ -245,6 +274,9 @@ impl BoostPanel {
     }
 
     pub(crate) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.close_menu(window, cx) {
+            return;
+        }
         if self.zapping() {
             self.stop_zapping(cx);
         } else {
@@ -546,12 +578,13 @@ impl BoostPanel {
                             .text_size(px(type_size::body()))
                             .child(self.site.clone()),
                     )
-                    .child(icon(Icon::ChevronDown, 9.0, p.text_secondary)),
+                    .child(icon(Icon::ChevronDown, 9.0, p.text_secondary))
+                    .child(self.menu.anchor(MenuPlace::Site)),
                 ),
             )
             .child(self.round(
                 "boost-reset",
-                Icon::ResetArrow,
+                Icon::Reset,
                 "Reset Boost",
                 boost.is_plain(),
                 window,
@@ -563,7 +596,7 @@ impl BoostPanel {
 
     fn show_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let boost = self.boost();
-        let choices = [
+        let choices = vec![
             PopUpChoice::new(
                 if boost.enabled {
                     "Turn Off for This Site"
@@ -577,17 +610,19 @@ impl BoostPanel {
                 .separated(true)
                 .enabled(!boost.is_plain()),
         ];
-        let panel = cx.entity().downgrade();
-        let host = Arc::clone(&self.host);
-        show_native(&host, &choices, window, cx, move |index, window, cx| {
-            let _ = panel.update(cx, |this, cx| match index {
+        self.offer(
+            MenuPlace::Site,
+            choices,
+            window,
+            cx,
+            |this, index, window, cx| match index {
                 0 => this.toggle_off(cx),
                 _ => {
                     this.reset(cx);
                     this.close(window, cx);
                 }
-            });
-        });
+            },
+        );
     }
 
     fn pad(&self, boost: &Boost, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -618,21 +653,21 @@ impl BoostPanel {
         div()
             .id("boost-pad")
             .debug_selector(|| "boost-pad".into())
-            .a11y(Role::Slider, crate::i18n::t("Colour tint"))
+            .a11y(Role::Slider, crate::i18n::t("Color tint"))
             .aria_value(value)
             .track_focus(&focus)
             .relative()
             .flex_none()
             .w_full()
             .h(px(INNER))
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .bg(p.control)
             .cursor_crosshair()
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(radius::tile()))
+                    .rounded(px(radius::control()))
                     .border(px(if ring { 2.0 } else { 1.0 }))
                     .border_color(if ring { p.form_accent } else { p.hairline }),
             )
@@ -962,7 +997,7 @@ impl BoostPanel {
             .p(px(FONT_INSET))
             .border(px(1.0))
             .border_color(p.control_border)
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .bg(p.control)
             .flex()
             .flex_col()
@@ -1064,8 +1099,8 @@ impl Render for BoostPanel {
         let text = self.text_row(&boost, window, cx);
         let zap = self.zap_section(&boost, window, cx);
         let code = self.code_section(&boost, window, cx);
-        div()
-            .id("boost-panel")
+        let menu = self.open_menu(window, cx);
+        crate::content::web_slot::page_hole_shell(div().id("boost-panel"), radius::panel())
             .debug_selector(|| "boost-panel".into())
             .a11y(Role::Dialog, crate::i18n::t("Boost"))
             .track_focus(&self.focus)
@@ -1105,7 +1140,6 @@ impl Render for BoostPanel {
                     window.focus(&this.focus, cx);
                 }),
             )
-            .child(crate::content::web_slot::page_hole(radius::panel()))
             .child(div().flex_none().px(px(PAD)).child(header))
             .child(
                 div()
@@ -1128,5 +1162,6 @@ impl Render for BoostPanel {
                     .child(zap.opacity(dim))
                     .child(code),
             )
+            .children(menu)
     }
 }
