@@ -68,6 +68,13 @@ pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
                 .msg(Msg::command(NEW_BOOST))
                 .entry(),
         );
+        tabs.push(
+            MenuItem::new("create:newEasel", "New Easel")
+                .icon(Icon::Paintbrush)
+                .shortcut(hint(state, "newEasel"))
+                .msg(Msg::command("newEasel"))
+                .entry(),
+        );
     }
     tabs.push(
         MenuItem::new("create:newSplit", "New Split")

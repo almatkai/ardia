@@ -8,7 +8,7 @@ Usage: scripts/build-gpui-macos.sh [options]
 Builds the GPUI Ardia (crates/ardia-app) and packages it as a macOS app:
   <out>/Ardia.app/Contents/{MacOS/ardia,
                             Frameworks/Chromium Framework.framework,
-                            Resources/{AppIcon.icns, Ardia.sdef, Extensions/ublock,
+                            Resources/{AppIcon.icns, Ardia.sdef, Extensions/ublock, Extensions/easel,
                                        Extensions/ublock-lite-settings, ContentRules, HSTS},
                             Info.plist, PkgInfo}
 uBlock Origin is downloaded once at the pinned version, checked against its SHA-256 and
@@ -495,6 +495,7 @@ ubo_vendor="$target_dir/gpui-ubo"
 ubol_vendor="$target_dir/gpui-ubol-webkit"
 hsts_vendor="$target_dir/gpui-hsts-preload"
 ubo_settings="$crate/resources/extensions/ublock-lite-settings"
+easel_page="$repo/target/gpui-easel"
 
 run() {
   if [[ $dry -eq 1 ]]; then
@@ -771,6 +772,11 @@ if [[ $dry -eq 1 ]]; then
 else
   embed_ublock
 fi
+
+say "bundling easels"
+run node "$repo/scripts/build-easel.mjs" --out "$easel_page"
+run mkdir -p "$contents/Resources/Extensions"
+run rsync -a --delete "$easel_page/" "$contents/Resources/Extensions/easel/"
 
 if [[ $bundle_framework -eq 1 ]]; then
   if [[ $link -eq 1 ]]; then

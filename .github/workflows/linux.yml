@@ -1258,10 +1258,12 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/linux"
           mkdir -p "$out"
+          node scripts/build-easel.mjs --out "$RUNNER_TEMP/easel"
           args=(
             --out "${{ steps.prep.outputs.engine_dir }}"
             --app-lib "$RUNNER_TEMP/linux-bins/libardia_app_host.so"
             --content-blocker "${{ steps.ubo.outputs.ext_dir }}"
+            --easel "$RUNNER_TEMP/easel"
             --version "$VERSION"
             --update-verify "$RUNNER_TEMP/linux-bins/ardia-update-verify"
             --destination "$out/Ardia-$VERSION-linux-$CPU.tar.xz"
@@ -1606,10 +1608,12 @@ jobs:
           if grep -aqs 'ArdiaAppStart' "$engine_dir/chrome"; then has_loader=true; fi
           out="$RUNNER_TEMP/linux"
           mkdir -p "$out"
+          node scripts/build-easel.mjs --out "$RUNNER_TEMP/easel"
           base_args=(
             --out "$engine_dir"
             --app-lib "$RUNNER_TEMP/linux-bins/libardia_app_host.so"
             --content-blocker "${{ steps.ubo.outputs.ext_dir }}"
+            --easel "$RUNNER_TEMP/easel"
             --version "$VERSION"
             --update-verify "$RUNNER_TEMP/linux-bins/ardia-update-verify"
             --fast

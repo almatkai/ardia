@@ -71,6 +71,7 @@ missing_resource() {
   die "$1 ($dist/gpui-build.log)"
 }
 [ -f "$built/Contents/Resources/Extensions/ublock/manifest.json" ] || missing_resource "the GPUI app has no uBlock Origin (no network for ubo.sh?)"
+[ -f "$built/Contents/Resources/Extensions/easel/manifest.json" ] || missing_resource "the GPUI app has no easel page"
 [ -f "$built/Contents/Resources/ContentRules/rulesets.json" ] || missing_resource "the GPUI app has no WebKit content rules"
 [ -d "$built/Contents/Resources/HSTS" ] || missing_resource "the GPUI app has no HSTS preload list"
 [ -L "$built/Contents/Frameworks/Chromium Framework.framework" ] && die "the engine is linked, not bundled"

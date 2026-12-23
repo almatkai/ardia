@@ -54,6 +54,7 @@ python3 -I "$root/scripts/release/official-plugins.py" fixtures "$pinned" >/dev/
 "$root/scripts/release/official-signatures.sh" "$pinned" || { rm -rf "$pinned"; die "a pinned official plugin has a program whose signature is invalid or another team's"; }
 rm -rf "$pinned"
 [ -f "$app/Contents/Resources/Extensions/ublock/manifest.json" ] || die "no uBlock Origin in the app"
+[ -f "$app/Contents/Resources/Extensions/easel/manifest.json" ] || die "no easel page in the app"
 [ -f "$app/Contents/Resources/ContentRules/rulesets.json" ] || die "no WebKit content rules in the app"
 for file in "$root"/LICENSE* "$root/NOTICE"; do
   cmp -s "$file" "$app/Contents/Resources/Licenses/$(basename "$file")" || die "the app lacks $(basename "$file") in Contents/Resources/Licenses"

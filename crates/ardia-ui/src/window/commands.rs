@@ -284,7 +284,9 @@ impl BrowserWindowView {
             Command::SetBookmarksBar
             | Command::ToggleBookmarksBar
             | Command::ToggleAdaptiveDarkModeForSite
-            | Command::EditBoost => incognito,
+            | Command::EditBoost
+            | Command::NewEasel
+            | Command::ShowEasels => incognito,
             Command::ToggleCompactToolbar => {
                 settings.minimalism_mode
                     || (self.state.tab_layout(self.window_id.as_str()) == TabLayout::Sidebar
@@ -1333,6 +1335,14 @@ impl BrowserWindowView {
                 crate::pages::history::request_search_focus(&self.window_id);
             }
             Command::ManageBookmarks => self.open_internal(PageKind::Bookmarks, window, cx),
+            Command::NewEasel => {
+                let action = ardia_state::easels::create(&self.state, &window_id);
+                self.dispatch(action, window, cx);
+            }
+            Command::ShowEasels => {
+                let action = ardia_state::easels::show(&self.state, &window_id);
+                self.dispatch(action, window, cx);
+            }
             Command::ToggleSidebar => {
                 if !self.dismiss_full_screen_peek(window, cx) {
                     self.dispatch(Action::ToggleSidebar { window: window_id }, window, cx)

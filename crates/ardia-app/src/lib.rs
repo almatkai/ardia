@@ -19,6 +19,7 @@ pub mod bookmark_engine;
 pub mod bookmark_merge;
 pub mod boot;
 pub mod bundle_icon;
+mod bundled_extensions;
 pub mod busy_tabs;
 pub mod calendar;
 pub mod capture;

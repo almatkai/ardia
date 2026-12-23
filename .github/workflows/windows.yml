@@ -890,7 +890,10 @@ jobs:
         id: assemble
         if: ${{ !cancelled() && steps.prep.outputs.engine_ok == 'true' }}
         shell: pwsh
-        run: scripts/windows/assemble-gpui.ps1 -Engine "${{ runner.temp }}/engine" -AppDll "${{ runner.temp }}/win-bins/ardia_app_host.dll" -UboDir "${{ steps.ubo.outputs.ext_dir }}" -UpdateVerify "${{ runner.temp }}/win-bins/ardia-update-verify.exe" -Out "${{ runner.temp }}/ArdiaGPUI" -Shippable -Version $env:VERSION -Build $env:BUILD
+        run: |
+          node scripts/build-easel.mjs --out "${{ runner.temp }}/easel"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          scripts/windows/assemble-gpui.ps1 -Engine "${{ runner.temp }}/engine" -AppDll "${{ runner.temp }}/win-bins/ardia_app_host.dll" -UboDir "${{ steps.ubo.outputs.ext_dir }}" -EaselDir "${{ runner.temp }}/easel" -UpdateVerify "${{ runner.temp }}/win-bins/ardia-update-verify.exe" -Out "${{ runner.temp }}/ArdiaGPUI" -Shippable -Version $env:VERSION -Build $env:BUILD
       - name: Verify every DLL dependency
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
         shell: pwsh
@@ -1074,7 +1077,10 @@ jobs:
         id: assemble
         if: ${{ !cancelled() && steps.prep.outputs.engine_ok == 'true' }}
         shell: pwsh
-        run: scripts/windows/assemble-gpui.ps1 -Engine "${{ runner.temp }}/engine" -AppDll "${{ runner.temp }}/win-bins/ardia_app_host.dll" -UboDir "${{ steps.ubo.outputs.ext_dir }}" -UpdateVerify "${{ runner.temp }}/win-bins/ardia-update-verify.exe" -Out "${{ runner.temp }}/ArdiaGPUI" -Shippable -Version $env:VERSION -Build $env:BUILD
+        run: |
+          node scripts/build-easel.mjs --out "${{ runner.temp }}/easel"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          scripts/windows/assemble-gpui.ps1 -Engine "${{ runner.temp }}/engine" -AppDll "${{ runner.temp }}/win-bins/ardia_app_host.dll" -UboDir "${{ steps.ubo.outputs.ext_dir }}" -EaselDir "${{ runner.temp }}/easel" -UpdateVerify "${{ runner.temp }}/win-bins/ardia-update-verify.exe" -Out "${{ runner.temp }}/ArdiaGPUI" -Shippable -Version $env:VERSION -Build $env:BUILD
       - name: Smoke test and Peek clicks
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
         timeout-minutes: 30
@@ -1336,7 +1342,10 @@ jobs:
         id: assemble
         if: ${{ !cancelled() && steps.prep.outputs.engine_ok == 'true' }}
         shell: pwsh
-        run: scripts/windows/assemble-gpui.ps1 -Engine "${{ runner.temp }}/engine" -AppDll "${{ runner.temp }}/win-bins/ardia_app_host.dll" -UboDir "${{ steps.ubo.outputs.ext_dir }}" -UpdateVerify "${{ runner.temp }}/win-bins/ardia-update-verify.exe" -VcRedist "${{ runner.temp }}/win-bins/vc-redist" -Out "${{ runner.temp }}/ArdiaGPUI" -Shippable -Version $env:VERSION -Build $env:BUILD
+        run: |
+          node scripts/build-easel.mjs --out "${{ runner.temp }}/easel"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          scripts/windows/assemble-gpui.ps1 -Engine "${{ runner.temp }}/engine" -AppDll "${{ runner.temp }}/win-bins/ardia_app_host.dll" -UboDir "${{ steps.ubo.outputs.ext_dir }}" -EaselDir "${{ runner.temp }}/easel" -UpdateVerify "${{ runner.temp }}/win-bins/ardia-update-verify.exe" -VcRedist "${{ runner.temp }}/win-bins/vc-redist" -Out "${{ runner.temp }}/ArdiaGPUI" -Shippable -Version $env:VERSION -Build $env:BUILD
       - name: Verify every DLL dependency
         if: ${{ !cancelled() && steps.assemble.outcome == 'success' }}
         shell: pwsh

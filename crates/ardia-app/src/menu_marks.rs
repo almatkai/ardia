@@ -31,6 +31,8 @@ const PRIVATE_WINDOW_OFF: &[&str] = &[
     "setBookmarksBar",
     "toggleBookmarksBar",
     "toggleAdaptiveDarkModeForSite",
+    "newEasel",
+    "showEasels",
 ];
 
 const SPLIT_PANE_MOVES: &[(&str, PaneDirection)] = &[

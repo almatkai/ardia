@@ -283,6 +283,10 @@ if [ -z "$ubo_dir" ]; then
     || { tail -20 "$out/ubo.log" >&2; die "preparing uBlock Origin failed ($out/ubo.log)"; }
 fi
 
+echo "==> Easel page"
+easel_dir="$PWD/target/gpui-easel"
+node scripts/build-easel.mjs --out "$easel_dir" || die "building the easel page failed"
+
 echo "==> Package"
 stage_dir=$(mktemp -d)
 stage_root="$stage_dir/ardia"
@@ -290,6 +294,7 @@ stage_args=(
   --out "$engine"
   --app-lib "$app_lib"
   --content-blocker "$ubo_dir"
+  --easel "$easel_dir"
   --version "$version"
   --cpu "$cpu"
   --update-verify "$update_verify"
