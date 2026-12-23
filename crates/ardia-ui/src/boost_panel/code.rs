@@ -180,7 +180,7 @@ impl BoostPanel {
         ];
         let panel = cx.entity().downgrade();
         let host = Arc::clone(&self.host);
-        show_native(&host, &choices, window, cx, move |index, _, cx| {
+        show_native(None, &host, &choices, window, cx, move |index, _, cx| {
             let _ = panel.update(cx, |this, cx| {
                 this.save_code(cx);
                 let mut boost = this.boost();
@@ -327,6 +327,7 @@ impl BoostPanel {
                 div().debug_selector(|| "boost-js-switch".into()).child(
                     Toggle::new("boost-js-toggle", boost.js_enabled, &self.p)
                         .panel()
+                        .tab_stop(false)
                         .label("Run JavaScript")
                         .on_toggle(move |_, _, cx| {
                             let _ = panel.update(cx, |this, cx| this.toggle_script(cx));

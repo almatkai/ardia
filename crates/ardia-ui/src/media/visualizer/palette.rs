@@ -15,7 +15,12 @@ impl IconAccent {
     pub fn of(rgba: &[u8]) -> Self {
         let mut hues = [[0.0_f32; 4]; HUES];
         let mut inked = 0.0;
-        for pixel in rgba.chunks_exact(4).filter(|pixel| pixel[3] >= 128) {
+        for pixel in rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| pixel[3] >= 128)
+        {
             let [r, g, b] = [pixel[0], pixel[1], pixel[2]].map(|c| f32::from(c) / 255.0);
             let vivid = r.max(g).max(b) - r.min(g).min(b);
             inked += 1.0;

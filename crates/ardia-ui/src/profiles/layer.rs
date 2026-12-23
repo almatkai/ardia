@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use ardia_state::{Action, ProfileId, ProfilePatch, WindowId};
 use ardia_theme::ProfileColor;
-use ardia_theme::tokens::{radius, space};
+use ardia_theme::tokens::{space, swatch};
 use gpui::{
     AnyElement, Context, Entity, IntoElement, MouseButton, ParentElement, Render, SharedString,
     Styled, Subscription, Window, deferred, div, prelude::*,
@@ -15,14 +15,18 @@ use crate::icon_picker::{
     tokens as picker,
 };
 use crate::look::{Look, Palette};
-use crate::primitives::controls::{ButtonKind, PushButton};
+use crate::primitives::controls::{ButtonKind, PushButton, profile_swatch, text_field};
+use crate::primitives::sheets::{dialog_actions, dialog_title};
 use crate::primitives::text_input::{InputEvent, TextInput, focus_input};
-use crate::profiles::create::{
-    self, CreateForm, SHEET_WIDTH, SUBTITLE, SWATCH_GAP, TITLE, chosen_name, selected_group,
-};
+use crate::primitives::tokens::SheetSize;
+use crate::profiles::create::{self, CreateForm, SUBTITLE, TITLE, chosen_name, selected_group};
 use crate::profiles::create_page;
 use crate::profiles::{PROFILE_SYMBOLS, unused_profile_color};
 use crate::scale::px;
+
+mod filter;
+
+use filter::FilterSheet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProfilePlace {
@@ -47,6 +51,7 @@ pub enum PeopleMsg {
     OpenPersonIconPicker(String),
     AnchorAt(Option<Anchor>),
     RenameLiveFolder(String),
+    FilterLiveFolder(String),
     OpenLiveIconPicker(String),
 }
 
@@ -89,6 +94,7 @@ pub struct PeopleLayer {
     anchor: Option<Anchor>,
     create: Option<CreateSheet>,
     rename: Option<RenameSheet>,
+    filter: Option<FilterSheet>,
     picker: Option<Picker>,
     opener: Option<gpui::FocusHandle>,
 }
@@ -113,6 +119,7 @@ impl PeopleLayer {
             anchor: None,
             create: None,
             rename: None,
+            filter: None,
             picker: None,
             opener: None,
         }
@@ -127,7 +134,10 @@ impl PeopleLayer {
     }
 
     pub fn is_open(&self) -> bool {
-        self.create.is_some() || self.rename.is_some() || self.picker.is_some()
+        self.create.is_some()
+            || self.rename.is_some()
+            || self.filter.is_some()
+            || self.picker.is_some()
     }
 
     pub fn creating(&self) -> bool {
@@ -144,6 +154,7 @@ impl PeopleLayer {
             .as_ref()
             .map(|sheet| &sheet.input)
             .or_else(|| self.rename.as_ref().map(|sheet| &sheet.input))
+            .or_else(|| self.filter.as_ref().map(|sheet| &sheet.input))
     }
 
     pub fn picking_for(&self) -> Option<&ProfileId> {
@@ -188,6 +199,7 @@ impl PeopleLayer {
             PeopleMsg::OpenPersonIconPicker(key) => self.open_person_picker(key, window, cx),
             PeopleMsg::AnchorAt(anchor) => self.anchor = anchor,
             PeopleMsg::RenameLiveFolder(folder) => self.open_live_rename(folder, window, cx),
+            PeopleMsg::FilterLiveFolder(folder) => self.open_live_filter(folder, window, cx),
             PeopleMsg::OpenLiveIconPicker(folder) => self.open_live_picker(folder, window, cx),
         }
         cx.notify();
@@ -201,6 +213,7 @@ impl PeopleLayer {
         }
         self.create = None;
         self.rename = None;
+        self.filter = None;
         self.picker = None;
         cx.notify();
     }
@@ -923,10 +936,10 @@ impl PeopleLayer {
             );
         }
         let form = sheet.form.clone();
-        let swatches = div().flex().flex_wrap().gap(px(SWATCH_GAP)).children(
+        let swatches = div().flex().flex_wrap().gap(px(swatch::GAP)).children(
             ProfileColor::ALL.into_iter().map(|color| {
-                create::swatch(color, form.color == color)
-                    .id(SharedString::from(format!("create-color:{}", color.key())))
+                let id = format!("create-color:{}", color.key());
+                profile_swatch(id, color, form.color == color)
                     .debug_selector(move || format!("create-color:{}", color.key()))
                     .on_click(cx.listener(move |layer, _, _, cx| {
                         if let Some(sheet) = layer.create.as_mut() {
@@ -945,13 +958,13 @@ impl PeopleLayer {
                     .flex()
                     .flex_col()
                     .gap(px(space::XL))
-                    .child(create::title_block(TITLE, Some(SUBTITLE), p))
+                    .child(dialog_title(TITLE, Some(SUBTITLE.into()), None, p))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .gap(px(space::L))
-                            .child(create::field(&sheet.input, p))
+                            .child(text_field(&sheet.input, p, false))
                             .child(swatches),
                     )
                     .into_any_element(),
@@ -981,7 +994,7 @@ impl PeopleLayer {
                     .flex()
                     .flex_col()
                     .gap(px(space::L))
-                    .child(create::title_block(
+                    .child(dialog_title(
                         if sheet.live_folder.is_some() {
                             "Rename Live Folder"
                         } else if sheet.person.is_some() {
@@ -990,9 +1003,10 @@ impl PeopleLayer {
                             "Rename Space"
                         },
                         None,
+                        None,
                         p,
                     ))
-                    .child(create::field(&sheet.input, p))
+                    .child(text_field(&sheet.input, p, false))
                     .into_any_element(),
                 actions(
                     p,
@@ -1006,8 +1020,6 @@ impl PeopleLayer {
     }
 }
 
-type ClickHandler = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static>;
-
 fn actions(
     p: &Palette,
     cancel: (&'static str, &'static str),
@@ -1015,27 +1027,23 @@ fn actions(
     on_cancel: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
     on_confirm: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    let on_cancel: ClickHandler = Box::new(on_cancel);
-    let on_confirm: ClickHandler = Box::new(on_confirm);
-    div()
-        .mt(px(space::XL))
-        .flex()
-        .items_center()
-        .gap(px(space::M))
-        .child(div().flex_1())
-        .child(
-            div()
-                .debug_selector(move || cancel.0.into())
-                .child(PushButton::new(cancel.0, cancel.1, p).on_click(on_cancel)),
-        )
-        .child(
-            div().debug_selector(move || confirm.0.into()).child(
-                PushButton::new(confirm.0, confirm.1, p)
-                    .kind(ButtonKind::Primary)
-                    .on_click(on_confirm),
-            ),
-        )
-        .into_any_element()
+    dialog_actions(
+        None,
+        None,
+        [
+            PushButton::new(cancel.0, cancel.1, p)
+                .selector(cancel.0)
+                .on_click(on_cancel)
+                .into_any_element(),
+            PushButton::new(confirm.0, confirm.1, p)
+                .selector(confirm.0)
+                .kind(ButtonKind::Primary)
+                .on_click(on_confirm)
+                .into_any_element(),
+        ],
+        p,
+    )
+    .into_any_element()
 }
 
 fn sheet_frame(
@@ -1044,41 +1052,18 @@ fn sheet_frame(
     cx: &mut Context<PeopleLayer>,
     body: Vec<AnyElement>,
 ) -> AnyElement {
-    div()
-        .id(SharedString::new_static(id))
-        .absolute()
-        .inset_0()
-        .bg(p.scrim)
-        .flex()
-        .items_center()
-        .justify_center()
-        .occlude()
-        .child(crate::content::web_slot::page_cover())
-        .on_click(cx.listener(|layer, _, _, cx| layer.close(cx)))
-        .child(
-            crate::primitives::sheets::SheetFocus::new(
-                SharedString::from(format!("{id}-sheet")),
-                crate::primitives::sheets::panel_surface(
-                    p,
-                    radius::sheet(),
-                    crate::primitives::tokens::shadow::DIALOG,
-                )
-                .id(SharedString::from(format!("{id}-sheet")))
-                .debug_selector(move || id.into())
-                .w(px(SHEET_WIDTH))
-                .max_h(gpui::relative(0.9))
-                .p(px(space::XXL))
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .children(body),
-            )
-            .on_dismiss({
-                let layer = cx.entity().downgrade();
-                move |_, cx| {
-                    let _ = layer.update(cx, |layer, cx| layer.close(cx));
-                }
-            }),
-        )
-        .into_any_element()
+    let layer = cx.entity().downgrade();
+    crate::primitives::sheets::Dialog::sheet(
+        SharedString::from(format!("{id}-sheet")),
+        SheetSize::S,
+        p,
+    )
+    .selector(id)
+    .on_dismiss(move |_, cx| {
+        let _ = layer.update(cx, |layer, cx| layer.close(cx));
+    })
+    .children(body)
+    .into_any_element()
 }
 
 impl Render for PeopleLayer {
@@ -1135,6 +1120,7 @@ impl Render for PeopleLayer {
             .rename
             .as_ref()
             .map(|sheet| self.render_rename(sheet, &p, cx));
+        let filter = self.render_filter(&p, cx);
         let picker = self.picker.as_ref().map(|picker| {
             div()
                 .id("icon-picker-layer")
@@ -1157,6 +1143,7 @@ impl Render for PeopleLayer {
                 .inset_0()
                 .children(create)
                 .children(rename)
+                .children(filter)
                 .children(picker),
         )
         .with_priority(3)

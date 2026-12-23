@@ -9,13 +9,13 @@ use ardia_state::omnibox::url::display_url;
 use ardia_state::tabs::Tab;
 use ardia_state::{TabId, WindowId};
 use gpui::{
-    AnyElement, App, Bounds, DevicePixels, FontWeight, ForeignWindowShade, IntoElement, NativeView,
+    AnyElement, App, Bounds, DevicePixels, ForeignWindowShade, IntoElement, NativeView,
     ParentElement, Pixels, SharedString, Styled, Window, canvas, div, prelude::*, relative,
 };
 
 use crate::look::Palette;
 use crate::primitives::controls::spinner;
-use crate::primitives::favicon::render_favicon;
+use crate::primitives::{favicon::render_favicon, tokens::space};
 use crate::window::chrome::{Chrome, tab_title};
 
 #[derive(Default)]
@@ -848,7 +848,7 @@ pub fn placeholder(c: &Chrome, tab: &Tab, corners: SlotCorners) -> AnyElement {
         .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(10.))
+        .gap(px(space::ML))
         .when(loading, |this| {
             this.child(
                 div()
@@ -862,11 +862,10 @@ pub fn placeholder(c: &Chrome, tab: &Tab, corners: SlotCorners) -> AnyElement {
         })
         .child(render_favicon(&c.favicon(tab), 32., p))
         .child(
-            div()
+            crate::primitives::tokens::typography::TextRole::Title
+                .apply(div())
                 .max_w(px(520.))
-                .px(px(24.))
-                .text_size(px(crate::primitives::tokens::type_size::title()))
-                .font_weight(FontWeight::SEMIBOLD)
+                .px(px(space::XXXL))
                 .text_color(p.text)
                 .truncate()
                 .child(tab_title(tab)),
@@ -874,7 +873,7 @@ pub fn placeholder(c: &Chrome, tab: &Tab, corners: SlotCorners) -> AnyElement {
         .child(
             div()
                 .max_w(px(520.))
-                .px(px(24.))
+                .px(px(space::XXXL))
                 .text_size(px(crate::primitives::tokens::type_size::small()))
                 .text_color(p.text_tertiary)
                 .truncate()
@@ -962,22 +961,24 @@ pub(crate) fn web_slot(
             page
         };
     };
+    let frame = div()
+        .size_full()
+        .rounded_t(px(corners.top))
+        .rounded_b(px(corners.bottom))
+        .overflow_hidden();
     if let (Some(devtools), Some(layout)) = (&devtools, devtools_layout)
         && layout.devtools.width > 0.0
         && layout.devtools.height > 0.0
     {
         let dt = layout.devtools;
         let pg = layout.page;
-        return div()
-            .size_full()
+        return frame
             .relative()
-            .rounded_t(px(corners.top))
-            .rounded_b(px(corners.bottom))
-            .overflow_hidden()
             .child(
                 div()
                     .id(SharedString::from(format!("devtools-pane:{}", tab.id)))
                     .debug_selector(|| "devtools-pane".into())
+                    .key_context(crate::keybindings::DEVTOOLS_CONTEXT)
                     .absolute()
                     .left(gpui::px(dt.x as f32))
                     .top(gpui::px(dt.y as f32))
@@ -1004,12 +1005,8 @@ pub(crate) fn web_slot(
     } else {
         0.0
     };
-    div()
-        .size_full()
+    frame
         .flex()
-        .rounded_t(px(corners.top))
-        .rounded_b(px(corners.bottom))
-        .overflow_hidden()
         .child(
             div()
                 .flex_1()
@@ -1025,6 +1022,7 @@ pub(crate) fn web_slot(
             this.child(
                 div()
                     .flex_none()
+                    .key_context(crate::keybindings::DEVTOOLS_CONTEXT)
                     .w(relative(DOCKED_DEVTOOLS_SHARE))
                     .h_full()
                     .border_l(px(1.))
@@ -1094,7 +1092,7 @@ mod tests {
         );
         browser
             .handle
-            .update(cx, |view, _, _| view.dock.snap(0.0))
+            .update(cx, |view, _, _| view.snap_dock(0.0))
             .unwrap();
         let closed = frames(cx);
         assert!(closed[0].1.width > open[0].1.width);
@@ -1132,7 +1130,7 @@ mod tests {
         );
         browser
             .handle
-            .update(cx, |view, _, _| view.dock.snap(view.dock.target()))
+            .update(cx, |view, _, _| view.snap_dock(view.dock.target()))
             .expect("the window is open");
         let top = frames(cx);
         assert_ne!(top, resized);
@@ -1458,12 +1456,7 @@ mod tests {
             .p;
             let case = self.case;
             let shell = match case.shell {
-                ProbeShell::Popover => crate::primitives::controls::glass_panel(
-                    "bordered-panel",
-                    false,
-                    10.0,
-                    &palette,
-                ),
+                ProbeShell::Popover => palette.solid_panel("bordered-panel", 10.0),
                 ProbeShell::AsymmetricBorder => page_hole_shell(
                     div()
                         .id("bordered-panel")
@@ -2194,6 +2187,7 @@ mod tests {
                 .expect("the mock host tracks page slots");
             let chrome = crate::window::chrome::Chrome {
                 drag_source: Default::default(),
+                memo: Default::default(),
                 state: &self.state,
                 window: &self.browser,
                 look: &self.look,

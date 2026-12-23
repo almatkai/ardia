@@ -205,7 +205,7 @@ fn classic_stops_are_taken_from_the_art() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "@almatkai until 2027-06-30: opt-in theme art renderer timing, cargo test --release -p ardia-theme --test theme_art renderer_timing -- --ignored --nocapture"]
 fn renderer_timing() {
     let mut art = art();
     art.points = (0..10)

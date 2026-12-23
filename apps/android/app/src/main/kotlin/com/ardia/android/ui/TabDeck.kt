@@ -1,5 +1,6 @@
 package com.ardia.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import com.ardia.design.Radius
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -42,15 +44,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -63,8 +68,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
@@ -120,6 +129,14 @@ data class DeckGeometry(
     val leftReach: Float,
     val cardTop: Float,
 ) {
+    fun backFrame(index: Int, count: Int, scroll: Float, lift: State<Float>?): DeckRect? {
+        if (index !in 0 until count) return null
+        val relative = index - scroll
+        val left = leading(relative)
+        if (!DeckPhysics.mounted(relative, left, width) || visible(relative, index == count - 1) < 1f) return null
+        return DeckRect(left, cardTop + (lift?.value ?: 0f), cardWidth, cardHeight)
+    }
+
     fun leading(relative: Float): Float =
         if (relative < 0f) focusLeading - leftReach * (1f - exp(relative * spacing / leftReach)) else focusLeading + spacing * relative
 
@@ -135,7 +152,6 @@ data class DeckGeometry(
 
     companion object {
         private const val CARD_WIDTH = 306f / 440f
-        private const val FOCUS_LEADING = 66f / 440f
         private const val STEP = 218f / 440f
 
         private fun reach(peek: Float, spacing: Float): Float {
@@ -145,12 +161,14 @@ data class DeckGeometry(
             return value
         }
 
-        fun of(width: Float, height: Float, bandTop: Float, bandBottom: Float, screenAspect: Float): DeckGeometry {
-            val band = max(bandBottom - bandTop, 120f)
-            val cardWidth = min(width * CARD_WIDTH, band / screenAspect)
-            val focusLeading = width * FOCUS_LEADING
+        fun of(width: Float, height: Float, bandTop: Float, bandBottom: Float, statusHeight: Float, density: Float): DeckGeometry {
+            val viewportAspect = (height - statusHeight).coerceAtLeast(1f) / width.coerceAtLeast(1f)
+            val inset = min(24f * density, (bandBottom - bandTop).coerceAtLeast(0f) * 0.08f)
+            val band = max(bandBottom - bandTop - 2f * inset, 120f)
+            val cardWidth = min(width * CARD_WIDTH, band / viewportAspect)
+            val focusLeading = (width - cardWidth) / 2f
             val spacing = min(cardWidth, width * STEP)
-            val cardHeight = cardWidth * screenAspect
+            val cardHeight = cardWidth * viewportAspect
             return DeckGeometry(
                 width = width,
                 cardWidth = cardWidth,
@@ -158,7 +176,7 @@ data class DeckGeometry(
                 focusLeading = focusLeading,
                 spacing = spacing,
                 leftReach = reach(min(70f, focusLeading - 6f), spacing),
-                cardTop = bandTop + band / 2f - cardHeight / 2f,
+                cardTop = bandTop + inset + band / 2f - cardHeight / 2f,
             )
         }
     }
@@ -217,34 +235,62 @@ data class TabGridGeometry(val columns: Int, val columnWidth: Float, val faceHei
 }
 
 @Composable
-fun TabDeck(browser: Browser) {
+fun TabDeck(
+    browser: Browser,
+    exiting: Boolean,
+    overlayVisible: Boolean,
+    transition: DeckTransitionController,
+    onOpenTab: (Tab, DeckRect, Float, Float) -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val incognito by browser.incognito.collectAsState()
     val snapshot by browser.snapshot.collectAsState()
     val values by browser.store.settingValues.collectAsState()
-    val grid = (values[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true && !materialYouOn(values)
+    val grid = (values[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true
     val pictureRevision by browser.pictures.revision.collectAsState()
     var query by remember(incognito) { mutableStateOf("") }
+    var lastDeck by remember { mutableStateOf<Pair<List<Tab>, String?>?>(null) }
+    val (all, selectedId) = if (exiting && lastDeck != null) {
+        requireNotNull(lastDeck)
+    } else {
+        val current = remember(snapshot, incognito) { browser.visibleTabs(incognito) to snapshot.selectedId }
+        androidx.compose.runtime.SideEffect { lastDeck = current }
+        current
+    }
     val allGroups by browser.store.groups.collectAsState()
     var naming by remember { mutableStateOf<GroupNaming?>(null) }
-    val all = remember(snapshot, incognito) { browser.visibleTabs(incognito) }
+    val backEnabled = !exiting && !overlayVisible && naming == null
     val ordered = remember(all, grid) { if (grid) all.sortedBy { it.position } else all }
     val groups = remember(ordered, allGroups) { TabGroupLayout.scoped(allGroups, ordered.map { it.id }) }
     val slots = remember(ordered, groups, query) { TabGroupLayout.deck(ordered, groups, query) }
     val tabs = remember(slots) { slots.map { it.tab } }
     val groupNames = remember(slots) { slots.mapNotNull { slot -> slot.group?.let { slot.tab.id to it.name } }.toMap() }
     val onNewGroup: (Tab) -> Unit = { naming = GroupNaming.creating(it) }
+    val activeTransition = transition.active
+    val transitionProgress = transition.currentProgress()
+    val hiddenTabId = transition.hiddenTabId
+    val chromeAlpha = when (activeTransition?.phase) {
+        DeckTransitionPhase.EnteringDeck, DeckTransitionPhase.OpeningTab -> activeTransition.pose.chromeAlpha(transitionProgress)
+        DeckTransitionPhase.SettlingTab -> 0f
+        null -> 1f
+    }
+    val cardsAlpha = when (activeTransition?.phase) {
+        DeckTransitionPhase.EnteringDeck -> activeTransition.pose.backdropAlpha(transitionProgress)
+        DeckTransitionPhase.OpeningTab -> 0.4f + 0.6f * transitionProgress.coerceIn(0f, 1f)
+        DeckTransitionPhase.SettlingTab -> 0f
+        null -> 1f
+    }
     val density = LocalDensity.current
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Box(Modifier.fillMaxSize().background(scheme.surface)) {
         if (!LocalMaterialDesign.current && !incognito) ClassicDeckBackdrop(LocalProfileLook.current, LocalAppDark.current, LocalShownTheme.current, Modifier.fillMaxSize())
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = cardsAlpha }) {
             val width = with(density) { maxWidth.toPx() }
             val height = with(density) { maxHeight.toPx() }
             val bandTop = with(density) { (status + Bar.topAppBar + 8.dp + 20.dp).toPx() }
             val bandBottom = height - with(density) { (navigation + Bar.inset + Bar.height + 16.dp).toPx() }
-            val geometry = remember(width, height, bandTop, bandBottom) { DeckGeometry.of(width, height, bandTop, bandBottom, height / width) }
+            val geometry = DeckGeometry.of(width, height, bandTop, bandBottom, with(density) { status.toPx() }, density.density)
             if (tabs.isEmpty()) {
                 DeckEmpty(
                     searching = query.isNotBlank(),
@@ -258,7 +304,12 @@ fun TabDeck(browser: Browser) {
                     browser = browser,
                     tabs = tabs,
                     g = remember(maxWidth, maxHeight) { TabGridGeometry.of(maxWidth.value, maxHeight.value) },
-                    selectedId = snapshot.selectedId,
+                    selectedId = selectedId,
+                    hiddenTabId = hiddenTabId,
+                    exiting = exiting,
+                    backEnabled = backEnabled,
+                    transition = transition,
+                    onOpenTab = onOpenTab,
                     pictureRevision = pictureRevision,
                     incognito = incognito,
                     top = status + Bar.topAppBar + (TabGridGeometry.BELOW_HEADER - TabGridGeometry.TOP_FADE).dp,
@@ -268,11 +319,35 @@ fun TabDeck(browser: Browser) {
                     onNewGroup = onNewGroup,
                 )
             } else {
-                DeckCards(browser, tabs, geometry, snapshot.selectedId, pictureRevision, groups, groupNames, onNewGroup)
+                DeckCards(browser, tabs, geometry, selectedId, hiddenTabId, exiting, backEnabled, onOpenTab, pictureRevision, groups, groupNames, onNewGroup)
             }
         }
-        DeckTopBar(browser, incognito, groups, ordered.map { it.id }) { group -> naming = GroupNaming.Rename(group.id, group.name) }
+        Box(Modifier.graphicsLayer { alpha = chromeAlpha }) {
+            DeckTopBar(browser, incognito, groups, ordered.map { it.id }) { group -> naming = GroupNaming.Rename(group.id, group.name) }
+        }
+        val flying = activeTransition?.takeUnless { it.phase == DeckTransitionPhase.SettlingTab }
+        if (flying != null) {
+            DeckFlyingCard(
+                browser = browser,
+                transition = flying,
+                progress = transitionProgress,
+                statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat(),
+                pictureRevision = pictureRevision,
+            )
+        }
+        val deckBarAlpha = if (flying == null) 1f else transitionProgress.coerceIn(0f, 1f)
         BarPlace {
+            if (flying != null) {
+                DeckTransitionPageBar(
+                    browser = browser,
+                    tab = flying.tab,
+                    modifier = if (exiting) {
+                        Modifier.zIndex(1f).graphicsLayer { alpha = 1f - deckBarAlpha }
+                    } else {
+                        Modifier.clearAndSetSemantics {}
+                    },
+                )
+            }
             DeckBar(
                 incognito = incognito,
                 query = query,
@@ -285,6 +360,7 @@ fun TabDeck(browser: Browser) {
                 onNewIncognitoTab = browser::newIncognitoTab,
                 onReopen = browser::reopenLastClosed,
                 onCloseAll = browser::closeAll,
+                modifier = if (exiting) Modifier.clearAndSetSemantics {} else Modifier.graphicsLayer { alpha = deckBarAlpha },
             )
         }
     }
@@ -297,17 +373,29 @@ private fun DeckCards(
     tabs: List<Tab>,
     g: DeckGeometry,
     selectedId: String?,
+    hiddenTabId: String?,
+    exiting: Boolean,
+    backEnabled: Boolean,
+    onOpenTab: (Tab, DeckRect, Float, Float) -> Unit,
     pictureRevision: Long,
     groups: List<TabGroup>,
     groupNames: Map<String, String>,
     onNewGroup: (Tab) -> Unit,
 ) {
+    val canClose by rememberUpdatedState(!exiting)
     val haptics = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
     val count = tabs.size
     val last = (count - 1).coerceAtLeast(0).toFloat()
     val scroll = remember { Animatable(tabs.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 }?.toFloat() ?: last) }
-    val lifts = remember { mutableStateMapOf<String, Float>() }
+    val lifts = remember { mutableMapOf<String, State<Float>>() }
+    BackHandler(enabled = backEnabled) {
+        browser.back { tab ->
+            val index = tabs.indexOfFirst { it.id == tab.id }
+            val frame = g.backFrame(index, count, scroll.value, lifts[tab.id])
+            if (frame == null) browser.showTab(tab.id) else onOpenTab(tab, frame, Radius.field.value, 10f)
+        }
+    }
     LaunchedEffect(count) {
         if (scroll.value > last) scroll.snapTo(last)
     }
@@ -318,6 +406,14 @@ private fun DeckCards(
         mounted.forEach { index ->
             val tab = tabs[index]
             key(tab.id) {
+                val liftOffset = remember { Animatable(0f) }
+                LaunchedEffect(exiting) {
+                    if (exiting) liftOffset.snapTo(0f)
+                }
+                DisposableEffect(tab.id) {
+                    lifts[tab.id] = liftOffset.asState()
+                    onDispose { lifts.remove(tab.id) }
+                }
                 DeckCard(
                     browser = browser,
                     tab = tab,
@@ -326,16 +422,23 @@ private fun DeckCards(
                     isLast = index == count - 1,
                     z = index.toFloat(),
                     pictureRevision = pictureRevision,
+                    liftOffset = liftOffset,
+                    exiting = exiting,
+                    hidden = tab.id == hiddenTabId,
                     groupName = groupNames[tab.id],
                     groups = groups,
                     onNewGroup = onNewGroup,
-                    lift = lifts[tab.id] ?: 0f,
-                    onLift = { lifts[tab.id] = it },
-                    onOpen = { browser.showTab(tab.id) },
+                    onOpen = { rect ->
+                        if (!exiting) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onOpenTab(tab, rect, Radius.field.value, 10f)
+                        }
+                    },
                     onClose = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        lifts.remove(tab.id)
-                        browser.closeTab(tab.id)
+                        if (canClose) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            browser.closeTab(tab.id)
+                        }
                     },
                 )
             }
@@ -384,6 +487,11 @@ private fun TabGrid(
     tabs: List<Tab>,
     g: TabGridGeometry,
     selectedId: String?,
+    hiddenTabId: String?,
+    exiting: Boolean,
+    backEnabled: Boolean,
+    transition: DeckTransitionController,
+    onOpenTab: (Tab, DeckRect, Float, Float) -> Unit,
     pictureRevision: Long,
     incognito: Boolean,
     top: Dp,
@@ -392,42 +500,92 @@ private fun TabGrid(
     groupNames: Map<String, String>,
     onNewGroup: (Tab) -> Unit,
 ) {
+    val canClose by rememberUpdatedState(!exiting)
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val focus = tabs.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: tabs.lastIndex
     val state = rememberLazyGridState(initialFirstVisibleItemIndex = g.rowStart(focus))
+    val selectedFrameRef = remember(selectedId, g) { arrayOfNulls<DeckRect>(1) }
+    BackHandler(enabled = backEnabled) {
+        browser.back { tab ->
+            val frame = selectedFrameRef[0]
+            val visible = state.layoutInfo.visibleItemsInfo.any { it.key == tab.id }
+            if (tab.id == selectedId && visible && frame != null) {
+                onOpenTab(tab, frame, g.corner, 6f)
+            } else {
+                browser.showTab(tab.id)
+            }
+        }
+    }
     LaunchedEffect(state) {
         val viewport = snapshotFlow { state.layoutInfo.viewportSize.height }.first { it > 0 }
         val placed = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == focus } ?: return@LaunchedEffect
         state.scrollBy(placed.offset.y - (viewport - with(density) { g.rowHeight.dp.toPx() }) / 2f)
     }
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val flatBackdrop = LocalMaterialDesign.current || incognito
     val fade = with(density) { TabGridGeometry.TOP_FADE.dp.toPx() }
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(g.columns),
-        state = state,
-        modifier = Modifier
+    val gridModifier = if (flatBackdrop) {
+        Modifier.fillMaxSize()
+    } else {
+        Modifier
             .fillMaxSize()
-            .padding(top = top)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                drawRect(Brush.verticalGradient(0f to Color.Transparent, fade / size.height to Color.Black), blendMode = BlendMode.DstIn)
-            },
-        contentPadding = PaddingValues(start = TabGridGeometry.SIDE.dp, end = TabGridGeometry.SIDE.dp, top = TabGridGeometry.TOP_PADDING.dp, bottom = bottom),
-        horizontalArrangement = Arrangement.spacedBy(TabGridGeometry.SPACING.dp),
-        verticalArrangement = Arrangement.spacedBy(TabGridGeometry.ROW_SPACING.dp),
-    ) {
-        items(tabs, key = { it.id }) { tab ->
-            GridTile(browser, tab, g, tab.id == selectedId, pictureRevision, groupNames[tab.id], groups, onNewGroup, Modifier.animateItem()) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                browser.closeTab(tab.id)
+            .drawWithCache {
+                val mask = Brush.verticalGradient(0f to Color.Transparent, (fade / size.height).coerceIn(0f, 1f) to Color.Black)
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(mask, blendMode = BlendMode.DstIn)
+                }
+            }
+    }
+    Box(Modifier.fillMaxSize().padding(top = top)) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(g.columns),
+            state = state,
+            modifier = gridModifier,
+            contentPadding = PaddingValues(start = TabGridGeometry.SIDE.dp, end = TabGridGeometry.SIDE.dp, top = TabGridGeometry.TOP_PADDING.dp, bottom = bottom),
+            horizontalArrangement = Arrangement.spacedBy(TabGridGeometry.SPACING.dp),
+            verticalArrangement = Arrangement.spacedBy(TabGridGeometry.ROW_SPACING.dp),
+        ) {
+            items(tabs, key = { it.id }) { tab ->
+                GridTile(
+                    browser = browser,
+                    tab = tab,
+                    g = g,
+                    selected = tab.id == selectedId,
+                    onSelectedFrame = { selectedFrameRef[0] = it },
+                    hidden = tab.id == hiddenTabId,
+                    exiting = exiting,
+                    transition = transition,
+                    onOpenTab = onOpenTab,
+                    pictureRevision = pictureRevision,
+                    groupName = groupNames[tab.id],
+                    groups = groups,
+                    onNewGroup = onNewGroup,
+                    modifier = Modifier.animateItem(),
+            ) {
+                if (canClose) {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    browser.closeTab(tab.id)
+                }
             }
         }
-        item(key = GRID_NEW_TAB) {
-            GridNewTab(g, incognito, Modifier.animateItem()) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                if (incognito) browser.newIncognitoTab() else browser.newTab()
+            item(key = GRID_NEW_TAB) {
+                GridNewTab(g, incognito, Modifier.animateItem()) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (incognito) browser.newIncognitoTab() else browser.newTab()
+                }
             }
+        }
+        if (flatBackdrop) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(TabGridGeometry.TOP_FADE.dp)
+                    .align(Alignment.TopCenter)
+                    .background(remember(surfaceColor) { Brush.verticalGradient(listOf(surfaceColor, Color.Transparent)) }),
+            )
         }
     }
 }
@@ -441,6 +599,11 @@ private fun GridTile(
     tab: Tab,
     g: TabGridGeometry,
     selected: Boolean,
+    onSelectedFrame: (DeckRect?) -> Unit,
+    hidden: Boolean,
+    exiting: Boolean,
+    transition: DeckTransitionController,
+    onOpenTab: (Tab, DeckRect, Float, Float) -> Unit,
     pictureRevision: Long,
     groupName: String?,
     groups: List<TabGroup>,
@@ -449,11 +612,15 @@ private fun GridTile(
     onClose: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     var menu by remember(tab.id) { mutableStateOf(false) }
     val swipe = remember(tab.id) { Animatable(0f) }
     val reduceMotion = LocalReduceMotion.current
+    LaunchedEffect(exiting, swipe) {
+        if (exiting) swipe.snapTo(0f)
+    }
+    val tileBoundsRef = remember(tab.id) { arrayOfNulls<DeckRect>(1) }
     var picture by remember(tab.id) { mutableStateOf<ImageBitmap?>(browser.pictures.cached(tab.id)) }
     LaunchedEffect(tab.snapshotFile, pictureRevision) {
         picture = browser.pictures.load(tab.id, tab.snapshotFile) ?: picture
@@ -466,9 +633,10 @@ private fun GridTile(
             .width(g.columnWidth.dp)
             .graphicsLayer {
                 translationX = swipe.value
-                alpha = TabGridGeometry.swipeFade(swipe.value / density, g.columnWidth)
+                alpha = if (hidden) 0f else TabGridGeometry.swipeFade(swipe.value / density, g.columnWidth)
             }
-            .pointerInput(tab.id, g, reduceMotion) {
+            .pointerInput(tab.id, g, reduceMotion, exiting) {
+                if (exiting) return@pointerInput
                 val tracker = VelocityTracker()
                 var travelled = 0f
                 detectHorizontalDragGestures(
@@ -517,6 +685,13 @@ private fun GridTile(
             Box(
                 Modifier
                     .size(g.columnWidth.dp, g.faceHeight.dp)
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        val rect = DeckRect(pos.x, pos.y, coords.size.width.toFloat(), coords.size.height.toFloat())
+                        tileBoundsRef[0] = rect
+                        if (selected) onSelectedFrame(rect.takeUnless { coords.boundsInRoot().isEmpty })
+                        transition.retargetCard(tab.id, rect, g.corner)
+                    }
                     .graphicsLayer {
                         shadowElevation = 6.dp.toPx()
                         shape = corner
@@ -531,10 +706,18 @@ private fun GridTile(
                         onClickLabel = "Open",
                         onLongClickLabel = TabGroupWords.groupMenu,
                         onLongClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            menu = true
+                            if (!exiting) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                menu = true
+                            }
                         },
-                    ) { browser.showTab(tab.id) },
+                    ) {
+                        if (!exiting) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            val rect = tileBoundsRef[0]
+                            if (rect != null) onOpenTab(tab, rect, g.corner, 6f) else browser.showTab(tab.id)
+                        }
+                    },
             ) {
                 val shown = picture
                 if (shown != null) {
@@ -599,12 +782,13 @@ private fun DeckCard(
     isLast: Boolean,
     z: Float,
     pictureRevision: Long,
+    liftOffset: Animatable<Float, *>,
+    exiting: Boolean,
+    hidden: Boolean,
     groupName: String?,
     groups: List<TabGroup>,
     onNewGroup: (Tab) -> Unit,
-    lift: Float,
-    onLift: (Float) -> Unit,
-    onOpen: () -> Unit,
+    onOpen: (DeckRect) -> Unit,
     onClose: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -614,7 +798,6 @@ private fun DeckCard(
     var menu by remember(tab.id) { mutableStateOf(false) }
     val edge = with(density) { 16.dp.toPx() }
     val visible = { relative().let { r -> min(g.visible(r, isLast), max(0f, g.width - g.leading(r) - edge)) } }
-    val liftOffset = remember(tab.id) { Animatable(lift) }
     val reduceMotion = LocalReduceMotion.current
     var picture by remember(tab.id) { mutableStateOf<ImageBitmap?>(browser.pictures.cached(tab.id)) }
     LaunchedEffect(tab.snapshotFile, pictureRevision) {
@@ -624,6 +807,10 @@ private fun DeckCard(
     val cardHeight = with(density) { g.cardHeight.toDp() }
     val headerHeight = 20.dp
     val headerGap = 8.dp
+    val openCard = {
+        onOpen(DeckRect(g.leading(relative()), g.cardTop + liftOffset.value, g.cardWidth, g.cardHeight))
+    }
+    val latestOpen by rememberUpdatedState(openCard)
     val fadeReach = with(density) { 160.dp.toPx() }
     val title = tab.title.ifBlank { shownHost(tab.url).ifBlank { "Untitled Tab" } }
     val tone = parseTone(tab.themeColor)?.let { Color(it) }
@@ -631,7 +818,7 @@ private fun DeckCard(
         Modifier
             .offset { IntOffset(g.leading(relative()).roundToInt(), (g.cardTop + liftOffset.value).roundToInt() - (headerHeight + headerGap).roundToPx()) }
             .zIndex(z)
-            .graphicsLayer { alpha = (1f + liftOffset.value / fadeReach).coerceIn(0f, 1f) },
+            .graphicsLayer { alpha = if (hidden) 0f else (1f + liftOffset.value / fadeReach).coerceIn(0f, 1f) },
     ) {
         Column {
             DeckHeader(tab = tab, title = title, visible = visible, width = cardWidth, height = headerHeight, onClose = onClose)
@@ -647,19 +834,25 @@ private fun DeckCard(
                     .background(tone ?: scheme.surfaceContainerLow)
                     .semantics {
                         contentDescription = "$title, ${shownHost(tab.url)}"
-                        onClick(label = "Open") { onOpen(); true }
-                        onLongClick(label = TabGroupWords.groupMenu) { menu = true; true }
+                        onClick(label = "Open") { openCard(); true }
+                        onLongClick(label = TabGroupWords.groupMenu) {
+                            if (!exiting) menu = true
+                            true
+                        }
                     }
-                    .pointerInput(tab.id) {
+                    .pointerInput(tab.id, exiting) {
                         detectTapGestures(
-                            onTap = { onOpen() },
+                            onTap = { latestOpen() },
                             onLongPress = {
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                menu = true
+                                if (!exiting) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    menu = true
+                                }
                             },
                         )
                     }
-                    .pointerInput(tab.id, g, reduceMotion) {
+                    .pointerInput(tab.id, g, reduceMotion, exiting) {
+                        if (exiting) return@pointerInput
                         val threshold = g.cardHeight * 0.22f
                         detectVerticalDragGestures(
                             onDragEnd = {
@@ -669,7 +862,6 @@ private fun DeckCard(
                                         onClose()
                                     } else {
                                         liftOffset.animateTo(0f, BrowserMotion.returnSpec(reduceMotion))
-                                        onLift(0f)
                                     }
                                 }
                             },

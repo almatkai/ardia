@@ -551,7 +551,7 @@ impl BoostPanel {
             )
             .child(self.round(
                 "boost-reset",
-                Icon::ResetArrow,
+                Icon::Reset,
                 "Reset Boost",
                 boost.is_plain(),
                 window,
@@ -579,15 +579,22 @@ impl BoostPanel {
         ];
         let panel = cx.entity().downgrade();
         let host = Arc::clone(&self.host);
-        show_native(&host, &choices, window, cx, move |index, window, cx| {
-            let _ = panel.update(cx, |this, cx| match index {
-                0 => this.toggle_off(cx),
-                _ => {
-                    this.reset(cx);
-                    this.close(window, cx);
-                }
-            });
-        });
+        show_native(
+            None,
+            &host,
+            &choices,
+            window,
+            cx,
+            move |index, window, cx| {
+                let _ = panel.update(cx, |this, cx| match index {
+                    0 => this.toggle_off(cx),
+                    _ => {
+                        this.reset(cx);
+                        this.close(window, cx);
+                    }
+                });
+            },
+        );
     }
 
     fn pad(&self, boost: &Boost, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -618,21 +625,21 @@ impl BoostPanel {
         div()
             .id("boost-pad")
             .debug_selector(|| "boost-pad".into())
-            .a11y(Role::Slider, crate::i18n::t("Colour tint"))
+            .a11y(Role::Slider, crate::i18n::t("Color tint"))
             .aria_value(value)
             .track_focus(&focus)
             .relative()
             .flex_none()
             .w_full()
             .h(px(INNER))
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .bg(p.control)
             .cursor_crosshair()
             .child(
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(radius::tile()))
+                    .rounded(px(radius::control()))
                     .border(px(if ring { 2.0 } else { 1.0 }))
                     .border_color(if ring { p.form_accent } else { p.hairline }),
             )
@@ -962,7 +969,7 @@ impl BoostPanel {
             .p(px(FONT_INSET))
             .border(px(1.0))
             .border_color(p.control_border)
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .bg(p.control)
             .flex()
             .flex_col()

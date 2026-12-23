@@ -16,8 +16,6 @@ use crate::window::backdrop_fallback::{PanelFallback, panel_element};
 use crate::window::layout::Rect;
 use crate::window::place_at::PlaceAt;
 
-pub const PANEL_SHADOW_Y: f32 = 6.0;
-pub const PANEL_SHADOW_RADIUS: f32 = 20.0;
 pub const PANEL_RIM: f32 = 0.5;
 
 #[derive(IntoElement)]
@@ -54,6 +52,13 @@ impl SidebarBackdrop {
         self
     }
 
+    fn sidebar_tint(mut self, glass: bool) -> Self {
+        if glass {
+            self.treatment.base_tint.a = crate::primitives::glass::GlassRole::Sidebar.opacity();
+        }
+        self
+    }
+
     pub fn keep_active(mut self, keep: bool) -> Self {
         self.keep_active = keep;
         self
@@ -87,25 +92,69 @@ impl RenderOnce for SidebarBackdrop {
             backdrop.layers,
             fallback.under,
         )
+        .when(window.composites_visual_effects(), |panel| {
+            let x = self.panel.x + self.panel.w / 2.0;
+            let colour = |y| fallback.color_at(self.window, [x, y]);
+            panel.bg(gpui::linear_gradient(
+                180.0,
+                gpui::linear_color_stop(colour(self.panel.y), 0.0),
+                gpui::linear_color_stop(colour(self.panel.bottom()), 1.0),
+            ))
+        })
         .children(self.painted.map(|painted| panel_element(painted, radius)))
     }
 }
 
 pub fn panel_shadow(look: &Look) -> Vec<BoxShadow> {
-    vec![crate::primitives::controls::shadow(
-        gpui::black().opacity(look.surface().theme.roles.panel_shadow_opacity),
-        PANEL_SHADOW_Y,
-        PANEL_SHADOW_RADIUS,
+    raised_shadow(look, 1.0)
+}
+
+fn raised_shadow(look: &Look, elevation: f32) -> Vec<BoxShadow> {
+    let mut shadow_color = look.surface().p.panel_shadow;
+    shadow_color.a *= elevation.clamp(0.0, 1.0);
+    vec![crate::primitives::controls::level_shadow(
+        shadow_color,
+        &ardia_theme::tokens::shadow::FLOATING_SIDEBAR,
     )]
 }
 
 pub fn panel_rim(look: &Look, radius: f32) -> Div {
+    raised_rim(look, radius, 1.0)
+}
+
+fn raised_rim(look: &Look, radius: f32, elevation: f32) -> Div {
+    let mut colour = hsla(look.surface().theme.roles.panel_border);
+    colour.a *= elevation.clamp(0.0, 1.0);
     div()
         .absolute()
         .inset_0()
         .rounded(px(radius))
+        .continuous_corners()
         .border(px(PANEL_RIM))
-        .border_color(hsla(look.surface().theme.roles.panel_border))
+        .border_color(colour)
+}
+
+pub(crate) fn hover_card_surface(
+    panel: gpui::Stateful<gpui::Div>,
+    look: &crate::look::Look,
+    window: [f32; 2],
+    frame: crate::window::layout::Rect,
+    painted: Option<PanelFallback>,
+    body: impl IntoElement,
+) -> gpui::Stateful<gpui::Div> {
+    let radius = ardia_theme::tokens::radius::card();
+    look.p
+        .sidebar_hover_panel(panel.w(px(frame.w)), radius, |shell| {
+            shell
+                .shadow(panel_shadow(look))
+                .shadow_outside_only()
+                .child(
+                    SidebarBackdrop::new("hover-card-backdrop", look, window, frame, radius)
+                        .painted(painted),
+                )
+        })
+        .child(body)
+        .when(!look.glass, |this| this.child(panel_rim(look, radius)))
 }
 
 pub struct FloatingCard {
@@ -116,6 +165,7 @@ pub struct FloatingCard {
     pub keep_active: bool,
     pub painted: Option<PanelFallback>,
     pub window_art: Option<WindowArt>,
+    pub elevation: f32,
 }
 
 pub fn floating_card(
@@ -132,21 +182,28 @@ pub fn floating_card(
         keep_active,
         painted,
         window_art,
+        elevation,
     } = card;
+    let elevation = elevation.clamp(0.0, 1.0);
+    let radius = radius * elevation;
     shell
         .place_at(rect)
         .rounded(px(radius))
         .occlude()
         .child(crate::content::web_slot::page_hole(radius))
-        .shadow(panel_shadow(look))
+        .shadow(raised_shadow(look, elevation))
+        .shadow_outside_only()
         .child(
-            SidebarBackdrop::new(backdrop_id, look, window, rect, radius)
-                .keep_active(keep_active)
-                .painted(painted)
-                .window_art(window_art),
+            div().absolute().inset_0().opacity(elevation).child(
+                SidebarBackdrop::new(backdrop_id, look, window, rect, radius)
+                    .sidebar_tint(look.glass)
+                    .keep_active(keep_active)
+                    .painted(painted)
+                    .window_art(window_art),
+            ),
         )
         .child(body)
-        .child(panel_rim(look, radius))
+        .child(raised_rim(look, radius, elevation))
 }
 
 pub const UNMEASURED_HEIGHT: f32 = 120.0;
@@ -173,6 +230,52 @@ pub struct PeekBackdrop {
     pub layers: VisualEffectLayers,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlainBackdrop {
+    pub material: VisualEffectMaterial,
+    pub appearance: BackdropAppearance,
+    tint: Option<gpui::Rgba>,
+    base: Option<BackdropGradient>,
+    overlay: Option<BackdropGradient>,
+    opacity: f32,
+    grain: Option<GrainLayer>,
+    display_p3: bool,
+}
+
+impl PlainBackdrop {
+    pub fn without_art(backdrop: &PeekBackdrop) -> Self {
+        let layers = &backdrop.layers;
+        Self {
+            material: backdrop.material,
+            appearance: backdrop.appearance,
+            tint: layers.tint,
+            base: layers.gradients.base,
+            overlay: layers.gradients.overlay,
+            opacity: layers.gradients.opacity,
+            grain: layers.grain,
+            display_p3: layers.display_p3,
+        }
+    }
+
+    pub fn peek(&self) -> PeekBackdrop {
+        PeekBackdrop {
+            material: self.material,
+            appearance: self.appearance,
+            layers: VisualEffectLayers {
+                tint: self.tint,
+                gradients: BackdropGradients {
+                    base: self.base,
+                    overlay: self.overlay,
+                    opacity: self.opacity,
+                    ..BackdropGradients::default()
+                },
+                grain: self.grain,
+                display_p3: self.display_p3,
+            },
+        }
+    }
+}
+
 pub fn peek_backdrop(
     treatment: &WindowTreatment,
     active: bool,
@@ -189,7 +292,7 @@ pub fn peek_backdrop(
     let focus = [panel.x + panel.w / 2.0, panel.y + panel.h / 2.0];
     let spec = backdrop_spec_sized(treatment, active, window, focus);
     let window_gradients = backdrop_gradients(treatment, window);
-    let gradients = if let Some(raster) = art_cut {
+    let mut gradients = if let Some(raster) = art_cut {
         BackdropGradients {
             raster: Some(raster),
             cross_fade: None,
@@ -219,6 +322,7 @@ pub fn peek_backdrop(
     } else {
         window_gradients
     };
+    let art_raster = gradients.raster.take();
     let material = if treatment.dark {
         DARK_BACKDROP_MATERIAL
     } else {
@@ -230,15 +334,8 @@ pub fn peek_backdrop(
         layers: VisualEffectLayers {
             tint: Some(spec.base_tint),
             gradients: BackdropGradients {
-                raster: gradients.raster.clone(),
-                cross_fade: None,
-                base: gradients
-                    .base
-                    .map(|gradient| reframe(&gradient, window, panel)),
-                overlay: gradients
-                    .overlay
-                    .map(|gradient| reframe(&gradient, window, panel)),
-                opacity: gradients.opacity,
+                raster: art_raster,
+                ..reframe_gradients(gradients, window, panel)
             },
             grain: (spec.grain_intensity > 0.0).then_some(GrainLayer {
                 texture: spec.grain_texture,
@@ -293,7 +390,24 @@ fn gradient_points(angle: f32, [width, height]: [f32; 2]) -> ([f32; 2], [f32; 2]
     )
 }
 
-pub fn reframe(
+pub(crate) fn reframe_gradients(
+    gradients: BackdropGradients,
+    frame: [f32; 2],
+    area: Rect,
+) -> BackdropGradients {
+    let project = |gradient| reframe(&gradient, frame, area);
+    BackdropGradients {
+        raster: gradients
+            .raster
+            .and_then(|raster| crate::theme_mesh::cropped(&raster, panel_span(frame, area))),
+        cross_fade: None,
+        base: gradients.base.map(project),
+        overlay: gradients.overlay.map(project),
+        opacity: gradients.opacity,
+    }
+}
+
+fn reframe(
     gradient: &BackdropGradient,
     [width, height]: [f32; 2],
     panel: Rect,
@@ -330,6 +444,35 @@ mod tests {
     use super::*;
     use ardia_theme::{ProfileColor, Theme, ThemeFamily};
     use gpui::Rgba;
+
+    #[test]
+    fn the_floating_sidebar_casts_its_token_shadow_at_the_theme_panel_opacity() {
+        let state = ardia_state::BrowserState::from_session(
+            ardia_state::persistence::session::SessionData::fresh(
+                ardia_state::persistence::session::LoadOptions::default(),
+            ),
+            0,
+        );
+        for appearance in [gpui::WindowAppearance::Light, gpui::WindowAppearance::Dark] {
+            let look = Look::new(&state, "missing", appearance);
+            let level = ardia_theme::tokens::shadow::FLOATING_SIDEBAR;
+            let shadows = panel_shadow(&look);
+            assert_eq!(shadows.len(), 1);
+            assert_eq!(
+                shadows[0].blur_radius,
+                gpui::px(level.radius * crate::scale::current())
+            );
+            assert_eq!(
+                shadows[0].offset.y,
+                gpui::px(level.offset[1] * crate::scale::current())
+            );
+            assert!(
+                (shadows[0].color.a - look.theme.roles.panel_shadow_opacity).abs() < 1e-4,
+                "{appearance:?}"
+            );
+            assert!((level.opacity(look.dark) - shadows[0].color.a).abs() < 1e-4);
+        }
+    }
 
     #[test]
     fn a_hover_card_backdrop_frames_its_measured_bounds_and_falls_back_to_its_origin() {
