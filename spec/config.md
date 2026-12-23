@@ -78,7 +78,8 @@ Ardia never creates the folder. `ardia config init` does, or the user does.
   key shortcut (setting one never takes the other), runs only on the Mac for now, and is what Settings › Shortcuts
   records when you press the middle or a side button over a shortcut field.
 - `dragWindowFromAnySite` (`false`) lets a drag on a blank part of the top 54 pt of any http or https page move the
-  window on the Mac, whatever the page frame is. Off, that works only on borderless pages and plain layout elements.
+  window on the Mac, whatever the page frame is. Off, that works only on plain layout elements, and only when the
+  page frame is under 8 pt, too thin to grab above the window's own resize edge.
   Links, buttons, text, images and anything the page drags or listens to for the mouse keep the press.
 - `slidingTabHighlight` (`false`) slides the selected tab's highlight to the tab you switch to, in the sidebar and in
   tabs across the top. Off, it appears there at once. Reduce Motion always turns it off.
