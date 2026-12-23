@@ -863,6 +863,13 @@ impl AppCoordinator {
         }
         if matches!(event, EngineEvent::LoadingChanged { loading: false, .. }) {
             self.flush_deferred_visit(&tab, None);
+            self.space_behind_page_loaded(&tab);
+        }
+        if matches!(
+            event,
+            EngineEvent::ProgressChanged { .. } | EngineEvent::TitleChanged { .. }
+        ) {
+            self.check_space_behind(&tab);
         }
         if matches!(event, EngineEvent::LoadingChanged { loading: false, .. })
             && cfg!(target_os = "macos")
@@ -1694,6 +1701,7 @@ impl AppCoordinator {
                     self.clear_recorded_visit(&tab);
                     self.mark_page_theme_stale(&tab);
                     self.capture_document_committed(&tab);
+                    self.space_behind_document_changed(&tab);
                     self.ask_to_refocus_page(&tab);
                 }
             }

@@ -691,6 +691,7 @@ pub struct AppCoordinator {
     pub(crate) plugin_ui: Arc<crate::plugins::v3::ui::ChannelSink>,
     pub(crate) user_scripts: Mutex<Option<Arc<crate::user_scripts::UserScripts>>>,
     pub(crate) site_boosts: crate::site_boosts::SiteBoosts,
+    pub(crate) space_behind: crate::space_behind::SpaceBehind,
     #[cfg(any(unix, windows))]
     control_socket: Mutex<ControlSocketSlot>,
     #[cfg(any(unix, windows))]
@@ -815,6 +816,7 @@ impl AppCoordinator {
             plugin_ui: Arc::default(),
             user_scripts: Mutex::new(None),
             site_boosts: Default::default(),
+            space_behind: Default::default(),
             #[cfg(any(unix, windows))]
             control_socket: Mutex::new(ControlSocketSlot::default()),
             #[cfg(any(unix, windows))]
@@ -1312,6 +1314,7 @@ impl AppCoordinator {
             previous.shutdown();
         }
         self.start_site_boosts(&manager);
+        self.watch_space_behind();
         let safe_mode = crate::plugins::v3::launch_safe_mode(self, &manager, data_dir);
         crate::plugins::v3::start_in_background(&manager, safe_mode);
     }
