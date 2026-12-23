@@ -24,7 +24,7 @@ const PAINTER: &str = include_str!("../assets/boosts/page_paint.js");
 #[derive(Default)]
 pub struct SiteBoosts {
     kept: Mutex<Option<Arc<Boosts>>>,
-    set: Mutex<ScriptSet>,
+    pub(crate) set: Mutex<ScriptSet>,
     pages: Mutex<Option<Arc<Pillars>>>,
     edits: Arc<AtomicU64>,
     unsaved: AtomicBool,

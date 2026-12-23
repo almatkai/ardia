@@ -1,5 +1,6 @@
 pub mod air_traffic;
 pub mod bookmarks;
+pub mod boosts;
 pub mod cascade;
 pub mod challenge;
 pub mod devtools;

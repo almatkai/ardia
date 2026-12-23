@@ -981,6 +981,10 @@ mod tests {
             "settings.get",
             "extensions.install",
             "downloads.open",
+            "boosts.list",
+            "boosts.get",
+            "boosts.set",
+            "boosts.remove",
         ]
         .iter()
         .chain(PAGE_METHODS)

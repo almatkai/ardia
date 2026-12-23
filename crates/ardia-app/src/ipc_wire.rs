@@ -279,7 +279,7 @@ pub(crate) fn socket_call_field(method: &str) -> &'static str {
         "history" => "cli_socket_calls_history",
         "downloads" => "cli_socket_calls_downloads",
         "settings" | "search" => "cli_socket_calls_settings",
-        "sites" => "cli_socket_calls_sites",
+        "sites" | "boosts" => "cli_socket_calls_sites",
         "extensions" => "cli_socket_calls_extensions",
         "plugins" => "cli_socket_calls_plugins",
         "media" => "cli_socket_calls_media",
