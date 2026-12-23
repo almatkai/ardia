@@ -78,7 +78,7 @@ pub(super) fn shoot_the_tab_switcher_across_spaces() {
             let home = titled_tabs(host, window, 3);
             host.dispatch(Action::CreateProfile {
                 name: "Work".into(),
-                color: Some(ardia_theme::ProfileColor::Green.into()),
+                color: Some(ardia_theme::ProfileColor::Green),
                 icon: Some("symbol:briefcase".into()),
             });
             let work = host.store().snapshot().profile_order[1].clone();
