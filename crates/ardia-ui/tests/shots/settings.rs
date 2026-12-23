@@ -463,32 +463,3 @@ pub(super) fn film_the_space_look_cards_in_appearance() {
         }
     }
 }
-
-pub(super) fn film_the_page_color_cards_in_appearance() {
-    for appearance in ["dark", "light"] {
-        let mut shot = Shot::settings(
-            Pane::Appearance,
-            SettingsPatch::new().set("appearance", appearance),
-            |_| {},
-        );
-        let (top, height) = reveal(&mut shot, "setting:appearance.pageColorTheme");
-        let (top, height) = (top + 60, height - 150);
-        let mut n = 0;
-        let frame = |shot: &mut Shot, n: &mut usize| {
-            shot.cx.advance_clock(std::time::Duration::from_millis(80));
-            shot.settle();
-            shot.save(&format!("page-colors-{appearance}-{:03}", *n), top, height);
-            *n += 1;
-        };
-        for _ in 0..55 {
-            frame(&mut shot, &mut n);
-        }
-        let at = bounds_of(&mut shot, "card:appearance.pageColorTheme:true").center();
-        click(&mut shot, at, 1);
-        shot.settle();
-        assert!(shot.host.store().snapshot().settings.page_color_theme);
-        for _ in 0..55 {
-            frame(&mut shot, &mut n);
-        }
-    }
-}

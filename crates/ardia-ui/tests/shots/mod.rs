@@ -520,10 +520,6 @@ pub fn main() {
             settings::film_the_space_look_cards_in_appearance,
         ),
         (
-            "page-color-settings",
-            settings::film_the_page_color_cards_in_appearance,
-        ),
-        (
             "adaptive-dark-settings",
             site_controls::shoot_adaptive_dark_mode_in_appearance_settings,
         ),

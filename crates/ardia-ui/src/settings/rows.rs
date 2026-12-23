@@ -578,14 +578,6 @@ pub const AFTER_CLOSING_ACROSS: Cards = &[
         "Goes back to the tab you used before, like Arc.",
     ),
 ];
-const PAGE_COLORS: Cards = &[
-    ("false", "Space's own colors", "The theme you picked stays."),
-    (
-        "true",
-        "Colors of the page",
-        "The space takes on the open page's colors.",
-    ),
-];
 const SPACE_LOOK: Cards = &[
     (
         "true",
@@ -804,6 +796,9 @@ pub const ROWS: &[Row] = &[
     row("profiles.passwordManager", Profiles, "Passwords and autofill", "Password manager", Control::Custom(C::PasswordManager))
         .says("Ardia's own, a plugin, or none for an extension.")
         .keys("password manager passwords app passkeys verification codes"),
+    row("profiles.passkeySignInBrowser", Profiles, "Passwords and autofill", "Passkey sign-in browser", Control::Custom(C::PasskeySignInBrowser))
+        .explains("Sign In with this browser opens the site in its small window, where its passkeys and Touch ID work, and brings the sign-in back to Ardia. Only browsers Apple lets use passkeys are listed; Safari and Arc can't hand a sign-in over.")
+        .keys("passkeys passkey touch id face id icloud keychain webauthn sign in with chrome brave edge another browser login account security key"),
     row("profiles.offerToSavePasswords", Profiles, "Passwords and autofill", "Save and fill passwords", Control::Custom(C::ProfileFlag(Flag::PasswordsOffered)))
         .says("Offers to save logins and fills saved ones.")
         .keys("password manager logins credentials keychain"),
@@ -1019,9 +1014,6 @@ pub const ROWS: &[Row] = &[
         .keys("adaptive dark mode dark websites dark pages force dark dark reader night mode invert darken web content safari color scheme"),
     row("appearance.spaceLookFollowsProfile", Appearance, "Look", "Switching profiles in a space", CardChoice("spaceLookFollowsProfile", SPACE_LOOK))
         .keys("space look follows across profiles person name icon theme color style settings shared same one style every profile switch"),
-    row("appearance.pageColorTheme", Appearance, "Look", "Space colors", CardChoice("pageColorTheme", PAGE_COLORS))
-        .explains("Ardia looks at the page once it loads and picks its strongest colors. Private windows keep their look.")
-        .keys("dynamic theme page colors adaptive color from website content poster tint sidebar matches page colour chameleon"),
     row("appearance.interfaceStyle", Appearance, "Look", "Interface style", CardChoice("interfaceStyle", STYLES))
         .says("Glass uses Liquid Glass. Classic is flat, like Dia.")
         .keys("liquid glass glass classic flat translucent transparency glow frosted")

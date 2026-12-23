@@ -1,7 +1,10 @@
 use std::collections::{HashSet, VecDeque};
 
-use super::{Ask, ONCE_CHOICES, ONLY_ONCE, Outcome, REMEMBER_CHOICES, WHAT_IT_CAN_DO};
-use crate::control_peer::plain;
+use super::{
+    Ask, FOR_OTHERS_CHOICES, ONCE_CHOICES, ONLY_ONCE, Outcome, REMEMBER_CHOICES, RUNS_OTHERS,
+    WHAT_IT_CAN_DO,
+};
+use crate::control_peer::{is_for_others_key, plain};
 
 const CONTROLS: &[(char, char)] = &[
     ('\u{0000}', '\u{001f}'),
@@ -36,6 +39,7 @@ pub struct Question {
     pub path: String,
     pub identifier: String,
     pub remember: bool,
+    pub for_others: bool,
     pub deadline: f64,
     pub(crate) asked_under: crate::counted::Carried,
 }
@@ -59,13 +63,16 @@ impl Question {
                 .map(|i| plain(i, 120))
                 .unwrap_or_default(),
             remember: ask.key.is_some(),
+            for_others: ask.key.as_deref().is_some_and(is_for_others_key),
             deadline: ask.deadline,
             asked_under: ask.asked_under.clone(),
         }
     }
 
     pub fn choices(&self) -> &'static [(&'static str, Outcome)] {
-        if self.remember {
+        if self.for_others {
+            FOR_OTHERS_CHOICES
+        } else if self.remember {
             REMEMBER_CHOICES
         } else {
             ONCE_CHOICES
@@ -93,7 +100,9 @@ impl Question {
             format!("{who}\n{path}")
         };
         let mut lines = vec![who, WHAT_IT_CAN_DO.to_owned()];
-        if !self.remember {
+        if self.for_others {
+            lines.push(RUNS_OTHERS.to_owned());
+        } else if !self.remember {
             lines.push(ONLY_ONCE.to_owned());
         }
         lines.join("\n\n")

@@ -1339,13 +1339,13 @@
   "synced": true
  },
  {
-  "key": "pageColorTheme",
+  "key": "passkeySignInBrowser",
   "schema": {
-   "type": "boolean"
+   "type": "string"
   },
-  "default": false,
+  "default": "auto",
   "writable": true,
-  "synced": true
+  "synced": false
  },
  {
   "key": "adaptiveDarkModeSites",

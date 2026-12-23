@@ -271,6 +271,12 @@ impl AppCoordinator {
                     .map(|()| CommandOutcome::Ran)
             }
             Command::EmailPageLocation => self.email_page_location(&need_tab()?),
+            Command::SignInWithBrowser => {
+                let aimed = arg
+                    .map(TabId::new)
+                    .filter(|aimed| state.tab(aimed.as_str()).is_some());
+                self.sign_in_with_browser(&aimed.map_or_else(need_tab, Ok)?)
+            }
             Command::TaskManager => self.chrome_command(window, IDC_TASK_MANAGER),
             Command::CaretBrowsing => self.chrome_command(window, IDC_CARET_BROWSING_TOGGLE),
             Command::Cast => {

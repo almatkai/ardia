@@ -112,7 +112,7 @@ mod tests {
 
     #[test]
     fn the_desktop_prompt_offers_the_mac_choices_with_the_last_one_as_cancel() {
-        for remember in [true, false] {
+        for (remember, for_others) in [(true, false), (false, false), (true, true)] {
             let question = Question {
                 ask: 1,
                 name: "ardia".into(),
@@ -120,6 +120,7 @@ mod tests {
                 path: "/usr/bin/ardia".into(),
                 identifier: "ardia".into(),
                 remember,
+                for_others,
                 deadline: 0.0,
                 asked_under: crate::counted::carried(),
             };

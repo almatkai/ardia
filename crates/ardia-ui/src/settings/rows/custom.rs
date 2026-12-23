@@ -8,6 +8,7 @@ pub enum Custom {
     Version,
     OfficialPlugins,
     PasswordManager,
+    PasskeySignInBrowser,
     AutoUpdate,
     UpdateChannel,
     ShareDiagnostics,

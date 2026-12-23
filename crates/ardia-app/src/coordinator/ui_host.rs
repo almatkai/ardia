@@ -176,6 +176,14 @@ impl UiHost for AppCoordinator {
         self.open_little_ardia_from_search(url);
     }
 
+    fn passkey_sign_in_browser(&self) -> Option<String> {
+        self.passkey_sign_in_browser_name()
+    }
+
+    fn passkey_sign_in_choices(&self) -> Vec<(String, String)> {
+        AppCoordinator::passkey_sign_in_choices(self)
+    }
+
     fn page_engine_command(&self, command: ardia_ui::host::PageEngineCommand) {
         use ardia_ui::host::PageEngineCommand;
         match command {
@@ -371,6 +379,7 @@ impl UiHost for AppCoordinator {
             || self.busy_toast_command(command)
             || self.quote_link_command(command)
             || self.capture_toast_command(command)
+            || self.passkey_sign_in_toast_command(command)
     }
 
     fn toast_copied_url(&self, tab: TabId, message: String) -> bool {

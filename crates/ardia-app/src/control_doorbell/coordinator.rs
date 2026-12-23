@@ -230,9 +230,12 @@ impl AppCoordinator {
             ardia_telemetry::counts::count("cli_socket_approvals_undone");
             undo(orphan);
         }
-        let refresh = ended
-            .iter()
-            .any(|e| matches!(e.outcome, Outcome::HalfHour | Outcome::Always));
+        let refresh = ended.iter().any(|e| {
+            matches!(
+                e.outcome,
+                Outcome::HalfHour | Outcome::Hour | Outcome::Always
+            )
+        });
         self.deliver(&gate, ended);
         if refresh {
             self.post(|me| me.refresh_settings_values(vec![SettingsQuery::ControlApprovals]));

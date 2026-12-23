@@ -16,7 +16,6 @@ mod leaving_key;
 pub(crate) mod memo;
 pub mod mini_window;
 mod navigation;
-pub mod page_color_previews;
 pub mod panes;
 pub(crate) mod people;
 mod platform_rows;

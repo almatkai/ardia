@@ -109,7 +109,7 @@ pub const CONFIG_SETTING_KEYS: &[&str] = &[
     "appearance",
     "adaptiveDarkMode",
     "adaptiveDarkModeSites",
-    "pageColorTheme",
+    "passkeySignInBrowser",
     "people",
     "peopleFavoritesShared",
     "spaceTabsFollowProfile",

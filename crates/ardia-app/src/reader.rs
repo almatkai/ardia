@@ -251,6 +251,10 @@ impl AppCoordinator {
         if webkit {
             titles.push(("togglePageEngine", "Open Page in Chromium"));
         }
+        self.refresh_passkey_sign_in_browsers();
+        if let Some(browser) = crate::passkey_sign_in::chosen_in(state) {
+            titles.push(("signInWithBrowser", browser.menu_title));
+        }
         if let Some(tab) = page {
             let mute = ardia_state::mute::mute_state(state, tab);
             if mute.is_some() {

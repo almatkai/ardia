@@ -6,7 +6,9 @@ use std::time::Duration;
 use parking_lot::Mutex;
 
 use crate::control_approvals::StoredApproval;
-use crate::control_peer::{ControlPeer, HALF_HOUR_SECONDS, PeerToken, Policy};
+use crate::control_peer::{
+    ControlPeer, HALF_HOUR_SECONDS, HOUR_SECONDS, PeerToken, Policy, is_for_others_key,
+};
 use crate::coordinator::AppCoordinator;
 
 mod coordinator;
@@ -38,6 +40,12 @@ pub const REMEMBER_CHOICES: &[(&str, Outcome)] = &[
     ("Always Allow", Outcome::Always),
     ("Don't Allow", Outcome::Deny),
 ];
+pub const RUNS_OTHERS: &str = "This program runs whatever it is given, so while it is allowed, anything it runs can control Ardia. It can be allowed for an hour at most.";
+pub const FOR_OTHERS_CHOICES: &[(&str, Outcome)] = &[
+    ("Allow Once", Outcome::Once),
+    ("Allow for 1 Hour", Outcome::Hour),
+    ("Don't Allow", Outcome::Deny),
+];
 pub const ONCE_CHOICES: &[(&str, Outcome)] = &[
     ("Allow Once", Outcome::Once),
     ("Don't Allow", Outcome::Deny),
@@ -47,6 +55,7 @@ pub const ONCE_CHOICES: &[(&str, Outcome)] = &[
 pub enum Outcome {
     Once,
     HalfHour,
+    Hour,
     Always,
     Deny,
     Unshown,
@@ -63,6 +72,7 @@ pub fn doorbell_outcome_field(outcome: Outcome) -> Option<&'static str> {
     Some(match outcome {
         Outcome::Once => "cli_socket_doorbell_once",
         Outcome::HalfHour => "cli_socket_doorbell_half_hour",
+        Outcome::Hour => "cli_socket_doorbell_hour",
         Outcome::Always => "cli_socket_doorbell_always",
         Outcome::Deny => "cli_socket_doorbell_deny",
         Outcome::Unshown => "cli_socket_doorbell_unshown",
@@ -72,6 +82,22 @@ pub fn doorbell_outcome_field(outcome: Outcome) -> Option<&'static str> {
         Outcome::Unsaved => "cli_socket_doorbell_unsaved",
         Outcome::Full | Outcome::Quiet | Outcome::Off => return None,
     })
+}
+
+pub fn choices_for(key: Option<&str>) -> &'static [(&'static str, Outcome)] {
+    match key {
+        Some(key) if is_for_others_key(key) => FOR_OTHERS_CHOICES,
+        Some(_) => REMEMBER_CHOICES,
+        None => ONCE_CHOICES,
+    }
+}
+
+fn until_after(outcome: Outcome, now: f64) -> Option<f64> {
+    match outcome {
+        Outcome::HalfHour => Some(now + HALF_HOUR_SECONDS),
+        Outcome::Hour => Some(now + HOUR_SECONDS),
+        _ => None,
+    }
 }
 
 pub fn refusal(outcome: Outcome) -> &'static str {
@@ -218,11 +244,12 @@ impl Doorbell {
         save: impl FnOnce(StoredApproval) -> bool,
     ) -> (bool, Vec<Ended>) {
         let mut out = Vec::new();
-        let answerable = matches!(
-            outcome,
-            Outcome::Once | Outcome::HalfHour | Outcome::Always | Outcome::Deny | Outcome::Unshown
-        );
-        let Some(ask) = self.asks.get(&id).cloned().filter(|_| answerable) else {
+        let Some(ask) = self.asks.get(&id).cloned().filter(|ask| {
+            outcome == Outcome::Unshown
+                || choices_for(ask.key.as_deref())
+                    .iter()
+                    .any(|(_, offered)| *offered == outcome)
+        }) else {
             return (false, out);
         };
         if ask.connections.is_empty() || !alive(&ask.token) {
@@ -250,7 +277,7 @@ impl Doorbell {
             }
             _ => {}
         }
-        let until = (outcome == Outcome::HalfHour).then_some(now + HALF_HOUR_SECONDS);
+        let until = until_after(outcome, now);
         let saved = ask
             .key
             .as_deref()
@@ -294,7 +321,7 @@ impl Doorbell {
         now: f64,
         alive: impl Fn(&PeerToken) -> bool,
     ) -> Option<StoredApproval> {
-        if !matches!(outcome, Outcome::HalfHour | Outcome::Always) {
+        if !matches!(outcome, Outcome::HalfHour | Outcome::Hour | Outcome::Always) {
             return None;
         }
         let ask = self
@@ -302,7 +329,13 @@ impl Doorbell {
             .get(&id)
             .filter(|a| a.deadline > now && !a.connections.is_empty() && alive(&a.token))?;
         let key = ask.key.as_deref()?;
-        let until = (outcome == Outcome::HalfHour).then_some(now + HALF_HOUR_SECONDS);
+        if !choices_for(Some(key))
+            .iter()
+            .any(|(_, offered)| *offered == outcome)
+        {
+            return None;
+        }
+        let until = until_after(outcome, now);
         Some(ask.peer.approval(key, now, until))
     }
 

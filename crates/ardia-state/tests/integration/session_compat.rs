@@ -47,8 +47,8 @@ fn launch_stamped(doc: &Value, state: &ardia_state::state::BrowserState) -> Valu
             .entry("spaceLookFollowsProfile")
             .or_insert_with(|| json!(true));
         settings
-            .entry("pageColorTheme")
-            .or_insert_with(|| json!(false));
+            .entry("passkeySignInBrowser")
+            .or_insert_with(|| json!("auto"));
         for (key, value) in [
             ("pipCaptionSize", json!(100)),
             ("pipCaptionOpacity", json!(76)),

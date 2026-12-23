@@ -8,10 +8,18 @@ usage="usage: scripts/ardios-release.sh <main|nightly> [--publish] [--notes <fil
   Nothing leaves this Mac without --publish. With it, the DMG and the update zip go to the GitHub release
   ardios-v<version> on ARDIOS_REPO (a prerelease for a nightly), appcast.xml replaces the one on the
   ARDIOS_FEED_TAG release the app reads, and ardios.env is committed and pushed with the new version.
+  --publish runs only on the open release branch for that version, release/ardios-<x.y.z>, at origin's
+  tip (scripts/ardios-release-branch.sh).
   The update key is the Sparkle EdDSA key stored in the login keychain under ARDIOS_KEY_ACCOUNT
   (made once with generate_keys --account <account>); its public half is ARDIOS_PUBLIC_ED_KEY.
   Environment: ARDIACORE_FRAMEWORK picks the Chromium Framework to bundle (default: the newest cached
-  engine); ARDIOS_ALLOW_DIRTY=1 builds uncommitted changes (never with --publish)."
+  engine); ARDIOS_ALLOW_DIRTY=1 builds uncommitted changes (never with --publish).
+  Signing: ad hoc unless ARDIOS_SIGN_IDENTITY (a Developer ID Application identity in the keychain) and
+  ARDIOS_PROVISIONING_PROFILE (the Developer ID profile for dev.ardia.browser) are both set. Then
+  scripts/ardios-sign.sh signs, notarizes and staples the app, the DMG is signed and notarized too, and a
+  profile granting com.apple.developer.web-browser.public-key-credential turns on iCloud Keychain passkeys.
+  ARDIOS_NOTARY_PROFILE names the notarytool keychain profile (default ardios); ARDIOS_NOTARIZE=0 skips
+  notarization for a local build (never with --publish)."
 
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 die() { echo "error: $*" >&2; exit 1; }
@@ -70,6 +78,20 @@ dist="$root/dist/ardios/$version"
 commit="$(git -C "$root" rev-parse HEAD)"
 
 [ "$(uname -m)" = arm64 ] || die "Ardios builds for Apple Silicon on an Apple Silicon Mac"
+sign_identity="${ARDIOS_SIGN_IDENTITY:-}"
+provisioning_profile="${ARDIOS_PROVISIONING_PROFILE:-}"
+developer_id=0
+if [ -n "$sign_identity" ] || [ -n "$provisioning_profile" ]; then
+  [ -n "$sign_identity" ] && [ -n "$provisioning_profile" ] \
+    || die "Developer ID signing needs both ARDIOS_SIGN_IDENTITY and ARDIOS_PROVISIONING_PROFILE"
+  [ -f "$provisioning_profile" ] || die "no provisioning profile at $provisioning_profile"
+  identities="$(security find-identity -v -p codesigning)"
+  [[ "$identities" == *"$sign_identity"* ]] || die "the keychain has no signing identity '$sign_identity'"
+  [[ "$sign_identity" =~ ^[0-9A-F]{40}$ || "$sign_identity" == "Developer ID Application:"* ]] \
+    || die "ARDIOS_SIGN_IDENTITY must be a Developer ID Application identity (its name or SHA-1)"
+  [ "$publish" = 0 ] || [ "${ARDIOS_NOTARIZE:-1}" != 0 ] || die "a published Ardios is notarized: drop ARDIOS_NOTARIZE=0"
+  developer_id=1
+fi
 dirty="$(git -C "$root" status --porcelain --untracked-files=no)"
 if [ -n "$dirty" ]; then
   [ "$publish" = 0 ] && [ "${ARDIOS_ALLOW_DIRTY:-0}" = 1 ] || { echo "$dirty" >&2; die "commit these first: a release builds a commit"; }
@@ -79,6 +101,15 @@ if [ "$publish" = 1 ]; then
   gh auth status >/dev/null 2>&1 || die "gh isn't signed in: run gh auth login"
   git -C "$root" fetch -q origin
   [ -n "$(git -C "$root" branch -r --contains "$commit" 2>/dev/null)" ] || die "push $commit first: the release tag points at it on GitHub"
+  release_branch="$(python3 -I "$root/scripts/ardios-release-train.py" branch "$version")"
+  on_branch="$(git -C "$root" symbolic-ref --quiet --short HEAD || true)"
+  [ "$on_branch" = "$release_branch" ] \
+    || die "Ardios $version ships only from $release_branch, and this is ${on_branch:-a detached HEAD} (.agents/skills/ardios-release-train/SKILL.md)"
+  open_branch="$("$root/scripts/ardios-release-branch.sh" current)" || exit 1
+  [ "$open_branch" = "$release_branch" ] \
+    || die "the open release branch is $open_branch, not $release_branch: releases go out in version order"
+  [ "$(git -C "$root" rev-parse "origin/$release_branch")" = "$commit" ] \
+    || die "$release_branch here isn't origin's tip: pull or push it first, so the release carries everything merged into it"
   if gh release view "$tag" -R "$ARDIOS_REPO" >/dev/null 2>&1; then die "$tag is already released"; fi
 fi
 
@@ -138,9 +169,14 @@ put ACReleaseNotesURL -string "https://github.com/$ARDIOS_REPO/releases"
 put ACFeedbackURL -string "https://github.com/$ARDIOS_REPO/issues/new?body=%s"
 plutil -lint -s "$plist" || die "Info.plist doesn't read"
 
-say "Sign ad hoc"
-codesign --force --deep --sign - "$app" > "$dist/codesign.log" 2>&1 || { cat "$dist/codesign.log" >&2; die "signing failed"; }
-codesign --verify --deep --strict "$app" || die "the signed app doesn't verify"
+if [ "$developer_id" = 1 ]; then
+  say "Sign with Developer ID"
+  "$root/scripts/ardios-sign.sh" "$app" "$dist/signing" "$sign_identity" "$provisioning_profile"
+else
+  say "Sign ad hoc"
+  codesign --force --deep --sign - "$app" > "$dist/codesign.log" 2>&1 || { cat "$dist/codesign.log" >&2; die "signing failed"; }
+  codesign --verify --deep --strict "$app" || die "the signed app doesn't verify"
+fi
 
 say "Zip and sign the update"
 zip="$dist/$stem.zip"
@@ -154,6 +190,14 @@ shasum -a 256 "$zip" | awk '{ print $1 }' > "$dist/$stem.zip.sha256"
 say "Disk image"
 dmg="$dist/$stem.dmg"
 "$root/scripts/ardios-dmg.sh" "$app" "$dmg" > /dev/null
+if [ "$developer_id" = 1 ]; then
+  . "$root/scripts/release/lib.sh"
+  sign_as "$sign_identity" "$dmg" > /dev/null
+  if [ "${ARDIOS_NOTARIZE:-1}" != 0 ]; then
+    NOTARY_PROFILE="${ARDIOS_NOTARY_PROFILE:-ardios}" "$root/scripts/release/notarize.sh" "$dmg" "$dist/signing" \
+      > "$dist/signing/notarize-dmg.log" 2>&1 || { tail -20 "$dist/signing/notarize-dmg.log" >&2; die "the DMG's notarization failed"; }
+  fi
+fi
 shasum -a 256 "$dmg" | awk '{ print $1 }' > "$dmg.sha256"
 
 say "Install guide"
@@ -227,7 +271,11 @@ else
     fi
     echo
     echo "## First install"
-    echo "Download \`$stem.dmg\`, open it and drag Ardios onto the Applications folder. Ardios isn't signed by Apple yet, so macOS asks once: the step-by-step guide with pictures is \`$guide_name\` below."
+    if [ "$developer_id" = 1 ]; then
+      echo "Download \`$stem.dmg\`, open it and drag Ardios onto the Applications folder. Ardios is signed with Developer ID and notarized by Apple, so it opens like any other app."
+    else
+      echo "Download \`$stem.dmg\`, open it and drag Ardios onto the Applications folder. Ardios isn't signed by Apple yet, so macOS asks once: the step-by-step guide with pictures is \`$guide_name\` below."
+    fi
     echo
     echo "After that, Ardios updates itself: Ardios › Check for Updates."
     echo
@@ -258,5 +306,8 @@ sed -i '' -e "s/^ARDIOS_VERSION=.*/ARDIOS_VERSION=$version/" -e "s/^ARDIOS_BUILD
 git -C "$root" add "$env_file"
 git -C "$root" commit -q -m "chore(ardios): release $version (build $build)"
 git -C "$root" push -q origin HEAD
+say "Clean up the build: its files are on GitHub now"
+rm -rf "$dist"
+python3 -I "$root/scripts/agent/sweep-targets.py" --repo "$root" --only "$root" --idle-hours 0 || true
 say "Released Ardios $version: https://github.com/$ARDIOS_REPO/releases/tag/$tag"
 say "Windows: on a Windows PC, git pull and run scripts/ardios-release-windows.ps1 -Publish to add its installer and update feed"

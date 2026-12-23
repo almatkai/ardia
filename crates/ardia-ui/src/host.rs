@@ -1314,6 +1314,14 @@ pub trait UiHost: Send + Sync + 'static {
         let _ = command;
     }
 
+    fn passkey_sign_in_browser(&self) -> Option<String> {
+        None
+    }
+
+    fn passkey_sign_in_choices(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
     fn retiring_page(&self, tab_id: TabId) -> Option<RetiringPage> {
         let _ = tab_id;
         None

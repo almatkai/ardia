@@ -1207,7 +1207,13 @@ impl BrowserWindowView {
             } else if switched {
                 Some(crate::window::backdrop::CROSS_FADE)
             } else if page_recolored {
-                Some(crate::window::backdrop::PAGE_COLOR_FADE)
+                Some(
+                    self.state
+                        .page_colors(self.window_id.as_str())
+                        .map_or(crate::window::backdrop::PAGE_COLOR_FADE, |tuning| {
+                            tuning.fade()
+                        }),
+                )
             } else {
                 None
             };

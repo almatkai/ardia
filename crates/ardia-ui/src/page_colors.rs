@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use ardia_state::BrowserState;
 use ardia_state::TabId;
-use ardia_state::windows::WindowKind;
 
 pub const FIRST_LOOK: Duration = Duration::from_millis(600);
 pub const SECOND_LOOK: Duration = Duration::from_millis(2400);
@@ -16,13 +15,7 @@ thread_local! {
 }
 
 pub fn wanted(state: &BrowserState, window: &str) -> Option<TabId> {
-    if !state.settings.page_color_theme {
-        return None;
-    }
-    let w = state.window(window)?;
-    if w.kind == WindowKind::Incognito || w.profile_id.is_incognito() {
-        return None;
-    }
+    state.page_colors(window)?;
     let tab = state.active_tab(window)?;
     if tab.url.is_empty() || tab.live.loading {
         return None;

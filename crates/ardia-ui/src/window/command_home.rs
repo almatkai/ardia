@@ -34,6 +34,7 @@ pub fn home_on(platform: ardia_state::platform::Platform, command: Command) -> C
         | TaskManager
         | CaretBrowsing
         | EmailPageLocation
+        | SignInWithBrowser
         | MinimizeAll
         | ArrangeInFront
         | CaptureVisiblePage

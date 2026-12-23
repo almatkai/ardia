@@ -150,6 +150,7 @@ pub struct ProfileTheme {
     pub look: ThemeLook,
     pub mode: ThemeMode,
     pub dark: Option<ThemeLook>,
+    pub page_colors: Option<crate::page_palette::PageColors>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -585,6 +586,9 @@ impl ProfileTheme {
             look,
             mode,
             dark: fields.get("dark").and_then(ThemeLook::sanitize),
+            page_colors: fields
+                .get("pageColors")
+                .and_then(crate::page_palette::PageColors::sanitize),
         })
     }
 
@@ -602,6 +606,9 @@ impl ProfileTheme {
         );
         if let Some(dark) = &self.dark {
             out.insert("dark".into(), dark.to_value());
+        }
+        if let Some(page_colors) = &self.page_colors {
+            out.insert("pageColors".into(), page_colors.to_value());
         }
         Value::Object(out)
     }
@@ -633,6 +640,7 @@ impl ProfileTheme {
             },
             mode: ThemeMode::Auto,
             dark: None,
+            page_colors: None,
         }
     }
 
@@ -650,11 +658,13 @@ impl ProfileTheme {
                 look: dark_look.clone(),
                 mode: self.mode,
                 dark: None,
+                page_colors: self.page_colors,
             },
             _ => ProfileTheme {
                 look: self.look.clone(),
                 mode: self.mode,
                 dark: None,
+                page_colors: self.page_colors,
             },
         }
     }
@@ -2010,6 +2020,7 @@ mod tests {
         assert!(deep.readable_dark(true));
         assert!(!deep.readable_dark(false) || deep.luminance(false) < 0.2);
         let theme = ProfileTheme {
+            page_colors: None,
             look: bright,
             mode: ThemeMode::Auto,
             dark: None,
@@ -2046,6 +2057,7 @@ mod tests {
                 (ThemeMode::Auto, false),
             ] {
                 let custom = Arc::new(ProfileTheme {
+                    page_colors: None,
                     look: ThemeLook {
                         art: None,
                         stops: vec![ThemeStop {
@@ -2125,6 +2137,7 @@ mod tests {
     #[test]
     fn tinted_theme_swaps_palettes_on_a_light_custom_backdrop() {
         let bright = ProfileTheme {
+            page_colors: None,
             look: ThemeLook {
                 art: None,
                 stops: vec![ThemeStop {

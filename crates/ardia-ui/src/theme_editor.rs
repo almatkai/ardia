@@ -71,6 +71,7 @@ pub fn preset_starting_theme(swatch: RgbaColor) -> ProfileTheme {
         },
         mode: ThemeMode::Auto,
         dark: None,
+        page_colors: None,
     }
 }
 
@@ -93,7 +94,10 @@ pub fn same_look(a: &ThemeLook, b: &ThemeLook) -> bool {
 }
 
 pub fn is_untouched(theme: &ProfileTheme, start: &ProfileTheme) -> bool {
-    theme.dark.is_none() && theme.mode == start.mode && same_look(&theme.look, &start.look)
+    theme.dark.is_none()
+        && theme.mode == start.mode
+        && theme.page_colors == start.page_colors
+        && same_look(&theme.look, &start.look)
 }
 
 pub fn should_write_theme(

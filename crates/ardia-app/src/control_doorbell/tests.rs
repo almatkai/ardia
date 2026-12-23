@@ -93,6 +93,55 @@ fn the_prompt_copy_matches_the_old_doorbell() {
 }
 
 #[test]
+fn a_program_that_runs_others_can_be_allowed_for_an_hour_but_never_always() {
+    let python = ControlPeer {
+        signer: Signer::Apple,
+        ..peer("com.apple.python3")
+    };
+    let key = python.approval_key();
+    let mut bell = Doorbell::default();
+    let q = asked(bell.ring(1, &python, key.clone(), token(7), 100.0));
+    assert!(q.for_others);
+    assert_eq!(
+        q.titles(),
+        vec!["Allow Once", "Allow for 1 Hour", "Don't Allow"]
+    );
+    assert_eq!(q.cancel_choice(), 2);
+    assert!(q.message().ends_with(RUNS_OTHERS));
+    assert_eq!(
+        q.answer_for(PromptResult::Chose(Some(1))),
+        Some(Outcome::Hour)
+    );
+    for refused in [Outcome::Always, Outcome::HalfHour] {
+        assert_eq!(bell.approval_for(q.ask, refused, 101.0, |_| true), None);
+        let (ok, ended) = bell.answer(q.ask, refused, 101.0, |_| true, |_| true);
+        assert!(!ok && ended.is_empty(), "{refused:?}");
+    }
+    let mut saved = None;
+    let (ok, ended) = bell.answer(
+        q.ask,
+        Outcome::Hour,
+        110.0,
+        |_| true,
+        |a| {
+            saved = Some(a);
+            true
+        },
+    );
+    assert!(ok);
+    let saved = saved.expect("saved");
+    assert_eq!(Some(saved.key.clone()), key);
+    assert_eq!(saved.until, Some(110.0 + HOUR_SECONDS));
+    assert!(saved.live(110.0 + HOUR_SECONDS - 1.0));
+    assert!(!saved.live(110.0 + HOUR_SECONDS));
+    assert!(ended.iter().all(|e| e.admit && e.outcome == Outcome::Hour));
+    let normal = peer("agent");
+    let q = asked(bell.ring(2, &normal, normal.approval_key(), token(8), 200.0));
+    let (ok, _) = bell.answer(q.ask, Outcome::Hour, 201.0, |_| true, |_| true);
+    assert!(!ok, "a program Ardia can remember isn't offered an hour");
+}
+
+#[test]
 fn allowing_saves_with_the_old_expiry_and_admits_every_waiter() {
     let mut bell = Doorbell::default();
     let p = peer("agent");

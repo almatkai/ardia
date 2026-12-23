@@ -14,7 +14,7 @@ impl PeerSource for RealPeers {
 }
 
 #[test]
-fn macos_nc_reaching_the_socket_is_named_by_its_signature_and_only_ever_let_in_once() {
+fn macos_nc_reaching_the_socket_is_named_by_its_signature_and_never_always_allowed() {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let rig = Rig::new(Policy::default());
@@ -40,7 +40,7 @@ fn macos_nc_reaching_the_socket_is_named_by_its_signature_and_only_ever_let_in_o
     assert_eq!(question.name, "nc");
     assert_eq!(question.identifier, "com.apple.nc");
     assert_eq!(question.signed_by, "Part of macOS, signed by Apple");
-    assert!(!question.remember);
+    assert!(question.for_others);
     allow_once(&rig, &question);
     let mut stdout = nc.stdout.take().expect("stdout");
     let (send, got) = std::sync::mpsc::channel();

@@ -277,6 +277,21 @@ pub fn more_menu(c: &Chrome, tab: &Tab) -> Vec<MenuEntry> {
             )]),
         ));
     }
+    if origin.is_some()
+        && !tab.profile_id.is_incognito()
+        && let Some(browser) = c.host.passkey_sign_in_browser()
+    {
+        page.push(with(
+            MenuItem::new(
+                "site-sign-in-with-browser",
+                crate::i18n::tf("Sign In with {browser}…", &[("browser", &browser)]),
+            )
+            .symbol("person.badge.key"),
+            close_then(vec![Msg::Command(
+                format!("signInWithBrowser:{}", tab.id).into(),
+            )]),
+        ));
+    }
     let mut site = Vec::new();
     let mut settings = Vec::new();
     let mut clear = Vec::new();

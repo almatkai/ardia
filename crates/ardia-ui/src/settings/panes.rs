@@ -1375,9 +1375,6 @@ fn card_picture(
         "appearance.spaceLookFollowsProfile" => {
             crate::settings::space_look_previews::preview(p, value == "true")
         }
-        "appearance.pageColorTheme" => {
-            crate::settings::page_color_previews::preview(p, value == "true")
-        }
         "tabs.ctrlTab" => mw::switcher_order(p, value),
         "tabs.tabSwitcherView" => mw::switcher_view(p, value),
         "tabs.afterClosingTab" => mw::after_closing(p, value, top, right),
@@ -2901,6 +2898,20 @@ fn custom_control(view: &SettingsWindowView, row: &'static Row, which: Custom) -
             let locked = crate::settings::subpages::controlling_extension(view).is_some();
             raw_choice_popup(view, row, &current, options, 160., locked, |value| {
                 vec![set("searchEngine", value.to_owned())]
+            })
+        }
+        Custom::PasskeySignInBrowser => {
+            let current = settings.passkey_sign_in_browser.clone();
+            let installed = view.host.passkey_sign_in_choices();
+            let automatic = match installed.first() {
+                Some((_, name)) => crate::i18n::tf("Automatic ({browser})", &[("browser", name)]),
+                None => crate::i18n::t("Automatic").to_string(),
+            };
+            let mut options = vec![("auto".to_owned(), automatic)];
+            options.extend(installed);
+            options.push(("off".to_owned(), crate::i18n::t("Off").to_string()));
+            raw_choice_popup(view, row, &current, options, 180., false, |value| {
+                vec![set("passkeySignInBrowser", value.to_owned())]
             })
         }
         Custom::DefaultProfile => profile_popup(
