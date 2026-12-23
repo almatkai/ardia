@@ -60,6 +60,7 @@ pub fn entry(bytes: &[u8], legacy: Option<LegacySpec>) -> PinEntry {
         example: None,
         legacy_install: legacy,
         v3: true,
+        installs_off: false,
     }
 }
 

@@ -9,6 +9,7 @@ pub const OFFICIAL_FOLDER: &str = "OfficialPlugins";
 pub const OFFICIAL_PREFIX: &str = "official-";
 pub const BUNDLED_FOLDER_ID: &str = "bundled";
 const PIN_TEXT: &str = include_str!("../../../../apps/browser/official-plugins.json");
+pub const ARDIOS_PIN_TEXT: &str = include_str!("../../../../apps/browser/ardios-plugins.json");
 const TRUSTED_HISTORY: [&str; 8] = [
     "076c2139d35b59acc826ea4db8dbce4526f6406bc8e3b2ef5de440d0d28be022",
     "5f6442242c0a7d42d9ec592c599a167faa3675dbbc18999ef2cf34fc2336339e",
@@ -36,6 +37,7 @@ pub struct PinEntry {
     pub example: Option<String>,
     pub legacy_install: Option<super::legacy_install::LegacySpec>,
     pub v3: bool,
+    pub installs_off: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -131,7 +133,8 @@ fn parse_pin_for(text: &str, platform: &str) -> Vec<PinEntry> {
         .iter()
         .filter_map(|plugin| {
             let name = plugin.get("name")?.as_str().filter(|n| is_name(n))?;
-            let artifact = plugin.get("artifacts")?.get(platform)?;
+            let artifacts = plugin.get("artifacts")?;
+            let artifact = artifacts.get(platform).or_else(|| artifacts.get("any"))?;
             let sha = artifact.get("sha256")?.as_str().filter(|s| is_sha(s))?;
             let file = artifact
                 .get("file")
@@ -208,6 +211,7 @@ fn parse_pin_for(text: &str, platform: &str) -> Vec<PinEntry> {
                 reserved_programs,
                 legacy_install,
                 v3: plugin.get("manifest").and_then(Value::as_i64) == Some(3),
+                installs_off: plugin.get("installsOff") == Some(&Value::Bool(true)),
             })
         })
         .collect()
@@ -223,7 +227,17 @@ fn is_component(text: &str) -> bool {
 }
 
 pub fn bundled_pin() -> Vec<PinEntry> {
-    parse_pin(PIN_TEXT)
+    merge_pins(parse_pin(PIN_TEXT), parse_pin(ARDIOS_PIN_TEXT))
+}
+
+pub fn merge_pins(upstream: Vec<PinEntry>, ardios: Vec<PinEntry>) -> Vec<PinEntry> {
+    let mut merged = upstream;
+    for entry in ardios {
+        if !merged.iter().any(|known| known.name == entry.name) {
+            merged.push(entry);
+        }
+    }
+    merged
 }
 
 pub fn is_name(text: &str) -> bool {
