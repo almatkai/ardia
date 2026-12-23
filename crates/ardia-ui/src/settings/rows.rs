@@ -236,6 +236,7 @@ pub enum When {
     Minimalism,
     Framed,
     NewTabPage,
+    RecentTabSwitcher,
     NeverCleansUp,
     NotDefaultBrowser,
     LoginItems,
@@ -356,6 +357,7 @@ impl Row {
             | When::Minimalism
             | When::Framed
             | When::NewTabPage
+            | When::RecentTabSwitcher
             | When::NeverCleansUp
             | When::SharedDownloads
             | When::SeparateDownloads
@@ -381,6 +383,7 @@ impl Row {
         use ardia_state::model::TabLayout;
         use ardia_state::settings::{
             AddressBar, CommandBarPlacement, EngineMode, InterfaceStyle, NewTabOpens,
+            TabSwitcherOrder,
         };
         let top = system
             .top_tabs
@@ -412,6 +415,7 @@ impl Row {
             When::NewTabPage => {
                 settings.new_tab_opens == NewTabOpens::Page && !settings.minimalism_mode
             }
+            When::RecentTabSwitcher => settings.tab_switcher_order == TabSwitcherOrder::Recent,
             When::NeverCleansUp => settings.clean_up_inactive_tabs_after_minutes.is_none(),
             When::NotDefaultBrowser => system.default_browser == Some(false),
             When::SharedDownloads => !settings.separate_download_folders,
@@ -1060,6 +1064,10 @@ pub const ROWS: &[Row] = &[
     row("tabs.ctrlTab", Tabs, "Switching tabs", "⌃Tab goes to", CardChoice("tabSwitcherOrder", SWITCHER_ORDERS))
         .says("Your most recent tabs first, or the next tab down the list.")
         .keys("ctrl tab control tab alt tab tab switcher switch tabs switching tabs recent tabs recently used last tab previous tab next tab cycle tabs mru in order order tabbing arc dia chrome"),
+    row("tabs.tabSwitcherAllSpaces", Tabs, "Switching tabs", "Include tabs from every space", Toggle("tabSwitcherAllSpaces"))
+        .explains("⌃Tab goes to your recent tabs in any space, not just the one you're in.")
+        .keys("ctrl tab control tab all spaces every space other spaces across spaces recent tabs tab switcher switch space mru")
+        .when(When::RecentTabSwitcher, "Set the tab switcher to Recent tabs"),
     row("tabs.tabSwitcherView", Tabs, "Switching tabs", "Tab switcher shows", CardChoice("tabSwitcherView", SWITCHER_VIEWS))
         .says("Page previews, a compact list of titles, or nothing at all while you switch.")
         .keys("tab switcher switcher compact list list thumbnails previews page previews pictures overlay hud none ctrl tab control tab"),

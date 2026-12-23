@@ -44,6 +44,7 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ),
     ("tabSwitcherOrder", "must be recent or inOrder"),
     ("tabSwitcherView", "must be thumbnails, compactList or none"),
+    ("tabSwitcherAllSpaces", "must be true or false"),
     ("undoReopensClosedTab", "must be true or false"),
     ("warnBeforeMovingTabsToProfile", "must be true or false"),
     ("shareTabsAcrossWindows", "must be true or false"),

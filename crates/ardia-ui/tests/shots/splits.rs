@@ -36,6 +36,11 @@ pub(super) fn shoot_the_tab_switcher_over_a_split() {
     for tab in [&tabs[3], &tabs[0], &tabs[1], &tabs[2]] {
         shot.act(Action::ActivateTab { tab: tab.clone() });
     }
+    hold_ctrl_tab(&mut shot);
+    shot.save("tab-switcher-split", 0, 2000);
+}
+
+fn hold_ctrl_tab(shot: &mut Shot) {
     shot.cx
         .update_window(shot.handle, |_, window, cx| {
             window.dispatch_event(
@@ -53,7 +58,62 @@ pub(super) fn shoot_the_tab_switcher_over_a_split() {
         ardia_ui::sidebar::tab_switcher::is_open(shot.window.as_str()),
         "the switcher stays open while its keys are held"
     );
-    shot.save("tab-switcher-split", 0, 2000);
+}
+
+pub(super) fn shoot_the_tab_switcher_across_spaces() {
+    for (appearance, view) in [
+        ("light", "thumbnails"),
+        ("dark", "thumbnails"),
+        ("light", "compactList"),
+        ("dark", "compactList"),
+    ] {
+        let mut shot = Shot::open(|host, window| {
+            host.dispatch(Action::UpdateSettings {
+                patch: SettingsPatch::new()
+                    .set("tabSwitcherOrder", "recent")
+                    .set("tabSwitcherView", view)
+                    .set("tabSwitcherAllSpaces", true),
+                from_sync: false,
+            });
+            let home = titled_tabs(host, window, 3);
+            host.dispatch(Action::CreateProfile {
+                name: "Work".into(),
+                color: Some(ardia_theme::ProfileColor::Green.into()),
+                icon: Some("symbol:briefcase".into()),
+            });
+            let work = host.store().snapshot().profile_order[1].clone();
+            host.dispatch(Action::SwitchProfile {
+                window: window.clone(),
+                profile: work,
+            });
+            titled_tabs(host, window, 3);
+            host.dispatch(Action::ActivateTab {
+                tab: home[2].clone(),
+            });
+        });
+        shot.act(Action::UpdateSettings {
+            patch: SettingsPatch::new().set("appearance", appearance),
+            from_sync: false,
+        });
+        hold_ctrl_tab(&mut shot);
+        shot.save(&format!("tab-switcher-spaces-{view}-{appearance}"), 0, 2000);
+    }
+}
+
+pub(super) fn shoot_the_every_space_row_in_settings() {
+    for appearance in ["light", "dark"] {
+        let mut shot = Shot::settings(
+            Pane::Tabs,
+            SettingsPatch::new().set("appearance", appearance),
+            |_| {},
+        );
+        let (top, height) = reveal(&mut shot, "toggle:tabSwitcherAllSpaces");
+        shot.save(
+            &format!("settings-tab-switcher-spaces-{appearance}"),
+            top.saturating_sub(300),
+            height + 700,
+        );
+    }
 }
 
 pub(super) fn film_a_split_pane_reordered() {

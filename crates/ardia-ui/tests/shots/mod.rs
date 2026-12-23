@@ -412,6 +412,14 @@ pub fn main() {
             "tab-switcher-split",
             splits::shoot_the_tab_switcher_over_a_split,
         ),
+        (
+            "tab-switcher-spaces",
+            splits::shoot_the_tab_switcher_across_spaces,
+        ),
+        (
+            "settings-tab-switcher-spaces",
+            splits::shoot_the_every_space_row_in_settings,
+        ),
         ("split-top-apps", splits::shoot_split_top_apps),
         (
             "pinned-folder-open",

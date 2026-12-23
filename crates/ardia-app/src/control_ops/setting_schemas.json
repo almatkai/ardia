@@ -385,6 +385,15 @@
   "synced": true
  },
  {
+  "key": "tabSwitcherAllSpaces",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": false,
+  "writable": true,
+  "synced": true
+ },
+ {
   "key": "pinnedTabsReopenAtPinnedUrl",
   "schema": {
    "type": "boolean"

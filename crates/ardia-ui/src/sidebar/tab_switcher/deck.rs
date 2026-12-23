@@ -88,6 +88,7 @@ pub struct DeckRenderArgs<'a> {
     pub colors: &'a SwitcherColors,
     pub pictures: &'a [(TabId, Arc<RenderImage>)],
     pub overflows: bool,
+    pub names_space: bool,
     pub scroll_content: f32,
     pub scroll_viewport: f32,
 }
@@ -339,7 +340,17 @@ fn render_deck_card(
         .copied()
         .find(|tab| tab.id == *entry)
         .unwrap_or(panes[0]);
-    let card_label = SharedString::from(crate::window::chrome::display_title(entry_tab));
+    let card_title = crate::window::chrome::display_title(entry_tab);
+    let card_label = SharedString::from(
+        match args
+            .names_space
+            .then(|| tab_switcher::space_of(c, entry_tab))
+            .flatten()
+        {
+            Some(space) => format!("{card_title}, {}", space.name),
+            None => card_title,
+        },
+    );
     let key = Arc::clone(args.window_key);
     let emit = c.emit.clone();
 
@@ -667,6 +678,12 @@ fn render_capsule_pill(args: &DeckRenderArgs<'_>, viewport_width: f32) -> Option
                             .child(SharedString::from(crate::window::chrome::display_title(
                                 active_tab,
                             ))),
+                    )
+                    .children(
+                        args.names_space
+                            .then(|| tab_switcher::space_of(c, active_tab))
+                            .flatten()
+                            .map(|space| tab_switcher::space_tag(c, space, active_id)),
                     )
                     .children(dots)
                     .child(

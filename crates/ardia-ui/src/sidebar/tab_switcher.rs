@@ -10,7 +10,7 @@ pub use pictures::{settle_current, settle_target};
 
 use crate::scale::px;
 use crate::sidebar::motion_clock;
-use ardia_state::settings::{TabSwitcherOrder, TabSwitcherView};
+use ardia_state::settings::{Settings, TabSwitcherOrder, TabSwitcherView};
 use ardia_state::shortcuts::Modifiers;
 use ardia_state::tabs::Tab;
 use ardia_state::windows::BrowserWindow;
@@ -58,6 +58,7 @@ pub const LIST_WIDTH: f32 = 380.0;
 pub const LIST_ROW: f32 = 40.0;
 pub const LIST_MAX_ROWS: usize = 8;
 pub const LIST_ICON: f32 = 16.0;
+pub const SPACE_MARK: f32 = 14.0;
 pub const LIST_GAP: f32 = 10.0;
 pub const LIST_INSET: f32 = 10.0;
 pub const LIST_LINE_GAP: f32 = 1.0;
@@ -182,9 +183,42 @@ pub fn switcher_colors(dark: bool) -> SwitcherColors {
     }
 }
 
-fn switchable(state: &BrowserState, window: &BrowserWindow, tab: &Tab) -> bool {
+pub fn reaches_every_space(settings: &Settings) -> bool {
+    settings.tab_switcher_all_spaces && settings.tab_switcher_order == TabSwitcherOrder::Recent
+}
+
+fn in_reach(state: &BrowserState, window: &BrowserWindow, tab: &Tab) -> bool {
     tab.window_id == window.id
-        && tab.profile_id == window.profile_id
+        && (tab.profile_id == window.profile_id
+            || (reaches_every_space(&state.settings)
+                && !window.profile_id.is_incognito()
+                && !tab.profile_id.is_incognito()
+                && !tab.url.is_empty()
+                && state.profiles.contains_key(&tab.profile_id)))
+}
+
+fn switchable_tabs<'a>(state: &'a BrowserState, window: &'a BrowserWindow) -> Vec<&'a Tab> {
+    window
+        .tab_ids
+        .iter()
+        .filter_map(|id| state.tab(id.as_str()))
+        .map(|tab| tab.as_ref())
+        .filter(|tab| switchable(state, window, tab))
+        .collect()
+}
+
+fn shows_a_page_listed_in_another_space(
+    state: &BrowserState,
+    window: &BrowserWindow,
+    tab: &Tab,
+) -> bool {
+    ardia_state::pin_share::holder_of(state, &tab.id).is_some_and(|holder| {
+        holder.profile_id != tab.profile_id && switchable(state, window, holder)
+    })
+}
+
+fn switchable(state: &BrowserState, window: &BrowserWindow, tab: &Tab) -> bool {
+    in_reach(state, window, tab)
         && !tab.page.is_asleep()
         && !ardia_state::pin_share::is_unloaded_pin(state, &tab.id)
         && super::model::has_sidebar_row(state, tab)
@@ -219,12 +253,13 @@ pub fn recent_tab_ids(state: &BrowserState, window: &str, now: Millis) -> Vec<Ta
         return Vec::new();
     };
     let current = state.active_tab(window).map(|t| t.id.clone());
-    let open: Vec<&Tab> = state
-        .view_tabs(window, None)
-        .into_iter()
-        .map(|t| t.as_ref())
-        .filter(|t| switchable(state, owner, t))
-        .collect();
+    let mut open = switchable_tabs(state, owner);
+    if reaches_every_space(&state.settings) {
+        open.retain(|tab| {
+            Some(&tab.id) == current.as_ref()
+                || !shows_a_page_listed_in_another_space(state, owner, tab)
+        });
+    }
     let place: HashMap<&TabId, usize> = open
         .iter()
         .copied()
@@ -389,7 +424,7 @@ pub fn entry_panes(state: &BrowserState, window: &str, entry: &TabId) -> Vec<Tab
         .filter(|pane| {
             state
                 .tab(pane.as_str())
-                .is_some_and(|tab| tab.window_id == owner.id && tab.profile_id == owner.profile_id)
+                .is_some_and(|tab| in_reach(state, owner, tab))
         })
         .collect();
     if panes.len() > 1 && panes.contains(entry) {
@@ -974,6 +1009,9 @@ pub fn step(state: &BrowserState, window: &str, backward: bool, now: Instant) ->
         view
     };
     note_opened(state, window, &ids);
+    if spans_spaces(state, window, &ids) {
+        ardia_telemetry::counts::count("tab_switcher_opens_across_spaces");
+    }
     CLOSING_ROWS.with(|rows| rows.borrow_mut().remove(window));
     let index = step_from(&ids, active.as_ref(), delta);
     let split_entries = split_entries_of(state, &ids);
@@ -1006,6 +1044,24 @@ pub fn step(state: &BrowserState, window: &str, backward: bool, now: Instant) ->
         )
     });
     Step::Opened
+}
+
+fn spans_spaces(state: &BrowserState, window: &str, ids: &[TabId]) -> bool {
+    state.window(window).is_some_and(|owner| {
+        ids.iter()
+            .filter_map(|id| state.tab(id.as_str()))
+            .any(|tab| tab.profile_id != owner.profile_id)
+    })
+}
+
+pub(crate) fn space_of<'a>(
+    c: &Chrome<'a>,
+    tab: &Tab,
+) -> Option<&'a ardia_state::profiles::Profile> {
+    c.state
+        .profiles
+        .get(&tab.profile_id)
+        .map(|space| space.as_ref())
 }
 
 fn note_opened(state: &BrowserState, window: &str, ids: &[TabId]) {
@@ -1047,9 +1103,8 @@ pub fn commit(state: &BrowserState, window: &str, index: Option<usize>) -> Optio
     let owner = state.window(window)?;
     let active = state.active_tab(window).map(|t| t.id.clone());
     let present = state
-        .view_tabs(window, None)
-        .iter()
-        .any(|t| t.id == id && switchable(state, owner, t));
+        .tab(id.as_str())
+        .is_some_and(|tab| switchable(state, owner, tab));
     (present && Some(&id) != active.as_ref()).then_some(id)
 }
 
@@ -1102,10 +1157,8 @@ fn sync_tabs(state: &BrowserState, window: &str) {
             return;
         };
         still_open = true;
-        let present: HashSet<TabId> = state
-            .view_tabs(window, None)
+        let present: HashSet<TabId> = switchable_tabs(state, owner)
             .into_iter()
-            .filter(|t| switchable(state, owner, t))
             .map(|t| t.id.clone())
             .collect();
         let live_split = |id: &TabId| state.split_of(id.as_str()).map(|split| split.id.clone());
@@ -1394,6 +1447,7 @@ pub(crate) fn pick_on_press_handler(
 struct Pick {
     focused: bool,
     overflows: bool,
+    names_space: bool,
 }
 
 fn note_pick(overflows: bool) {
@@ -1610,6 +1664,23 @@ fn list_pane(
         .into_any_element()
 }
 
+pub(crate) fn space_tag(
+    c: &Chrome,
+    space: &ardia_state::profiles::Profile,
+    entry: &TabId,
+) -> AnyElement {
+    let debug_id = entry.clone();
+    div()
+        .debug_selector(move || format!("switcher-space:{debug_id}"))
+        .flex_none()
+        .child(crate::profiles::space_mark(
+            c.host.as_ref(),
+            space,
+            SPACE_MARK,
+        ))
+        .into_any_element()
+}
+
 fn list_row(
     c: &Chrome,
     window_key: &Arc<str>,
@@ -1618,7 +1689,14 @@ fn list_row(
     pick: Pick,
     colors: &SwitcherColors,
 ) -> AnyElement {
-    let Pick { focused, overflows } = pick;
+    let Pick {
+        focused,
+        overflows,
+        names_space,
+    } = pick;
+    let space = names_space
+        .then(|| panes.first().and_then(|pane| space_of(c, pane)))
+        .flatten();
     let emit = c.emit.clone();
     let debug_id = entry.clone();
     div()
@@ -1641,6 +1719,7 @@ fn list_row(
                 .iter()
                 .map(|pane| list_pane(c, pane, focused, pane_ink(pane, entry, colors), colors)),
         )
+        .children(space.map(|space| space_tag(c, space, entry)))
         .into_any_element()
 }
 
@@ -2030,6 +2109,7 @@ struct SwitcherSnapshot {
     drawn: bool,
     revealed: Option<(usize, f32)>,
     content: f32,
+    spans_spaces: bool,
 }
 
 pub fn overlay(c: &Chrome) -> Option<AnyElement> {
@@ -2058,6 +2138,7 @@ pub fn overlay_with_backdrop(
             drawn: open.drawn,
             revealed: open.revealed,
             content: open.content(),
+            spans_spaces: spans_spaces(c.state, window_id, &open.ids),
         })
     }) else {
         return sweep;
@@ -2183,6 +2264,7 @@ pub fn overlay_with_backdrop(
             let pick = Pick {
                 focused: *i == open.index,
                 overflows,
+                names_space: open.spans_spaces,
             };
             items.push(list_row(c, &key, &tabs, id, pick, &colors));
         }
@@ -2304,6 +2386,7 @@ pub fn overlay_with_backdrop(
         colors: &colors,
         pictures: &pictures,
         overflows,
+        names_space: open.spans_spaces,
         scroll_content: content,
         scroll_viewport: size.viewport,
     };
@@ -2614,6 +2697,67 @@ mod tests {
                 .expect("the new tab")
         }
 
+        fn set(&mut self, key: &str, value: impl serde::Serialize) {
+            let now = self.tick();
+            self.store
+                .dispatch_at(
+                    Action::UpdateSettings {
+                        patch: ardia_state::settings::SettingsPatch::new().set(key, value),
+                        from_sync: false,
+                    },
+                    now,
+                )
+                .expect("the setting saves");
+        }
+
+        fn space(&mut self, name: &str) -> ardia_state::ProfileId {
+            let id = ardia_state::ProfileId::new(name);
+            let now = self.tick();
+            self.store
+                .dispatch_at(
+                    Action::CreateProfileAs {
+                        id: id.clone(),
+                        name: name.to_owned(),
+                        color: None,
+                        icon: None,
+                    },
+                    now,
+                )
+                .expect("a space");
+            id
+        }
+
+        fn enter(&mut self, space: &ardia_state::ProfileId) {
+            let now = self.tick();
+            self.store
+                .dispatch_at(
+                    Action::SwitchProfile {
+                        window: self.window.clone(),
+                        profile: space.clone(),
+                    },
+                    now,
+                )
+                .expect("the space shows");
+        }
+
+        fn shown_space(&self) -> ardia_state::ProfileId {
+            self.store
+                .read(|s| s.windows[&self.window].profile_id.clone())
+        }
+
+        fn open_blank(&mut self) {
+            let now = self.tick();
+            self.store
+                .dispatch_at(
+                    Action::NewTab {
+                        window: self.window.clone(),
+                        tab: NewTab::default(),
+                    },
+                    now,
+                )
+                .expect("a new tab page");
+        }
+
         fn show(&mut self, tab: &TabId) {
             let now = self.tick();
             self.store
@@ -2673,6 +2817,143 @@ mod tests {
                 })
                 .collect()
         }
+    }
+
+    fn a_home_and_a_work_space(session: &mut Session) -> (TabId, TabId, ardia_state::ProfileId) {
+        let spaces = ["home", "work"].map(|name| session.space(name));
+        let [home, mail] = [("home", &spaces[0]), ("mail", &spaces[1])].map(|(site, space)| {
+            session.enter(space);
+            let blank = session
+                .store
+                .read(|s| s.active_tab(session.window.as_str()).map(|t| t.id.clone()))
+                .expect("an entered space shows a tab");
+            let tab = session.open(site, None, false);
+            session.close(&blank);
+            tab
+        });
+        let [_, work] = spaces;
+        session.show(&home);
+        (home, mail, work)
+    }
+
+    #[test]
+    fn recent_tabs_stay_in_their_space_until_the_setting_reaches_every_space() {
+        let mut session = Session::new();
+        let (_, mail, work) = a_home_and_a_work_space(&mut session);
+        assert_eq!(session.session_order(), ["home"]);
+        session.set("tabSwitcherAllSpaces", true);
+        assert_eq!(session.session_order(), ["home", "mail"]);
+
+        let state = session.store.snapshot();
+        let window = session.window.clone();
+        assert!(matches!(
+            step(&state, window.as_str(), false, Instant::now()),
+            Step::Opened
+        ));
+        assert!(spans_spaces(
+            &state,
+            window.as_str(),
+            &peek(window.as_str()).expect("the switcher opens").ids
+        ));
+        sync_tabs(&state, window.as_str());
+        let picked = commit(&state, window.as_str(), None);
+        assert_eq!(picked.as_ref(), Some(&mail));
+        session.show(&mail);
+        assert_eq!(session.shown_space(), work);
+        assert_eq!(session.session_order(), ["mail", "home"]);
+        forget_window(window.as_str());
+    }
+
+    #[test]
+    fn an_empty_new_tab_in_another_space_is_left_out() {
+        let mut session = Session::new();
+        let (home, _, work) = a_home_and_a_work_space(&mut session);
+        session.enter(&work);
+        session.open_blank();
+        session.show(&home);
+        session.set("tabSwitcherAllSpaces", true);
+        assert_eq!(session.session_order(), ["home", "mail"]);
+    }
+
+    #[test]
+    fn stepping_in_order_stays_in_the_current_space() {
+        let mut session = Session::new();
+        a_home_and_a_work_space(&mut session);
+        session.set("tabSwitcherAllSpaces", true);
+        session.set("tabSwitcherOrder", "inOrder");
+        assert_eq!(session.in_order(), ["home"]);
+    }
+
+    #[test]
+    fn a_split_in_another_space_keeps_every_pane() {
+        let mut session = Session::new();
+        let (home, mail, _) = a_home_and_a_work_space(&mut session);
+        session.show(&mail);
+        let docs = session.open("docs", None, false);
+        session.split(&[&mail, &docs]);
+        session.show(&home);
+        session.set("tabSwitcherAllSpaces", true);
+        assert_eq!(session.order().len(), 2);
+        let state = session.store.snapshot();
+        let panes = entry_panes(&state, session.window.as_str(), &docs);
+        assert_eq!(session.names(panes), ["mail", "docs"]);
+    }
+
+    #[test]
+    fn closing_a_space_drops_its_tabs_from_an_open_switcher() {
+        let mut session = Session::new();
+        let (home, mail, _) = a_home_and_a_work_space(&mut session);
+        session.set("tabSwitcherAllSpaces", true);
+        let window = session.window.clone();
+        let opened = session.store.snapshot();
+        step(&opened, window.as_str(), false, Instant::now());
+        session.close(&mail);
+        sync_tabs(&session.store.snapshot(), window.as_str());
+        assert_eq!(
+            peek(window.as_str()).expect("the switcher stays").ids,
+            [home]
+        );
+        cancel(window.as_str());
+    }
+
+    #[test]
+    fn a_page_two_spaces_share_is_listed_once() {
+        let mut session = Session::new();
+        let (home, mail, _) = a_home_and_a_work_space(&mut session);
+        session.set("tabSwitcherAllSpaces", true);
+        let mut state = (*session.store.snapshot()).clone();
+        let tabs = Arc::make_mut(&mut state.tabs);
+        let tile = Some(ardia_state::model::TabPin::TILE);
+        for id in [&home, &mail] {
+            let tab = Arc::make_mut(tabs.get_mut(id).expect("a tab"));
+            tab.pin = tile.clone();
+            tab.pin_key = Some(format!("pin-{id}"));
+        }
+        let copy_id = TabId::new("copy");
+        let mut copy = (*tabs[&mail]).clone();
+        copy.id = copy_id.clone();
+        copy.profile_id = tabs[&home].profile_id.clone();
+        copy.page = ardia_state::model::TabPage {
+            kind: ardia_state::model::PageKind::Idle,
+            ..copy.page
+        };
+        tabs.insert(copy_id.clone(), Arc::new(copy));
+        for space in Arc::make_mut(&mut state.profiles).values_mut() {
+            let space = Arc::make_mut(space);
+            space.share_top_apps = true;
+            space.data_id = Some("one-person".to_owned());
+        }
+        let mut windows = (*state.windows).clone();
+        Arc::make_mut(windows.get_mut(&session.window).expect("a window"))
+            .tab_ids
+            .push(copy_id.clone());
+        state.windows = Arc::new(windows);
+        let ids = recent_tab_ids(&state, session.window.as_str(), session.now);
+        assert_eq!(
+            ardia_state::pin_share::holder_of(&state, &copy_id).map(|holder| &holder.id),
+            Some(&mail)
+        );
+        assert_eq!(ids, [home, mail]);
     }
 
     fn link_behind_a(session: &mut Session) -> (TabId, TabId, TabId) {
