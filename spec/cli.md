@@ -25,6 +25,17 @@ is what Ardia does for it: how it ships, how it's installed, and the contract th
   with that top folder, the name the Linux engine's installer (`ac_linux_cli.cc`) expects; `scripts/linux/package.py`
   puts it in `lib/ardia/cli/` with `apps/cli/install.sh` and its digest. The smoke's `cli-install` checks that the
   installed `ardia --version` prints a version (the command's own, not the app's).
+- **Windows** installs the way macOS does, from the `windows-x64` or `windows-arm64` plugin folder (its manifest runs
+  `bin/ardia.exe`; `fetch` refuses a Windows folder whose programs don't end in `.exe`, `.com`, `.cmd` or `.bat` or
+  aren't in the archive). The app lists Command Line on Windows only once the pin has that folder's SHA-256.
+  `official-plugins.py pin cli <version>` pins the Windows archives as soon as the plugin's release has them. Until then
+  `pin-artifact cli windows-x64 <version> <release url>` pins one from a release of its own, and the macOS and Linux pins
+  stay as they are.
+- **PATH on Windows.** Installing copies the command to `<data folder>\ProgramsV3\cli\<version>` and points the junction
+  `ProgramsV3\cli\.live` at that version. Ardia adds `ProgramsV3\cli\.live\bin` to the user's PATH in
+  `HKCU\Environment`, so a program started afterwards finds the real `ardia.exe`. The `.cmd` launcher in
+  `<data folder>\bin` stays off PATH: `cmd.exe` would run whatever follows `&` in a URL passed to it. Uninstalling
+  removes the junction and the PATH entry. Isolated instances never touch PATH.
 - **`apps/cli/install.sh`** is the one file of the command kept here: the engine's Linux packaging test
   (`engine/patches/build/tests/test_linux_release.py`) reads it, and moving it would change the engine key. It is a copy
   of the pinned release's `install.sh`; when the engine is next rebuilt, that test can read the fetched installer and

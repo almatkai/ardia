@@ -147,8 +147,9 @@ fn parse_pin_for(text: &str, platform: &str) -> Vec<PinEntry> {
                 .and_then(Value::as_str)
                 .filter(|f| is_component(f))
                 .map(str::to_owned);
-            let url = plugin
+            let url = artifact
                 .get("release")
+                .or_else(|| plugin.get("release"))
                 .and_then(Value::as_str)
                 .zip(file.as_deref())
                 .map(|(release, file)| format!("{}/{file}", release.trim_end_matches('/')))
@@ -196,8 +197,9 @@ fn parse_pin_for(text: &str, platform: &str) -> Vec<PinEntry> {
                     .and_then(Value::as_str)
                     .unwrap_or("puzzlepiece")
                     .to_owned(),
-                version: plugin
+                version: artifact
                     .get("version")
+                    .or_else(|| plugin.get("version"))
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned(),
@@ -376,6 +378,76 @@ pub fn config_file_settings(config_dir: &Path) -> serde_json::Map<String, Value>
             _ => None,
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod own_release_tests {
+    use super::*;
+
+    fn pin_with(artifact: Value) -> String {
+        let mut doc: Value = serde_json::from_str(PIN_TEXT).unwrap();
+        let cli = doc["plugins"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|plugin| plugin["name"] == "cli")
+            .unwrap();
+        cli["artifacts"]["windows-x64"] = artifact;
+        doc.to_string()
+    }
+
+    fn cli_for(text: &str, platform: &str) -> Option<PinEntry> {
+        parse_pin_for(text, platform)
+            .into_iter()
+            .find(|entry| entry.name == "cli")
+    }
+
+    #[test]
+    fn an_artifact_from_its_own_release_downloads_there_and_expects_that_version() {
+        let text = pin_with(serde_json::json!({
+            "file": "cli-plugin-9.8.7-windows-x64.tar.gz",
+            "sha256": "a".repeat(64),
+            "version": "9.8.7",
+            "release": "https://github.com/example/plugins/releases/download/cli-v9.8.7",
+        }));
+        let windows = cli_for(&text, "windows-x64").unwrap();
+        assert_eq!(windows.version, "9.8.7");
+        assert_eq!(
+            windows.url.as_deref(),
+            Some(
+                "https://github.com/example/plugins/releases/download/cli-v9.8.7/cli-plugin-9.8.7-windows-x64.tar.gz"
+            )
+        );
+        let linux = cli_for(&text, "linux-x64").unwrap();
+        let before = cli_for(PIN_TEXT, "linux-x64").unwrap();
+        assert_eq!((linux.version, linux.url), (before.version, before.url));
+    }
+
+    #[test]
+    fn a_windows_artifact_without_its_own_release_uses_the_plugins() {
+        let text = pin_with(serde_json::json!({
+            "file": "cli-plugin-1.2.3-windows-x64.tar.gz",
+            "sha256": "a".repeat(64),
+        }));
+        let windows = cli_for(&text, "windows-x64").unwrap();
+        let linux = cli_for(&text, "linux-x64").unwrap();
+        assert_eq!(windows.version, linux.version);
+        let release = linux.url.unwrap();
+        let release = release.rsplit_once('/').unwrap().0.to_owned();
+        assert_eq!(
+            windows.url,
+            Some(format!("{release}/cli-plugin-1.2.3-windows-x64.tar.gz"))
+        );
+    }
+
+    #[test]
+    fn a_windows_artifact_that_is_not_published_is_not_offered() {
+        let text = pin_with(serde_json::json!({
+            "file": "cli-plugin-1.2.3-windows-x64.tar.gz",
+            "sha256": null,
+        }));
+        assert!(cli_for(&text, "windows-x64").is_none());
+    }
 }
 
 #[cfg(all(test, unix))]

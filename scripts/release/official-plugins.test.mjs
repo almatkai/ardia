@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -66,7 +66,7 @@ function tarball(dir, name, top, files, extra = () => {}) {
     mkdirSync(join(work, top, path, ".."), { recursive: true });
     writeFileSync(join(work, top, path), body);
   }
-  chmodSync(join(work, top, "bin/ardia"), 0o755);
+  for (const program of ["bin/ardia", "bin/ardia.exe"]) if (existsSync(join(work, top, program))) chmodSync(join(work, top, program), 0o755);
   extra(join(work, top));
   execFileSync("tar", ["-czf", join(dir, name), "-C", work, top], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
 }
@@ -252,6 +252,84 @@ test("arm64 Linux requires its own standalone command pin", () => {
   assert.match(JSON.parse(readFileSync(pin)).plugins[0].artifacts["linux-arm64"].sha256, /^[0-9a-f]{64}$/);
   run([...args, "linux-cli", "--cpu", "arm64", "0.2.48", out]);
   assert.equal(execFileSync("tar", ["-xOzf", out, "ardia-cli-0.2.48/bin/ardia"], { encoding: "utf8" }), "arm64");
+});
+
+function windowsRelease(artifacts, platform, { path = "bin/ardia.exe", files = { "bin/ardia.exe": "MZ" } } = {}) {
+  const manifest = { manifest: 3, id: "cli", version: "0.3.0", contributes: { programs: [{ name: "ardia", path, claim: true }] } };
+  tarball(artifacts, `cli-plugin-0.3.0-${platform}.tar.gz`, "cli", { "plugin.json": JSON.stringify(manifest), ...files });
+  tarball(artifacts, `ardia-cli-0.3.0-${platform}.tar.gz`, "ardia-cli-0.3.0", { "bin/ardia.exe": "MZ" });
+}
+
+test("pin picks up the Windows x64 and arm64 plugin folders and commands once a release has them, then requires them", () => {
+  const { dir, artifacts, pin } = scratch();
+  const args = ["--pin", pin, "--from", artifacts];
+  run([...args, "pin", "cli", "0.3.0"]);
+  const before = JSON.parse(readFileSync(pin, "utf8")).plugins[0].artifacts;
+  for (const key of ["windows-x64", "windows-x64-standalone", "windows-arm64", "windows-arm64-standalone"]) assert.equal(before[key], undefined, `${key} isn't released yet, so it isn't pinned`);
+  run([...args, "fetch", "cli", "windows-x64", join(dir, "none.tar.gz")], { ok: false });
+  for (const platform of ["windows-x64", "windows-arm64"]) windowsRelease(artifacts, platform);
+  run([...args, "pin", "cli", "0.3.0"]);
+  const pinned = JSON.parse(readFileSync(pin, "utf8")).plugins[0].artifacts;
+  for (const platform of ["windows-x64", "windows-arm64"]) {
+    assert.equal(pinned[platform].file, `cli-plugin-0.3.0-${platform}.tar.gz`);
+    assert.equal(pinned[`${platform}-standalone`].file, `ardia-cli-0.3.0-${platform}.tar.gz`);
+    for (const key of [platform, `${platform}-standalone`]) {
+      assert.equal(pinned[key].sha256, createHash("sha256").update(readFileSync(join(artifacts, pinned[key].file))).digest("hex"));
+    }
+    run([...args, "fetch", "cli", platform, join(dir, `${platform}.tar.gz`)]);
+    run([...args, "fetch", "cli", `${platform}-standalone`, join(dir, `${platform}-standalone.tar.gz`)]);
+    assert.equal(execFileSync("tar", ["-xOzf", join(dir, `${platform}.tar.gz`), "cli/bin/ardia.exe"], { encoding: "utf8" }), "MZ");
+  }
+  run([...args, "published", "cli", "windows-x64"]);
+  assert.deepEqual(JSON.parse(run([...args, "signed-pin"])).plugins[0].artifacts["windows-arm64"], pinned["windows-arm64"]);
+  rmSync(join(artifacts, "cli-plugin-0.3.0-windows-arm64.tar.gz"));
+  const kept = readFileSync(pin, "utf8");
+  assert.match(run([...args, "pin", "cli", "0.3.0"], { ok: false }), /cli-plugin-0\.3\.0-windows-arm64\.tar\.gz/);
+  assert.equal(readFileSync(pin, "utf8"), kept, "a release that drops a pinned Windows build leaves the pin as it was");
+});
+
+test("a Windows plugin folder whose program Windows can't run, or that lacks it, is refused", () => {
+  const { dir, artifacts, pin } = scratch();
+  const args = ["--pin", pin, "--from", artifacts];
+  windowsRelease(artifacts, "windows-x64", { path: "bin/ardia", files: { "bin/ardia": "#!/bin/sh\n" } });
+  run([...args, "pin", "cli", "0.3.0"]);
+  assert.match(run([...args, "fetch", "cli", "windows-x64", join(dir, "a.tar.gz")], { ok: false }), /declares the program 'bin\/ardia' in cli\/plugin\.json, which Windows can't run: it must end in \.exe/);
+  windowsRelease(artifacts, "windows-x64", { files: { "bin/ardia": "#!/bin/sh\n" } });
+  run([...args, "pin", "cli", "0.3.0"]);
+  assert.match(run([...args, "fetch", "cli", "windows-x64", join(dir, "b.tar.gz")], { ok: false }), /declares the program 'bin\/ardia\.exe' in cli\/plugin\.json, and cli\/bin\/ardia\.exe isn't in it/);
+  assert.equal(existsSync(join(dir, "a.tar.gz")) || existsSync(join(dir, "b.tar.gz")), false);
+  windowsRelease(artifacts, "windows-x64");
+  run([...args, "pin", "cli", "0.3.0"]);
+  run([...args, "fetch", "cli", "windows-x64", join(dir, "c.tar.gz")]);
+  run([...args, "fetch", "cli", "linux-x64", join(dir, "linux.tar.gz")]);
+});
+
+test("a Windows build from its own release is pinned there until the plugin's release has one", () => {
+  const { dir, artifacts, pin } = scratch();
+  const args = ["--pin", pin, "--from", artifacts];
+  run([...args, "pin", "cli", "0.3.0"]);
+  const own = join(dir, "own");
+  mkdirSync(own);
+  windowsRelease(own, "windows-x64");
+  const release = "https://github.com/example/plugins/releases/download/cli-v0.3.0-windows";
+  const before = JSON.parse(readFileSync(pin, "utf8")).plugins[0].artifacts;
+  run(["--pin", pin, "--from", own, "pin-artifact", "cli", "windows-x64", "0.3.0", release]);
+  const read = () => JSON.parse(readFileSync(pin, "utf8")).plugins[0].artifacts;
+  assert.equal(read()["windows-x64"].release, release);
+  assert.equal(read()["windows-x64"].version, "0.3.0");
+  assert.deepEqual(read()["macos-arm64"], before["macos-arm64"]);
+  run(["--pin", pin, "check"]);
+  run(["--pin", pin, "--from", own, "fetch", "cli", "windows-x64", join(dir, "own.tar.gz")]);
+  run([...args, "pin", "cli", "0.3.0"]);
+  assert.equal(read()["windows-x64"].release, release, "the plugin's release still has no Windows build");
+  windowsRelease(artifacts, "windows-x64");
+  run([...args, "pin", "cli", "0.3.0"]);
+  assert.deepEqual(Object.keys(read()["windows-x64"]).sort(), ["file", "sha256"]);
+  assert.match(run(["--pin", pin, "--from", own, "pin-artifact", "cli", "windows-x64", "0.3.0", "http://example.com/x"], { ok: false }), /isn't a GitHub release download URL/);
+  const half = JSON.parse(readFileSync(pin, "utf8"));
+  half.plugins[0].artifacts["windows-x64"].release = release;
+  writeFileSync(pin, JSON.stringify(half));
+  assert.match(run(["--pin", pin, "check"], { ok: false }), /needs both that release's download URL and its version/);
 });
 
 test("pin fetches artifacts concurrently, preserves deterministic key order and SHA-256s, and retries transient HTTP errors", async () => {
