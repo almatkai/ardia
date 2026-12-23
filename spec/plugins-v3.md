@@ -119,7 +119,7 @@ stays off, and Ardia never installs it for you.
 | `ardia/cdp` | `attach(tabId)`, `send`, `detach`; events `event`, `detached`. |
 | `ardia/theme` | `current`, `isDark`; event `changed`. |
 | `ardia/shortcuts` | `register(command, keys, { when })`, `unregister`; event `fired`. Chords must start with Cmd, Ctrl, Alt or a function key. |
-| `ardia/chrome` | `slots`, `registerSlot`, `registerDock` (`hidden?: boolean`), `unregister`, `showDock` / `hideDock` / `toggleDock` / `dockShown(id, { windowId? })` for its own dock panels (each resolves to whether the panel is shown; per window, the focused one by default; hiding one panel leaves the others on that edge), `commands`, `notify`; event `command`. |
+| `ardia/chrome` | `slots`, `registerSlot`, `registerDock` (`hidden?: boolean`), `unregister`, `showDock` / `hideDock` / `toggleDock` / `dockShown(id, { windowId? })` for its own dock panels (each resolves to whether the panel is in front: shown, selected on its rail and not collapsed; `toggleDock` brings a panel that isn't in front forward and hides one that is; per window, the focused one by default; hiding one panel leaves the others on that edge), `commands`, `notify`; event `command`. |
 
 ## Document files
 

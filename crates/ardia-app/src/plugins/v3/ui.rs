@@ -43,19 +43,7 @@ pub struct DockMount {
     pub hidden: bool,
 }
 
-pub type DockInfoReply = Box<dyn FnOnce(Result<DockPanelInfo, String>) + Send>;
-
-pub fn checked_dock_info(
-    owner: &str,
-    id: &str,
-    info: Option<DockPanelInfo>,
-) -> Result<DockPanelInfo, String> {
-    let info = info.ok_or_else(|| format!("there's no dock panel {id}"))?;
-    if info.owner.as_ref() != owner {
-        return Err("that dock panel belongs to another plugin".into());
-    }
-    Ok(info)
-}
+pub type DockInfoReply = Box<dyn FnOnce(Option<DockPanelInfo>) + Send>;
 
 pub struct SlotMount {
     pub key: Option<String>,
@@ -85,7 +73,6 @@ pub enum UiOp {
     },
     Dock(Box<DockMount>, Option<Responder>),
     DockPanelInfo {
-        owner: String,
         id: String,
         reply: DockInfoReply,
     },
@@ -250,12 +237,8 @@ impl UiState {
             UiOp::Bind(bind, reply) if !alive(&bind.live) => {
                 answer(reply, Err(super::host::STOPPED.into()));
             }
-            UiOp::DockPanelInfo { owner, id, reply } => {
-                reply(checked_dock_info(
-                    &owner,
-                    &id,
-                    chrome_slots::dock_panel_info(&id),
-                ));
+            UiOp::DockPanelInfo { id, reply } => {
+                reply(chrome_slots::dock_panel_info(&id));
             }
             UiOp::Commands { live, .. } if !alive(&live) => {}
             UiOp::Commands {

@@ -55,22 +55,27 @@ fn start(ctx: &Arc<PluginCtx>, verb: Verb, args: &[Value], responder: Responder)
         _ => return responder.reject("id must be 1 to 128 bytes with no spaces"),
     };
     let options = options_arg(args, 1);
-    if let Some(declared) = ctx.manifest.docks.iter().find(|dock| dock.id == id) {
-        let info = DockPanelInfo {
-            edge: declared.edge,
-            owner: ctx.owner().into(),
-            starts_hidden: declared.hidden,
-        };
-        return ctx.io(responder, move |ctx| apply(ctx, verb, &id, &info, &options));
-    }
     let later = Arc::clone(ctx);
     let panel = id.clone();
+    let owner = ctx.owner();
+    let declared = ctx
+        .manifest
+        .docks
+        .iter()
+        .find(|dock| dock.id == id)
+        .map(|dock| DockPanelInfo {
+            edge: dock.edge,
+            owner: owner.clone().into(),
+            starts_hidden: dock.hidden,
+        });
     ctx.ui.send(UiOp::DockPanelInfo {
-        owner: ctx.owner(),
         id,
-        reply: Box::new(move |found| match found {
-            Err(problem) => responder.reject(problem),
-            Ok(info) => later.io(responder, move |ctx| {
+        reply: Box::new(move |found| match found.or(declared) {
+            None => responder.reject(format!("there's no dock panel {panel}")),
+            Some(info) if info.owner.as_ref() != owner => {
+                responder.reject("that dock panel belongs to another plugin")
+            }
+            Some(info) => later.io(responder, move |ctx| {
                 apply(ctx, verb, &panel, &info, &options)
             }),
         }),
@@ -96,11 +101,14 @@ fn apply(
         }
         None => focused_window(&state, private_windows).ok_or("there's no browser window open")?,
     };
-    let shown = state
+    let docks = &state
         .window(window.as_str())
         .ok_or_else(|| format!("there's no window {window}"))?
-        .docks
-        .is_visible(panel, info.starts_hidden);
+        .docks;
+    let rail = docks.rail(docks.edge_of(panel).unwrap_or(info.edge));
+    let shown = docks.is_visible(panel, info.starts_hidden)
+        && !rail.collapsed
+        && rail.active.as_deref() == Some(panel);
     let visible = match verb {
         Verb::Shown => return Ok(Value::Bool(shown)),
         Verb::Show => true,

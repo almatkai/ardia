@@ -2594,6 +2594,12 @@ impl DockDesk {
                 for op in sink.take() {
                     match op {
                         UiOp::Dock(mount, _) => {
+                            let taken = docks.iter().any(|(id, info)| {
+                                *id == mount.id && info.owner.as_ref() != mount.view.owner
+                            });
+                            if taken {
+                                continue;
+                            }
                             docks.retain(|(id, _)| *id != mount.id);
                             docks.push((
                                 mount.id.clone(),
@@ -2604,12 +2610,12 @@ impl DockDesk {
                                 },
                             ));
                         }
-                        UiOp::DockPanelInfo { owner, id, reply } => {
+                        UiOp::DockPanelInfo { id, reply } => {
                             let info = docks
                                 .iter()
                                 .find(|(known, _)| *known == id)
                                 .map(|(_, info)| info.clone());
-                            reply(super::ui::checked_dock_info(&owner, &id, info));
+                            reply(info);
                         }
                         _ => {}
                     }
@@ -2727,25 +2733,28 @@ fn a_hidden_choice_survives_the_plugin_restarting() {
     assert_eq!(world.wait_for_storage("b", "after"), json!(false));
 }
 
-type DockAnswer = Result<(String, bool), String>;
+type DockAnswer = Option<(String, String, bool)>;
 
 #[gpui::test]
-fn the_ui_answers_dock_panel_info_only_to_the_panels_owner(cx: &mut TestAppContext) {
+fn the_ui_answers_dock_panel_info_from_the_live_slot_table(cx: &mut TestAppContext) {
     let runtime = ardia_shell::ShellRuntime::spawn(ardia_shell::RuntimeConfig::memory(
         ardia_shell::MemorySource::new().with("panel.js", "export default () => null;"),
     ))
     .unwrap();
     let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
     let answers: Arc<Mutex<Vec<DockAnswer>>> = Arc::default();
-    let ask = |owner: &str, id: &str| {
+    let ask = |id: &str| {
         let answers = Arc::clone(&answers);
         UiOp::DockPanelInfo {
-            owner: owner.into(),
             id: id.into(),
             reply: Box::new(move |found| {
-                answers
-                    .lock()
-                    .push(found.map(|info| (info.edge.as_str().to_owned(), info.starts_hidden)));
+                answers.lock().push(found.map(|info| {
+                    (
+                        info.edge.as_str().to_owned(),
+                        info.owner.to_string(),
+                        info.starts_hidden,
+                    )
+                }));
             }),
         }
     };
@@ -2768,22 +2777,103 @@ fn the_ui_answers_dock_panel_info_only_to_the_panels_owner(cx: &mut TestAppConte
             ),
             cx,
         );
-        state
-            .borrow_mut()
-            .apply(ask("plugin:agent", "agent.panel"), cx);
-        state
-            .borrow_mut()
-            .apply(ask("plugin:other", "agent.panel"), cx);
-        state.borrow_mut().apply(ask("plugin:agent", "nope"), cx);
+        state.borrow_mut().apply(ask("agent.panel"), cx);
+        state.borrow_mut().apply(ask("nope"), cx);
         assert_eq!(state.borrow_mut().release("plugin:agent", cx), 2);
     });
     assert_eq!(
         *answers.lock(),
         vec![
-            Ok(("right".to_owned(), true)),
-            Err("that dock panel belongs to another plugin".to_owned()),
-            Err("there's no dock panel nope".to_owned()),
+            Some(("right".to_owned(), "plugin:agent".to_owned(), true)),
+            None,
         ]
     );
     assert!(runtime.shutdown(WAIT));
+}
+
+#[test]
+fn a_plugin_that_declares_another_plugins_dock_id_still_cant_change_it() {
+    let world = World::new();
+    let _desk = DockDesk::serve(&world.sink);
+    dock_plugin(&world, "b", false, "export {};");
+    world.approve("b");
+    world.plugin(
+        "c",
+        json!({
+            "manifest": 3, "id": "c", "name": "c", "main": "main.ts",
+            "capabilities": { "chrome": true },
+            "contributes": { "docks": [{
+                "id": "b.panel", "title": "c", "edge": "left", "view": "panel.tsx"
+            }] }
+        }),
+        &[
+            ("panel.tsx", "export default () => null;"),
+            (
+                "main.ts",
+                &format!(
+                    r#"{DOCK_OUTCOME}
+(async () => {{
+  await new Promise((done) => setTimeout(done, 50));
+  await set("hide", await outcome(() => hideDock("b.panel")));
+}})();
+"#
+                ),
+            ),
+        ],
+    );
+    world.approve("c");
+    assert_eq!(
+        world.wait_for_storage("c", "hide"),
+        json!("that dock panel belongs to another plugin")
+    );
+    let state = world.host.store().snapshot();
+    let window = state.window(world.window.as_str()).expect("the window");
+    assert!(window.docks.is_visible("b.panel", false));
+}
+
+#[test]
+fn a_toggle_brings_a_shown_panel_forward_before_it_hides_it() {
+    use ardia_state::docks::{DockEdge, DockOp};
+    let world = World::new();
+    let _desk = DockDesk::serve(&world.sink);
+    let dock = |op: DockOp| {
+        world
+            .host
+            .store()
+            .dispatch(Action::Dock {
+                window: world.window.clone(),
+                op,
+            })
+            .expect("the dock op applies");
+    };
+    dock(DockOp::SetVisible {
+        edge: DockEdge::Right,
+        panel: "a.panel".into(),
+        visible: true,
+    });
+    dock(DockOp::Activate {
+        edge: DockEdge::Right,
+        panel: "b.panel".into(),
+    });
+    dock_plugin(
+        &world,
+        "a",
+        true,
+        &format!(
+            r#"{DOCK_OUTCOME}
+(async () => {{
+  const behind = await outcome(() => dockShown("a.panel"));
+  const forward = await outcome(() => toggleDock("a.panel"));
+  const front = await outcome(() => dockShown("a.panel"));
+  const away = await outcome(() => toggleDock("a.panel"));
+  await set("result", {{ behind, forward, front, away }});
+}})();
+"#
+        ),
+    );
+    world.approve("a");
+    assert_eq!(
+        world.wait_for_storage("a", "result"),
+        json!({ "behind": false, "forward": true, "front": true, "away": false })
+    );
 }

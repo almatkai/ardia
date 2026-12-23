@@ -93,7 +93,9 @@ impl ManifestV3 {
             feed(&mut hasher, dock.edge.as_str());
             feed(&mut hasher, &dock.view);
             feed(&mut hasher, &dock.export);
-            hasher.update([u8::from(dock.hidden)]);
+            if dock.hidden {
+                feed(&mut hasher, "hidden");
+            }
         }
         hasher.update((self.slots.len() as u64).to_le_bytes());
         for slot in &self.slots {
