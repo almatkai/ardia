@@ -83,6 +83,8 @@ one, a plugin folder that isn't <name>/ with its plugin.json, and a standalone c
   pin [--jobs N] [--write-installer <path>] <name> <version>  writes the SHA-256s of <version>'s artifacts into the pin file;
                                 for cli it also pins the linux-arm64 and windows-x64/arm64 archives once a release
                                 publishes them, and requires them in every later release
+  pin-artifact <name> <artifact> <version> <release url>  pins one artifact from a release of its own, for a platform the
+                                plugin's release doesn't build yet; pin goes back to the plugin's release once it does
   linux-cli [--cpu x64|arm64] <app version> <out> the pinned standalone ardia command, verified and renamed ardia-cli-<app version>, the
                                 name and top folder the Linux engine's installer expects (ac_linux_cli.cc)
 
@@ -179,6 +181,9 @@ def problems_of(pin):
                 problems.append(f"{where}.artifacts.{key}.file must be a file name")
             elif artifact.get("sha256") is not None and not (isinstance(artifact["sha256"], str) and SHA.match(artifact["sha256"])):
                 problems.append(f"{where}.artifacts.{key}.sha256 must be a SHA-256 or null (not published yet)")
+            elif "release" in artifact or "version" in artifact:
+                if not isinstance(artifact.get("release"), str) or not RELEASE.match(artifact["release"]) or not isinstance(artifact.get("version"), str) or not VERSION.match(artifact["version"]):
+                    problems.append(f"{where}.artifacts.{key} from its own release needs both that release's download URL and its version")
     for index, soon in enumerate(pin.get("comingSoon", [])):
         if not isinstance(soon, dict) or not all(isinstance(soon.get(k), str) and soon[k] for k in ("name", "title", "blurb", "icon", "experiment")):
             problems.append(f"comingSoon[{index}] needs name, title, blurb, icon and experiment")
@@ -190,6 +195,14 @@ def plugin_of(pin, name):
         if plugin["name"] == name:
             return plugin
     fail(f"{name} isn't pinned")
+
+
+def version_of(plugin, artifact):
+    return artifact.get("version", plugin["version"])
+
+
+def release_of(plugin, artifact):
+    return artifact.get("release", plugin["release"])
 
 
 def sha256_of(path):
@@ -305,7 +318,7 @@ def fetch(plugin, key, out, origin=None):
         fail(f"{plugin['name']} {plugin['version']} pins no {key} artifact")
     if artifact.get("sha256") is None:
         fail(f"{plugin['name']} {plugin['version']} has no SHA-256 for {artifact['file']}: publish it from its repo, then run official-plugins.py pin {plugin['name']} {plugin['version']}")
-    source = artifact_source(origin, plugin["release"], artifact["file"])
+    source = artifact_source(origin, release_of(plugin, artifact), artifact["file"])
     out = Path(out)
     partial = out.with_name(out.name + ".partial")
     try:
@@ -327,10 +340,11 @@ def fetch(plugin, key, out, origin=None):
 
 
 def layout_problem(plugin, key, path):
+    version = version_of(plugin, plugin["artifacts"].get(key) or {})
     if key in PLUGIN_FOLDERS:
         top = plugin["name"]
     elif key in STANDALONE:
-        top = f"ardia-cli-{plugin['version']}"
+        top = f"ardia-cli-{version}"
     else:
         return None
     try:
@@ -361,8 +375,8 @@ def layout_problem(plugin, key, path):
         return f"has a {top}/plugin.json that isn't an object"
     if plugin.get("manifest") == 3 and (declared.get("manifest") != 3 or "id" not in declared):
         return f"has a {top}/plugin.json that isn't manifest 3 with an id, as the pin says"
-    if declared.get("id", declared.get("name")) != plugin["name"] or declared.get("version") != plugin["version"]:
-        return f"has a {top}/plugin.json that isn't {plugin['name']} {plugin['version']}"
+    if declared.get("id", declared.get("name")) != plugin["name"] or declared.get("version") != version:
+        return f"has a {top}/plugin.json that isn't {plugin['name']} {version}"
     if key in WINDOWS_FOLDERS:
         return windows_program_problem(top, declared, files)
     return None
@@ -608,7 +622,7 @@ def write_pin(name, version, origin=None, path=PIN, write_installer=None, jobs=D
     for key, artifact in candidates.items():
         filename = re.sub(r"\d+\.\d+\.\d+(-[a-z]+\.\d+)?", version, artifact["file"], count=1) if key != "installer" else artifact["file"]
         source = artifact_source(origin, plugin["release"], filename)
-        plan.append((key, filename, source, key in artifacts))
+        plan.append((key, filename, source, key in artifacts and "release" not in artifact))
     proxies = urllib.request.getproxies() if any(is_remote_url(source) and not is_loopback_http(source) for _, _, source, _ in plan) else {}
     staged_installer = None
     installer_backup = None
@@ -670,7 +684,7 @@ def write_pin(name, version, origin=None, path=PIN, write_installer=None, jobs=D
         for key, filename, _source, _required in plan:
             if key not in results:
                 continue
-            updated = dict(candidates[key])
+            updated = {field: value for field, value in candidates[key].items() if field not in ("release", "version")}
             updated["file"] = filename
             updated["sha256"] = results[key]
             artifacts[key] = updated
@@ -719,6 +733,30 @@ def write_pin(name, version, origin=None, path=PIN, write_installer=None, jobs=D
         print(f"wrote {installer_target}")
 
 
+def write_own_release(name, key, version, release, origin=None, path=PIN):
+    if not RELEASE.match(release):
+        fail(f"{release} isn't a GitHub release download URL")
+    pin = load(path)
+    plugin = plugin_of(pin, name)
+    prefix = f"{name}-plugin" if key in PLUGIN_FOLDERS else f"ardia-{name}"
+    artifact = {"file": f"{prefix}-{version}-{key.removesuffix('-standalone')}.tar.gz", "sha256": None, "version": version, "release": release}
+    source = artifact_source(origin, release, artifact["file"])
+    with tempfile.TemporaryDirectory() as scratch:
+        got = Path(scratch) / "artifact.tar.gz"
+        try:
+            artifact["sha256"] = download(source, got)
+        except (PinError, urllib.error.URLError, http.client.HTTPException, OSError) as error:
+            fail(f"{artifact['file']}: {error}")
+        plugin["artifacts"][key] = artifact
+        problem = layout_problem(plugin, key, got)
+        if problem:
+            fail(f"{artifact['file']} {problem}")
+    staged = Path(path).with_name(Path(path).name + ".partial")
+    staged.write_bytes((json.dumps(pin, indent=2) + "\n").encode("utf-8"))
+    os.replace(staged, path)
+    print(f"pinned {name} {version} for {key} from {release}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--pin", default=str(PIN), help="the pin file (default: apps/browser/official-plugins.json)")
@@ -750,7 +788,16 @@ def main():
     pinning.add_argument("--write-installer", metavar="PATH", help="also write the verified installer artifact here (mode 0755)")
     pinning.add_argument("name")
     pinning.add_argument("version")
+    alone = commands.add_parser("pin-artifact")
+    alone.add_argument("name")
+    alone.add_argument("artifact", choices=sorted(PLUGIN_FOLDERS | STANDALONE))
+    alone.add_argument("version")
+    alone.add_argument("release")
     args = parser.parse_args()
+    if args.command == "pin-artifact":
+        if not VERSION.match(args.version):
+            fail(f"bad version: {args.version}")
+        return write_own_release(args.name, args.artifact, args.version, args.release, args.origin, args.pin)
     if args.command == "pin":
         if not VERSION.match(args.version):
             fail(f"bad version: {args.version}")

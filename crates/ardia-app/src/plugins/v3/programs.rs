@@ -270,13 +270,14 @@ impl Linker {
         let adoption = official
             .then(|| self.legacy_install(&request.id, &catalog))
             .flatten();
+        let declared = programs_of(&request.manifest);
         let linked = programs::install_adopting(
             &request.id,
             &request.dir,
             &folder_id,
             &approved,
             version,
-            &programs_of(&request.manifest),
+            &declared,
             &places,
             adoption.as_ref(),
             pinned.clone(),
@@ -287,14 +288,25 @@ impl Linker {
         if let Some(pinned) = pinned {
             self.after_update(request, &places, &linked.version, pinned, generation);
         }
+        let mut on_path = linked.linked;
+        let mut failed: BTreeMap<String, String> = linked
+            .refused
+            .into_iter()
+            .map(|(name, refused)| (name, refused.reason))
+            .collect();
+        let folder = programs::expose(&request.id, &linked.version, &declared, &on_path, &places)
+            .unwrap_or_else(|reason| {
+                ardia_telemetry::counts::count("plugin_v3_programs_refused");
+                failed.extend(on_path.drain(..).map(|name| (name, reason.clone())));
+                None
+            });
         Ok(LinkState::Linked {
-            linked: linked.linked,
-            failed: linked
-                .refused
-                .into_iter()
-                .map(|(name, refused)| (name, refused.reason))
-                .collect(),
-            bin_dir: places.bin_dir.display().to_string(),
+            linked: on_path,
+            failed,
+            bin_dir: folder
+                .unwrap_or_else(|| places.bin_dir.clone())
+                .display()
+                .to_string(),
             version: linked.version,
         })
     }

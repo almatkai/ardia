@@ -39,6 +39,7 @@ pub struct Places {
     pub shadowable: Vec<PathBuf>,
     pub confined: Option<PathBuf>,
     pub handoff: Option<PathBuf>,
+    pub user_path: bool,
 }
 
 impl Places {
@@ -49,6 +50,7 @@ impl Places {
             shadowable: os::system_dirs(),
             confined: None,
             handoff: None,
+            user_path: false,
         }
     }
 
@@ -118,7 +120,9 @@ pub fn places_for(
     }
     let home = home.ok_or("Ardia couldn't find your home folder")?;
     let (store, bin_dir) = os::program_dirs(data_dir, home);
-    Ok(Places::new(store, bin_dir))
+    let mut places = Places::new(store, bin_dir);
+    places.user_path = cfg!(windows);
+    Ok(places)
 }
 
 pub fn resolved(path: &Path) -> Option<PathBuf> {
@@ -1392,6 +1396,7 @@ pub fn install_adopting(
 }
 
 fn unlink_plugin(plugin: &str, places: &Places) {
+    command_folder::conceal(plugin, places);
     if let Some(_bin_held) = bin_lock(places)
         && let Ok(bin) = Bin::open(places, false)
     {
@@ -1474,8 +1479,11 @@ pub fn withdraw_all_but(
     }
 }
 
+mod command_folder;
 mod launcher;
 mod os;
+
+pub use command_folder::expose;
 
 #[cfg(test)]
 pub mod tests;

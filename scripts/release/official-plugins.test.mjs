@@ -313,6 +313,34 @@ test("a Windows plugin folder whose program Windows can't run, or that lacks it,
   run([...args, "fetch", "cli", "linux-x64", join(dir, "linux.tar.gz")]);
 });
 
+test("a Windows build from its own release is pinned there until the plugin's release has one", () => {
+  const { dir, artifacts, pin } = scratch();
+  const args = ["--pin", pin, "--from", artifacts];
+  run([...args, "pin", "cli", "0.3.0"]);
+  const own = join(dir, "own");
+  mkdirSync(own);
+  windowsRelease(own, "windows-x64");
+  const release = "https://github.com/example/plugins/releases/download/cli-v0.3.0-windows";
+  const before = JSON.parse(readFileSync(pin, "utf8")).plugins[0].artifacts;
+  run(["--pin", pin, "--from", own, "pin-artifact", "cli", "windows-x64", "0.3.0", release]);
+  const read = () => JSON.parse(readFileSync(pin, "utf8")).plugins[0].artifacts;
+  assert.equal(read()["windows-x64"].release, release);
+  assert.equal(read()["windows-x64"].version, "0.3.0");
+  assert.deepEqual(read()["macos-arm64"], before["macos-arm64"]);
+  run(["--pin", pin, "check"]);
+  run(["--pin", pin, "--from", own, "fetch", "cli", "windows-x64", join(dir, "own.tar.gz")]);
+  run([...args, "pin", "cli", "0.3.0"]);
+  assert.equal(read()["windows-x64"].release, release, "the plugin's release still has no Windows build");
+  windowsRelease(artifacts, "windows-x64");
+  run([...args, "pin", "cli", "0.3.0"]);
+  assert.deepEqual(Object.keys(read()["windows-x64"]).sort(), ["file", "sha256"]);
+  assert.match(run(["--pin", pin, "--from", own, "pin-artifact", "cli", "windows-x64", "0.3.0", "http://example.com/x"], { ok: false }), /isn't a GitHub release download URL/);
+  const half = JSON.parse(readFileSync(pin, "utf8"));
+  half.plugins[0].artifacts["windows-x64"].release = release;
+  writeFileSync(pin, JSON.stringify(half));
+  assert.match(run(["--pin", pin, "check"], { ok: false }), /needs both that release's download URL and its version/);
+});
+
 function loadingElf({ align = 0x10000, machine = "EM_AARCH64" } = {}) {
   const make = `import sys; sys.path.insert(0, sys.argv[1]); import elf_fixture; sys.stdout.buffer.write(elf_fixture.elf_loading(align=int(sys.argv[2]), machine=getattr(elf_fixture, sys.argv[3])))`;
   return execFileSync("python3", ["-I", "-c", make, join(root, "scripts/linux"), String(align), machine]);
