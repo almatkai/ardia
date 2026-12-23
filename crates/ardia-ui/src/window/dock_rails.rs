@@ -15,6 +15,9 @@ use crate::window::layout::{ChromeLayout, Rect};
 use crate::window::place_at::PlaceAt;
 
 pub const HEADER: f32 = 28.0;
+const HEADER_RULE: f32 = 1.0;
+const TAB_INSET: f32 = 4.0;
+const TAB_HEIGHT: f32 = HEADER - HEADER_RULE - 2.0 * TAB_INSET;
 pub const SPLITTER: f32 = 6.0;
 
 #[derive(Clone)]
@@ -185,8 +188,8 @@ fn header(plan: &RailPlan, host: &Arc<dyn UiHost>, window: &WindowId, p: &Palett
         .flex_row()
         .items_center()
         .gap(px(2.0))
-        .px(px(6.0))
-        .border_b(px(1.0))
+        .px(px(TAB_INSET))
+        .border_b(px(HEADER_RULE))
         .border_color(p.divider)
         .children(plan.panels.iter().enumerate().map(|(index, panel)| {
             let selected = index == plan.active;
@@ -197,10 +200,13 @@ fn header(plan: &RailPlan, host: &Arc<dyn UiHost>, window: &WindowId, p: &Palett
             div()
                 .id(SharedString::from(selector.clone()))
                 .debug_selector(move || selector)
+                .h(px(TAB_HEIGHT))
+                .flex()
+                .items_center()
                 .px(px(8.0))
-                .py(px(3.0))
                 .rounded(px(6.0))
                 .text_size(px(crate::primitives::tokens::type_size::small()))
+                .line_height(px(crate::primitives::tokens::line_height::small()))
                 .font_weight(if selected {
                     FontWeight::SEMIBOLD
                 } else {

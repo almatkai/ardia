@@ -1832,6 +1832,26 @@ fn a_dock_panel_moved_from_right_to_bottom_renders_in_the_bottom_rail(cx: &mut T
 }
 
 #[gpui::test]
+fn a_dock_tab_sits_as_far_from_the_rail_top_as_from_its_side(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let (_, chat) = panel(cx, DockEdge::Right, "chat");
+    opened.settle(cx);
+    let rail = opened.drawn(cx, "dock-rail-right");
+    let tab = opened.drawn(cx, "dock-tab-right-chat");
+    let top = tab.top() - rail.top();
+    let side = tab.left() - rail.left();
+    assert!(
+        (top - side).abs() < gpui::px(0.5),
+        "the tab is inset evenly: top={top:?} side={side:?} rail={rail:?} tab={tab:?}"
+    );
+    assert!(
+        top >= gpui::px(4.),
+        "the tab clears the rail's top edge: {top:?}"
+    );
+    cx.update(|cx| assert!(chat.dispose(cx)));
+}
+
+#[gpui::test]
 fn moving_the_last_panel_off_an_edge_leaves_no_blank_rail_and_a_removed_panel_stays_gone(
     cx: &mut TestAppContext,
 ) {
