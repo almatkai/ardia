@@ -45,6 +45,27 @@ function Field(props: { placeholder: string; value: string; onChange: (value: st
   return <TextInput placeholder={props.placeholder} value={props.value} onChange={props.onChange} onSubmit={props.onSubmit ?? (() => {})} />;
 }
 
+function Composer(props: {
+  placeholder: string;
+  value: string;
+  onChange: (value: string) => void;
+  onSend: (value: string) => void;
+  action: string;
+  minLines: number;
+  busy: boolean;
+}) {
+  const ready = !props.busy && props.value.trim() !== "";
+  return (
+    <div class="flex flex-col rounded-xl bg-background border border-border shrink-0">
+      <TextInput class="border-0 px-3 pt-2" multiline minLines={props.minLines} maxLines={8} placeholder={props.placeholder} value={props.value} onChange={props.onChange} onSubmit={props.onSend} />
+      <div class="flex flex-row items-center justify-between gap-2 pl-3 pr-2 pb-2">
+        <div class="text-xs text-muted">{props.busy ? "Working…" : "⌘↩"}</div>
+        {props.busy ? null : <Button label={props.action} primary={ready} muted={!ready} onClick={() => props.onSend(props.value)} />}
+      </div>
+    </div>
+  );
+}
+
 function SecretField(props: { placeholder: string; secret: string; onChange: (value: string) => void }) {
   return (
     <Field placeholder={props.placeholder} value={masked(props.secret)} onChange={(shown: string) => props.onChange(maskedEdit(props.secret, shown))} />
@@ -352,8 +373,15 @@ function ResultCard(props: { result: Result; open: string | null; setOpen: (path
       ) : null}
       {target === "extension" && !result.applied ? <div class="text-xs text-muted">Check what it asks for above. Install loads it unpacked from its folder.</div> : null}
       {target === "plugin" && !result.applied ? <div class="text-xs text-muted">Save writes it to your plugins folder. It stays off until you turn it on in Settings › Plugins.</div> : null}
-      <TextInput placeholder={busy ? "Working…" : "Ask for a change, like “make the button blue”"} value={props.refine} onChange={(value: string) => props.setRefine(value)} onSubmit={submit} />
-      {!busy && props.refine.trim() ? <Button label="Refine" onClick={() => submit(props.refine)} /> : null}
+      <Composer
+        placeholder="Ask for a change, like “add a dark mode”"
+        value={props.refine}
+        onChange={(value: string) => props.setRefine(value)}
+        onSend={submit}
+        action="Send"
+        minLines={2}
+        busy={busy}
+      />
     </div>
   );
 }
@@ -406,12 +434,15 @@ function Make(props: {
       ) : (
         <Toggle on={props.includeTab} label={props.tab?.url && site ? `Tell the AI I'm on ${site}` : "Tell the AI which page I'm on"} onToggle={() => props.setIncludeTab(!props.includeTab)} />
       )}
-      <TextInput multiline minLines={4} placeholder={TARGETS[target].placeholder} value={props.description} onChange={(value: string) => props.setDescription(value)} onSubmit={() => submit()} />
-      {!busy ? (
-        <div class="flex flex-row gap-2">
-          <Button label={`Make ${TARGETS[target].label}`} primary onClick={submit} />
-        </div>
-      ) : null}
+      <Composer
+        placeholder={TARGETS[target].placeholder}
+        value={props.description}
+        onChange={(value: string) => props.setDescription(value)}
+        onSend={() => submit()}
+        action={`Make ${TARGETS[target].label}`}
+        minLines={4}
+        busy={busy}
+      />
       {view.result ? <ResultCard result={view.result} open={props.open} setOpen={props.setOpen} refine={props.refine} setRefine={props.setRefine} /> : null}
     </div>
   );

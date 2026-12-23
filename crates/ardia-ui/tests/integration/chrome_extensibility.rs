@@ -2202,6 +2202,70 @@ export default function Input(_props: any, cx: any) {{
     assert!(runtime.shutdown(SHELL_TIMEOUT));
 }
 
+#[gpui::test]
+fn text_input_widget_grows_with_wrapped_lines_up_to_max_lines(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let source = MemorySource::new();
+    source.insert(
+        "grow.tsx",
+        r##"
+import { TextInput } from "ardia/widgets";
+export default function Grow(_props: any, cx: any) {
+  const [text, setText] = cx.useState("");
+  return <div class="flex flex-col w-40">
+    <TextInput multiline minLines={2} maxLines={5} value={text} onChange={(value: string) => setText(value)} />
+  </div>;
+}
+"##,
+    );
+    let runtime =
+        ShellRuntime::spawn(RuntimeConfig::memory(source).widgets(Arc::new(ardia_widgets())))
+            .expect("the runtime starts");
+    let shell = cx.update(|cx| {
+        cx.new(|cx| ShellView::manual(runtime.clone(), MountSpec::new("grow.tsx"), cx))
+    });
+    let root = cx.update(|cx| {
+        chrome_slots::register(
+            view_contribution(
+                "input-grow",
+                SlotId::WindowRoot,
+                Composition::Replace,
+                shell.clone().into(),
+            ),
+            cx,
+        )
+    });
+    let pump = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update(|cx| shell.update(cx, |view, cx| view.flush(SHELL_TIMEOUT, cx)));
+            opened.settle(cx);
+        }
+    };
+    pump(cx);
+    let empty = opened.drawn(cx, "shell-text-input").size.height;
+    click(&opened, cx, "shell-text-input");
+    opened
+        .visual(cx)
+        .simulate_input("one two three four five six seven eight nine ten eleven twelve");
+    pump(cx);
+    let wrapped = opened.drawn(cx, "shell-text-input").size.height;
+    assert!(
+        wrapped > empty,
+        "a line that wraps past two rows grows the field: empty={empty:?} wrapped={wrapped:?}"
+    );
+    let row = (empty - gpui::px(16.)) / 2.;
+    opened.visual(cx).simulate_input(&" more words".repeat(40));
+    pump(cx);
+    let capped = opened.drawn(cx, "shell-text-input").size.height;
+    assert_eq!(
+        capped,
+        row * 5. + gpui::px(16.),
+        "the field stops growing at maxLines"
+    );
+    cx.update(|cx| assert!(root.dispose(cx)));
+    assert!(runtime.shutdown(SHELL_TIMEOUT));
+}
+
 fn replace_root(
     cx: &mut TestAppContext,
     owner: &'static str,
