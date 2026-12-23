@@ -143,3 +143,16 @@ test("the shipped Ardios catalog passes the pin checks", () => {
   const result = python(pinTool, ["--pin", join(root, "apps/browser/ardios-plugins.json"), "check"]);
   assert.equal(result.status, 0, result.stderr);
 });
+
+test("an out folder inside the plugin is refused, so an old archive can't ship inside the new one", () => {
+  const { folder } = demo();
+  const result = python(packer, [folder, join(folder, "dist")]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /outside the plugin folder/);
+});
+
+test("CI verifies the Ardios pins against their releases", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/checks.yml"), "utf8");
+  const verify = workflow.slice(workflow.indexOf("Verify pinned official plugin artifacts"));
+  assert.match(verify.slice(0, 2000), /ardios-plugins\.json/);
+});

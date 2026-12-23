@@ -113,7 +113,10 @@ def main():
     folder = Path(sys.argv[1]).resolve()
     if not folder.is_dir():
         fail(f"{folder} isn't a folder")
-    target, sha = pack(folder, Path(sys.argv[2]))
+    out = Path(sys.argv[2]).resolve()
+    if out == folder or folder in out.parents:
+        fail(f"{out} must be outside the plugin folder, or the next pack would carry this archive inside it")
+    target, sha = pack(folder, out)
     print(f"{target} {sha}")
 
 

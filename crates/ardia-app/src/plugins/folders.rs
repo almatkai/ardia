@@ -134,8 +134,12 @@ fn parse_pin_for(text: &str, platform: &str) -> Vec<PinEntry> {
         .filter_map(|plugin| {
             let name = plugin.get("name")?.as_str().filter(|n| is_name(n))?;
             let artifacts = plugin.get("artifacts")?;
-            let artifact = artifacts.get(platform).or_else(|| artifacts.get("any"))?;
-            let sha = artifact.get("sha256")?.as_str().filter(|s| is_sha(s))?;
+            let published = |key: &str| {
+                let artifact = artifacts.get(key)?;
+                let sha = artifact.get("sha256")?.as_str().filter(|s| is_sha(s))?;
+                Some((artifact, sha))
+            };
+            let (artifact, sha) = published(platform).or_else(|| published("any"))?;
             let file = artifact
                 .get("file")
                 .and_then(Value::as_str)

@@ -301,3 +301,21 @@ fn the_bundled_ardios_catalog_parses_and_shares_no_name_with_upstream() {
         merge_pins(parse_pin(PIN_TEXT), parse_pin(ARDIOS_PIN_TEXT))
     );
 }
+
+#[test]
+fn a_platform_archive_not_published_yet_falls_back_to_any() {
+    let any = "e".repeat(64);
+    let text = demo_catalog(
+        serde_json::json!(any),
+        serde_json::json!({ "artifacts": { "windows-x64": {
+            "file": "demo-plugin-0.1.0-windows-x64.tar.gz", "sha256": null
+        } } }),
+    );
+    let windows = parse_pin_for(&text, "windows-x64");
+    assert_eq!(windows.len(), 1, "the any archive is still offered");
+    assert_eq!(windows[0].sha256, any);
+    assert_eq!(
+        windows[0].file.as_deref(),
+        Some("demo-plugin-0.1.0-any.tar.gz")
+    );
+}
