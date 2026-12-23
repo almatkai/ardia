@@ -1,15 +1,16 @@
 use ardia_state::boosts::{ADJUST_MAX, ADJUST_MIN, Boost, SATURATION_MAX, Shade, Tint};
-use ardia_theme::profile_theme::{PAD_LIGHTNESS, pad_color};
-use gpui::{AnyElement, Context, Hsla, IntoElement, Window, div, prelude::*};
+use ardia_theme::profile_theme::{PAD_LIGHTNESS, ink_on, pad_color};
+use gpui::{AnyElement, Context, FontWeight, IntoElement, Window, div, prelude::*};
 
-use super::{BoostPanel, FONT_INSET, Surface, pad_point};
+use super::{BoostPanel, Surface, pad_point};
 use crate::primitives::a11y::{Accessible, Role};
+use crate::primitives::icons::{Icon, icon};
 use crate::primitives::theme_bridge::hsla;
-use crate::primitives::tokens::{radius, type_size};
+use crate::primitives::tokens::{line_height, type_size};
 use crate::scale::px;
 
-const TAB: f32 = 34.0;
-const DOT: f32 = 5.0;
+const SWATCH: f32 = 32.0;
+const RING: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Part {
@@ -22,12 +23,17 @@ pub(crate) enum Part {
 }
 
 impl Part {
-    const EVERY: [(Part, &'static str, &'static str); 5] = [
-        (Part::All, "boost-part-all", "All"),
-        (Part::Background, "boost-part-background", "Background"),
-        (Part::Text, "boost-part-text", "Text"),
-        (Part::Accents, "boost-part-links", "Links"),
-        (Part::Photos, "boost-part-photos", "Photos"),
+    const EVERY: [(Part, &'static str, &'static str, Icon); 5] = [
+        (Part::All, "boost-part-all", "All", Icon::Palette),
+        (
+            Part::Background,
+            "boost-part-background",
+            "Page",
+            Icon::Window,
+        ),
+        (Part::Text, "boost-part-text", "Text", Icon::TextFormat),
+        (Part::Accents, "boost-part-links", "Links", Icon::Link),
+        (Part::Photos, "boost-part-photos", "Photos", Icon::Photo),
     ];
 
     fn shade(self, boost: &Boost) -> Option<&Shade> {
@@ -63,14 +69,48 @@ impl Part {
 }
 
 impl BoostPanel {
-    fn part_dot(&self, part: Part, boost: &Boost) -> Option<Hsla> {
-        if let Some(tint) = part.tint(boost) {
+    fn swatch(&self, part: Part, glyph: Icon, boost: &Boost) -> gpui::Div {
+        let p = self.p;
+        let plain = part.shade(boost).is_none_or(Shade::is_plain);
+        let selected = self.part == part;
+        let color = part.tint(boost).map(|tint| {
             let (x, y) = pad_point(Some(tint));
-            return Some(hsla(pad_color(x, y, PAD_LIGHTNESS).to_rgba()));
-        }
-        part.shade(boost)
-            .is_some_and(|shade| !shade.is_plain())
-            .then_some(self.p.text_secondary)
+            pad_color(x, y, PAD_LIGHTNESS).to_rgba()
+        });
+        let (fill, edge, ink) = match color {
+            Some(color) => (
+                hsla(color),
+                gpui::transparent_black(),
+                hsla(ink_on(&[color], true)),
+            ),
+            None if plain && !selected => (p.control, p.control_border, p.text_secondary),
+            None => (p.control, p.control_border, p.text),
+        };
+        div()
+            .relative()
+            .flex_none()
+            .size(px(SWATCH))
+            .rounded_full()
+            .bg(fill)
+            .border(px(1.0))
+            .border_color(edge)
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(color.is_none(), |this| {
+                this.hover(move |style| style.bg(p.control_hover))
+            })
+            .child(icon(glyph, 15.0, ink))
+            .when(selected, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .inset(px(-RING - 1.0))
+                        .rounded_full()
+                        .border(px(2.0))
+                        .border_color(p.accent),
+                )
+            })
     }
 
     pub(super) fn part_tabs(
@@ -81,42 +121,35 @@ impl BoostPanel {
     ) -> AnyElement {
         let p = self.p;
         let mut tabs = Vec::new();
-        for (part, id, label) in Part::EVERY {
+        for (part, id, label, glyph) in Part::EVERY {
             let selected = self.part == part;
-            let surface = if selected {
-                Surface {
-                    rest: p.control_pressed,
-                    hover: p.control_pressed,
-                    ..self.clear_fill()
-                }
-            } else {
-                self.clear_fill()
+            let bare = Surface {
+                hover: gpui::transparent_black(),
+                pressed: gpui::transparent_black(),
+                ..self.clear_fill()
             };
-            let dot = self
-                .part_dot(part, boost)
-                .unwrap_or_else(gpui::transparent_black);
+            let label = crate::i18n::t(label);
             tabs.push(
-                self.pressable(
-                    id,
-                    crate::i18n::t(label),
-                    surface,
-                    window,
-                    cx,
-                    move |this, _, cx| {
-                        this.part = part;
-                        cx.notify();
-                    },
-                )
+                self.pressable(id, label, bare, window, cx, move |this, _, cx| {
+                    this.part = part;
+                    cx.notify();
+                })
                 .a11y_toggled(selected)
-                .flex_grow(1.0)
+                .flex_1()
+                .min_w_0()
                 .flex_col()
-                .h(px(TAB))
-                .px(px(4.0))
-                .gap(px(3.0))
-                .text_size(px(type_size::caption()))
-                .text_color(if selected { p.text } else { p.text_secondary })
-                .child(div().whitespace_nowrap().child(crate::i18n::t(label)))
-                .child(div().size(px(DOT)).rounded(px(DOT / 2.0)).bg(dot)),
+                .gap(px(RING + 4.0))
+                .pt(px(RING))
+                .child(self.swatch(part, glyph, boost))
+                .child(
+                    div()
+                        .whitespace_nowrap()
+                        .text_size(px(type_size::caption()))
+                        .line_height(px(line_height::caption()))
+                        .text_color(if selected { p.text } else { p.text_secondary })
+                        .when(selected, |this| this.font_weight(FontWeight::MEDIUM))
+                        .child(label),
+                ),
             );
         }
         div()
@@ -125,11 +158,6 @@ impl BoostPanel {
             .a11y(Role::Group, crate::i18n::t("What to color"))
             .flex_none()
             .w_full()
-            .p(px(FONT_INSET - 1.0))
-            .border(px(1.0))
-            .border_color(p.control_border)
-            .rounded(px(radius::tile()))
-            .bg(p.control)
             .flex()
             .children(tabs)
             .into_any_element()
