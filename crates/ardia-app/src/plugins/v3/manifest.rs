@@ -29,6 +29,7 @@ pub struct DockDecl {
     pub edge: DockEdge,
     pub view: String,
     pub export: String,
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -92,6 +93,7 @@ impl ManifestV3 {
             feed(&mut hasher, dock.edge.as_str());
             feed(&mut hasher, &dock.view);
             feed(&mut hasher, &dock.export);
+            hasher.update([u8::from(dock.hidden)]);
         }
         hasher.update((self.slots.len() as u64).to_le_bytes());
         for slot in &self.slots {
@@ -298,12 +300,21 @@ fn read_docks(contributes: &Map<String, Value>, problems: &mut Vec<String>) -> V
             }
             let view = entry_field(item, "view", &at, problems);
             let export = export_field(item, &at, problems);
+            let hidden = match item.get("hidden") {
+                None => false,
+                Some(Value::Bool(hidden)) => *hidden,
+                Some(_) => {
+                    problems.push(format!("{at}.hidden must be true or false"));
+                    false
+                }
+            };
             (problems.len() == before).then(|| DockDecl {
                 id: id.to_owned(),
                 title: title.to_owned(),
                 edge: edge.unwrap_or(DockEdge::Right),
                 view,
                 export,
+                hidden,
             })
         })
         .collect()

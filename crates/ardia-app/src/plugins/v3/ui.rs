@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use ardia_shell::{MountSpec, Responder, ShellRuntime, ShellView};
 use ardia_state::docks::DockEdge;
-use ardia_ui::chrome_slots::{self, Composition, DockPanel, SlotHandle, SlotId, SlotPolicy};
+use ardia_ui::chrome_slots::{
+    self, Composition, DockPanel, DockPanelInfo, SlotHandle, SlotId, SlotPolicy,
+};
 use ardia_ui::keybindings::plugins::{KeymapHandle, PluginBinding, PluginKeymapRegistry};
 use ardia_ui::plugins::commands::PluginCommandRegistry;
 use futures::StreamExt as _;
@@ -38,6 +40,21 @@ pub struct DockMount {
     pub id: String,
     pub title: String,
     pub edge: DockEdge,
+    pub hidden: bool,
+}
+
+pub type DockInfoReply = Box<dyn FnOnce(Result<DockPanelInfo, String>) + Send>;
+
+pub fn checked_dock_info(
+    owner: &str,
+    id: &str,
+    info: Option<DockPanelInfo>,
+) -> Result<DockPanelInfo, String> {
+    let info = info.ok_or_else(|| format!("there's no dock panel {id}"))?;
+    if info.owner.as_ref() != owner {
+        return Err("that dock panel belongs to another plugin".into());
+    }
+    Ok(info)
 }
 
 pub struct SlotMount {
@@ -67,6 +84,11 @@ pub enum UiOp {
         reply: Responder,
     },
     Dock(Box<DockMount>, Option<Responder>),
+    DockPanelInfo {
+        owner: String,
+        id: String,
+        reply: DockInfoReply,
+    },
     Slot(Box<SlotMount>, Option<Responder>),
     Unmount {
         owner: String,
@@ -228,6 +250,13 @@ impl UiState {
             UiOp::Bind(bind, reply) if !alive(&bind.live) => {
                 answer(reply, Err(super::host::STOPPED.into()));
             }
+            UiOp::DockPanelInfo { owner, id, reply } => {
+                reply(checked_dock_info(
+                    &owner,
+                    &id,
+                    chrome_slots::dock_panel_info(&id),
+                ));
+            }
             UiOp::Commands { live, .. } if !alive(&live) => {}
             UiOp::Commands {
                 owner, commands, ..
@@ -242,6 +271,7 @@ impl UiState {
                     id,
                     title,
                     edge,
+                    hidden,
                 } = *mount;
                 let (owner, shown) = mount_view(view, cx);
                 let panel = DockPanel {
@@ -249,7 +279,7 @@ impl UiState {
                     title: title.into(),
                     owner: owner.clone().into(),
                     view: shown.clone().into(),
-                    starts_hidden: false,
+                    starts_hidden: hidden,
                 };
                 let outcome = chrome_slots::register_dock_panel_checked(edge, panel, cx)
                     .map(|handle| self.keep(owner, handle, Some(shown), Some(id)));

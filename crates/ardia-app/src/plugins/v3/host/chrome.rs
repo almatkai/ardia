@@ -91,11 +91,17 @@ pub fn dock_mount(ctx: &Arc<PluginCtx>, options: &Map<String, Value>) -> Result<
         .and_then(Value::as_str)
         .and_then(DockEdge::parse)
         .ok_or("edge must be left, right, top or bottom")?;
+    let hidden = match options.get("hidden") {
+        None => false,
+        Some(Value::Bool(hidden)) => *hidden,
+        Some(_) => return Err("hidden must be true or false".into()),
+    };
     Ok(DockMount {
         view: view_of(ctx, options)?,
         id: id.to_owned(),
         title: title.to_owned(),
         edge,
+        hidden,
     })
 }
 
@@ -106,8 +112,8 @@ pub fn module(ctx: &Arc<PluginCtx>) -> HostModule {
     let drop_ctx = Arc::clone(ctx);
     let commands_ctx = Arc::clone(ctx);
     let notify_ctx = Arc::clone(ctx);
-    HostModule::new(MODULE)
-        .doc("Adds views to Ardia's chrome slots and dock rails, and shows notifications.")
+    let module = HostModule::new(MODULE)
+        .doc("Adds views to Ardia's chrome slots and dock rails, shows and hides its own dock panels, and shows notifications.")
         .sync_fn("actions", Signature::new().returns("string[]"), |_| {
             use ardia_ui::plugins::hooks;
             let commands = ardia_state::commands::COMMANDS.iter()
@@ -200,7 +206,7 @@ pub fn module(ctx: &Arc<PluginCtx>) -> HostModule {
             Signature::new()
                 .param(
                     "options",
-                    "{ id: string; title: string; edge: \"left\" | \"right\" | \"top\" | \"bottom\"; view: string; export?: string; props?: unknown }",
+                    "{ id: string; title: string; edge: \"left\" | \"right\" | \"top\" | \"bottom\"; view: string; export?: string; props?: unknown; hidden?: boolean }",
                 )
                 .returns("number"),
             move |args, responder| {
@@ -267,7 +273,8 @@ pub fn module(ctx: &Arc<PluginCtx>) -> HostModule {
                 responder.resolve(Value::Null);
             },
         )
-        .event(COMMAND, "{ command: string }")
+        .event(COMMAND, "{ command: string }");
+    super::chrome_docks::with_dock_visibility(module, ctx)
 }
 
 fn sanitize_toast(title: &str, body: &str) -> (String, String) {

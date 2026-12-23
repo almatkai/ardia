@@ -51,6 +51,7 @@ over a config folder with the same id. The id must equal the folder name.
 
 `process`, `fs` and `net` take `true` or a list of what they use (shown under **What it gets**). The rest are
 `true`/`false`. `storage` and `theme` are always available. A plugin needs `main`, a dock or a slot.
+A dock with `"hidden": true` starts hidden: its rail stays away until the plugin shows it.
 
 ## Plugin settings and grants
 
@@ -118,7 +119,7 @@ stays off, and Ardia never installs it for you.
 | `ardia/cdp` | `attach(tabId)`, `send`, `detach`; events `event`, `detached`. |
 | `ardia/theme` | `current`, `isDark`; event `changed`. |
 | `ardia/shortcuts` | `register(command, keys, { when })`, `unregister`; event `fired`. Chords must start with Cmd, Ctrl, Alt or a function key. |
-| `ardia/chrome` | `slots`, `registerSlot`, `registerDock`, `unregister`, `commands`, `notify`; event `command`. |
+| `ardia/chrome` | `slots`, `registerSlot`, `registerDock` (`hidden?: boolean`), `unregister`, `showDock` / `hideDock` / `toggleDock` / `dockShown(id, { windowId? })` for its own dock panels (each resolves to whether the panel is shown; per window, the focused one by default; hiding one panel leaves the others on that edge), `commands`, `notify`; event `command`. |
 
 ## Document files
 
