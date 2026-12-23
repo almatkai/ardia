@@ -359,9 +359,11 @@ pub(super) mod user_path {
     }
 
     fn tell_windows() {
+        let carried = crate::counted::carried();
         let told = std::thread::Builder::new()
             .name("plugin-path-changed".into())
-            .spawn(|| {
+            .spawn(move || {
+                let _counting = carried.enter();
                 let area = wide(ENVIRONMENT);
                 unsafe {
                     SendMessageTimeoutW(
