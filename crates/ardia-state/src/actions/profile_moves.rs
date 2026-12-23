@@ -156,6 +156,7 @@ impl Tx<'_> {
             .filter(|v| v.tab_ids().iter().all(|t| members.contains(t)))
             .cloned()
             .collect();
+        self.show_parked_pins_for(&g.tab_ids, profile);
         let mut arrivals = Arrivals::new();
         for id in &g.tab_ids {
             self.move_tab_into_profile(id, profile, None, &mut arrivals);

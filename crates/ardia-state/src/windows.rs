@@ -159,6 +159,7 @@ pub struct WindowChrome {
     pub selection: Vec<TabId>,
     pub selection_anchor: Option<TabId>,
     pub popover: Option<Popover>,
+    pub popover_generation: u64,
     pub command_bar: CommandBarState,
     pub peek: Option<PeekCard>,
     pub toasts: VecDeque<Toast>,
@@ -257,6 +258,15 @@ pub struct EmptiedProfile {
     pub window_id: WindowId,
 }
 
+pub const LAST_WINDOW_PLACEMENT: &str = "lastWindowPlacement";
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WindowPlacement {
+    pub frame: Frame,
+    #[serde(default)]
+    pub maximized: bool,
+}
+
 pub const LEGACY_WINDOW_KEYS: [&str; 3] = ["incognito", "sidebarOpen", "chromeWindow"];
 
 impl BrowserWindow {
@@ -315,16 +325,22 @@ impl BrowserWindow {
     }
 
     pub fn push_toast(&mut self, toast: Toast) {
-        if let Some(shown) = self
-            .chrome
-            .toasts
-            .iter_mut()
-            .find(|shown| shown.id == toast.id)
-        {
-            *shown = Toast {
+        if let Some(shown) = self.chrome.toasts.iter().find(|shown| shown.id == toast.id) {
+            let updated = Toast {
                 created_at: shown.created_at,
                 ..toast
             };
+            self.chrome
+                .toasts
+                .retain(|shown| shown.id == updated.id || !shown.is_twin_of(&updated));
+            if let Some(shown) = self
+                .chrome
+                .toasts
+                .iter_mut()
+                .find(|shown| shown.id == updated.id)
+            {
+                *shown = updated;
+            }
             return;
         }
         self.chrome.toasts.retain(|shown| !shown.is_twin_of(&toast));
@@ -586,6 +602,36 @@ mod tests {
         assert_eq!(
             w.chrome.toasts[0].created_at, 100,
             "an update doesn't fade the toast in again"
+        );
+    }
+
+    #[test]
+    fn a_toast_updated_into_the_twin_of_another_replaces_that_twin() {
+        let mut w = BrowserWindow::new(
+            WindowId::new("w"),
+            WindowKind::Main,
+            ProfileId::default_profile(),
+            0,
+        );
+        let toast = |id: u64, message: &str, at: i64| Toast {
+            id,
+            kind: ToastKind::Info,
+            message: message.into(),
+            action: Some("copyQuoteLink:t".into()),
+            icon: None,
+            created_at: at,
+            expires_at: None,
+        };
+        w.push_toast(toast(1, "Copied\nOffer", 100));
+        w.push_toast(toast(2, "Copied", 200));
+        w.push_toast(toast(2, "Copied\nOffer", 300));
+        assert_eq!(
+            w.chrome
+                .toasts
+                .iter()
+                .map(|t| (t.id, t.created_at))
+                .collect::<Vec<_>>(),
+            vec![(2, 200)]
         );
     }
 }

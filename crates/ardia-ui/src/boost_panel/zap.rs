@@ -86,12 +86,20 @@ impl BoostPanel {
                 |this, _, cx| this.toggle_zapping(cx),
             )
             .a11y_toggled(on);
+        let restore_all = self.reset_mark(
+            (boost.enabled && !boost.zaps.is_empty()).then_some("boost-zaps-reset"),
+            "Restore All",
+            super::reset::ON_CORNER,
+            window,
+            cx,
+            |this, _, cx| this.edit(|boost| boost.zaps.clear(), cx),
+        );
         div()
             .flex_none()
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(button)
+            .child(self.resettable(button, restore_all).flex_none())
             .when(!boost.zaps.is_empty(), |this| {
                 this.child(self.zap_list(boost, window, cx))
             })
@@ -165,7 +173,7 @@ impl BoostPanel {
             .p(px(FONT_INSET))
             .border(px(1.0))
             .border_color(p.control_border)
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .bg(p.control)
             .flex()
             .flex_col()

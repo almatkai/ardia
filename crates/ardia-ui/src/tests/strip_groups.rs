@@ -148,6 +148,39 @@ fn folding_a_strip_group_carries_the_next_tabs_on_its_width_frame_by_frame(
 }
 
 #[gpui::test]
+fn a_strip_groups_close_matches_the_tab_close_and_has_even_insets(cx: &mut TestAppContext) {
+    let w = world(cx);
+    let group_close = w
+        .browser
+        .bounds(cx, "strip-group-close")
+        .expect("the expanded group shows Close Group");
+    let chip = w
+        .browser
+        .bounds(cx, id_selector("strip-tab", w.tabs[4].as_str()))
+        .expect("the active tab's chip");
+    let mut visual = gpui::VisualTestContext::from_window(w.browser.handle.into(), cx);
+    visual.simulate_mouse_move(chip.center(), None, Modifiers::none());
+    visual.run_until_parked();
+    w.browser.redraw(cx);
+    let tab_close = w
+        .browser
+        .bounds(cx, id_selector("strip-close", w.tabs[4].as_str()))
+        .expect("the hovered chip shows its close");
+    assert_eq!(
+        group_close.size, tab_close.size,
+        "Close Group is the same size button as a tab's close"
+    );
+    let fill = w
+        .browser
+        .bounds(cx, id_selector("strip-group-fill", w.work.as_str()))
+        .expect("the group fill");
+    let edge = f32::from(fill.right() - group_close.right());
+    let vertical = f32::from(group_close.top() - fill.top());
+    assert!((edge - vertical).abs() <= SLOP, "{fill:?} {group_close:?}");
+    motion_clock::run_freely();
+}
+
+#[gpui::test]
 fn folding_members_clip_at_the_groups_tail_not_its_edge(cx: &mut TestAppContext) {
     let w = world(cx);
     let fill = id_selector("strip-group-fill", w.work.as_str());
@@ -158,8 +191,8 @@ fn folding_members_clip_at_the_groups_tail_not_its_edge(cx: &mut TestAppContext)
     for n in 0..8 {
         frame(&w.browser, cx);
         let pill = w.browser.drawn(cx, fill);
-        let tail = f32::from(pill.origin.x) + width(pill)
-            - (crate::sidebar::strip_layout::TAIL_EXPANDED - 2.25);
+        let tail =
+            f32::from(pill.origin.x) + width(pill) - crate::sidebar::strip_layout::GROUP_TAIL_WIDTH;
         if let Some(clip) = w.browser.bounds(cx, last) {
             clipped += 1;
             let right = f32::from(clip.origin.x) + width(clip);
@@ -837,8 +870,14 @@ fn a_reorder_that_also_changes_widths_moves_each_chip_one_way(cx: &mut TestAppCo
     }
     motion_clock::run_freely();
     let mut wrong = Vec::new();
+    let dragged = 1;
     for (k, sel) in keys.iter().enumerate() {
-        let xs: Vec<f32> = seen.iter().filter_map(|f| f[k]).collect();
+        let from_the_drop = usize::from(k == dragged);
+        let xs: Vec<f32> = seen
+            .iter()
+            .skip(from_the_drop)
+            .filter_map(|f| f[k])
+            .collect();
         let (Some(&from), Some(&to)) = (xs.first(), xs.last()) else {
             continue;
         };
