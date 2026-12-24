@@ -93,7 +93,7 @@ pub fn note_official_plugin(surface: &str, event: &str, name: &str) {
 pub fn offered(plugins: &[OfficialPlugin]) -> Vec<OfficialPlugin> {
     plugins
         .iter()
-        .filter(|p| p.state != OfficialPluginState::Unsupported)
+        .filter(|p| p.state != OfficialPluginState::Unsupported && !p.installs_off)
         .cloned()
         .collect()
 }
@@ -101,10 +101,11 @@ pub fn offered(plugins: &[OfficialPlugin]) -> Vec<OfficialPlugin> {
 pub fn shown(catalogue: Option<&[OfficialPlugin]>) -> bool {
     catalogue.is_some_and(|plugins| {
         plugins.iter().any(|p| {
-            matches!(
-                p.state,
-                OfficialPluginState::Available | OfficialPluginState::Installed
-            )
+            !p.installs_off
+                && matches!(
+                    p.state,
+                    OfficialPluginState::Available | OfficialPluginState::Installed
+                )
         })
     })
 }
@@ -521,7 +522,26 @@ mod tests {
             version: None,
             update: None,
             example: None,
+            installs_off: false,
         }
+    }
+
+    #[test]
+    fn onboarding_does_not_offer_a_plugin_that_installs_off() {
+        let cli = plugin("cli", OfficialPluginState::Available);
+        let agent = OfficialPlugin {
+            installs_off: true,
+            ..plugin("agent", OfficialPluginState::Available)
+        };
+        assert_eq!(
+            offered(&[cli.clone(), agent.clone()])
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["cli"]
+        );
+        assert!(!shown(Some(&[agent])));
+        assert!(shown(Some(&[cli])));
     }
 
     #[test]

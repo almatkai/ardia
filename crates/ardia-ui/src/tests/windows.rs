@@ -355,6 +355,7 @@ fn official_cli(blurb: &str, version: Option<&str>) -> Vec<OfficialPlugin> {
         version: version.map(str::to_owned),
         update: None,
         example: None,
+        installs_off: false,
     }]
 }
 

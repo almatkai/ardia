@@ -22,6 +22,7 @@ fn listed(manager: &Manager, state: OfficialPluginState) -> OfficialPlugin {
         version: None,
         update: None,
         example: None,
+        installs_off: false,
     }];
     manager.show_officials(&mut shown);
     shown.remove(0)

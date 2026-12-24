@@ -505,6 +505,7 @@ fn the_plugins_pane_lists_official_plugins_apart_from_yours(cx: &mut TestAppCont
             version: Some("0.6.0".into()),
             update: None,
             example: None,
+            installs_off: false,
         }]),
         None,
     );
@@ -571,6 +572,7 @@ fn installed_cli(example: Option<&str>) -> OfficialPlugin {
         version: Some("0.9.0".into()),
         update: None,
         example: example.map(str::to_owned),
+        installs_off: false,
     }
 }
 

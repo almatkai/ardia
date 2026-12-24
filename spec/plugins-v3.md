@@ -61,7 +61,7 @@ switch. Its page's **What it gets** lists everything it declares, grouped by bla
 Window Overrides, Extensions & Page Scripts, WebView Origins, Secrets & Clipboard, plus Private
 Windows and, for Command Line, Ardia control), and is never empty: a plugin that declares nothing
 says it has no special access. Installing an official plugin turns it on, unless its catalog entry
-says `"installsOff": true`: then it installs off and waits for the owner to turn it on.
+says `"installsOff": true`: then it installs off and waits for the owner to turn it on. Onboarding's plugin step doesn't offer an `installsOff` plugin; it lives in Settings › Plugins.
 
 Ardios builds also read their own first-party catalog, `apps/browser/ardios-plugins.json`, with the
 same schema, pinned to releases of `almatkai/ardia`. Its entries show beside the official ones, and
