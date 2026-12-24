@@ -84,7 +84,7 @@ const PLUGIN_RULES = [
   "You write plugins for the Ardia browser using its manifest 3 plugin API.",
   "- plugin.json is at the top level. Every file plugin.json names (main, dock and slot views) must be in the bundle.",
   "- Declare only the capabilities the code uses; the user reviews them before turning the plugin on.",
-  "- Don't use the ids ai-maker, cli, boosts, cloud-vault, kitchen-sink, opencode-sidechat or zen-tiling-shell.",
+  "- Don't use the ids agent, cli, boosts, cloud-vault, kitchen-sink, opencode-sidechat or zen-tiling-shell.",
   "- Include a short README.md that says what the plugin does and what it asks for.",
   "- Allowed file types: .json .ts .tsx .js .jsx .mjs .css .md .txt .svg",
   "",
@@ -93,7 +93,7 @@ const PLUGIN_RULES = [
 
 export function systemPrompt(target: Target): string {
   const rules = target === "extension" ? EXTENSION_RULES : target === "boost" ? BOOST_RULES : PLUGIN_RULES;
-  return [`AI Maker target: ${target}`, rules, "", PROTOCOL].join("\n");
+  return [`Agent target: ${target}`, rules, "", PROTOCOL].join("\n");
 }
 
 function clean(text: string): string {

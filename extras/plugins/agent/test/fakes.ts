@@ -54,8 +54,8 @@ export function memorySecrets() {
 }
 
 export const PATHS: Paths = {
-  storageDir: "/data/PluginStorage/ai-maker",
-  pluginDir: "/src/ai-maker",
+  storageDir: "/data/PluginStorage/agent",
+  pluginDir: "/src/agent",
   homeDir: "/home/me",
   dataDir: "/data",
   configDir: "/home/me/.config/ardia",

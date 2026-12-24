@@ -67,7 +67,7 @@ export class ProcessHub {
       run.overflow = true;
       this.running.delete(id);
       this.api.kill(id, "kill").catch(() => {});
-      run.fail(new Error("The program printed over 16 MB, so AI Maker stopped it."));
+      run.fail(new Error("The program printed over 16 MB, so Agent stopped it."));
       return;
     }
     run.progress(run.stdout.length);

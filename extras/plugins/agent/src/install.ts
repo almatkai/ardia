@@ -103,7 +103,7 @@ export async function planChanges(fs: FsApi, dir: string, files: FileEntry[], pr
 
 export async function writeBundle(fs: FsApi, destination: Destination, files: FileEntry[], removed: string[]): Promise<void> {
   const { dir, root } = destination;
-  if (!inside(root, dir)) throw new InstallError("AI Maker only writes inside its own folders.");
+  if (!inside(root, dir)) throw new InstallError("Agent only writes inside its own folders.");
   await fs.mkdir(dir, { recursive: true });
   for (const file of files) {
     const path = joinPath(dir, file.path);
@@ -119,7 +119,7 @@ export async function writeBundle(fs: FsApi, destination: Destination, files: Fi
 }
 
 export async function deleteFolder(fs: FsApi, root: string, dir: string): Promise<void> {
-  if (!inside(root, dir)) throw new InstallError("AI Maker only deletes folders it made.");
+  if (!inside(root, dir)) throw new InstallError("Agent only deletes folders it made.");
   if (await fs.exists(dir)) await fs.remove(dir, { recursive: true });
 }
 

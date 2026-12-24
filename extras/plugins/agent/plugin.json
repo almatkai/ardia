@@ -1,0 +1,57 @@
+{
+  "manifest": 3,
+  "id": "agent",
+  "name": "Agent",
+  "version": "0.1.0",
+  "description": "Chat with the AI you already pay for about the page you're on, let it read and act in Ardios with your OK before anything that can't be undone, and make extensions, Boosts and plugins.",
+  "main": "src/main.ts",
+  "capabilities": {
+    "process": [
+      "claude",
+      "ardia",
+      "codex",
+      "gemini",
+      "opencode",
+      "a custom command you choose"
+    ],
+    "net": [
+      "api.anthropic.com",
+      "api.openai.com",
+      "openrouter.ai",
+      "generativelanguage.googleapis.com",
+      "a custom AI server you choose"
+    ],
+    "fs": [
+      "~/Ardia Extensions",
+      "~/.config/ardia/plugins"
+    ],
+    "secrets": true,
+    "storage": true,
+    "tabs": true,
+    "browser": true,
+    "engine": true,
+    "extensions": true,
+    "chrome": true
+  },
+  "contributes": {
+    "docks": [
+      {
+        "id": "agent.panel",
+        "title": "Agent",
+        "edge": "right",
+        "view": "src/panel.tsx",
+        "hidden": true
+      }
+    ],
+    "commands": [
+      {
+        "id": "agent.toggle",
+        "title": "Agent: Show or Hide"
+      },
+      {
+        "id": "agent.stop",
+        "title": "Agent: Stop"
+      }
+    ]
+  }
+}

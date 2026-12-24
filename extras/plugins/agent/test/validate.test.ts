@@ -89,9 +89,10 @@ test("an Ardia plugin needs manifest 3, a fresh id and every file it names", () 
   assert.ok(ok.warnings.some((line) => /run programs/.test(line)));
   assert.throws(() => validateBundle(bundle([pluginJson({ manifest: 2 }), file("src/main.ts")]), "plugin"), /"manifest": 3/);
   assert.throws(() => validateBundle(bundle([pluginJson({ id: "Tab Notes" }), file("src/main.ts")]), "plugin"), /lowercase letters/);
-  for (const id of ["ai-maker", "cli", "boosts", "cloud-vault"]) {
+  for (const id of ["agent", "cli", "boosts", "cloud-vault"]) {
     assert.throws(() => validateBundle(bundle([pluginJson({ id }), file("src/main.ts")]), "plugin"), /ships with Ardia/, id);
   }
+  assert.equal(validateBundle(bundle([pluginJson({ id: "ai-maker" }), file("src/main.ts")]), "plugin").pluginId, "ai-maker");
   assert.throws(() => validateBundle(bundle([pluginJson(), file("src/main.ts")]), "plugin", { pluginId: "old-id" }), /changed its id from old-id/);
   assert.throws(() => validateBundle(bundle([pluginJson()]), "plugin"), /main names src\/main\.ts/);
   assert.throws(() => validateBundle(bundle([pluginJson({ main: "../x.ts" })]), "plugin"), /main must be a relative/);
@@ -156,4 +157,8 @@ test("byte lengths count UTF-8 the way the host stores files, without TextEncode
   for (const text of ["", "plain", "Ünïcödé", "日本語", "emoji 😀 and 👩‍💻", "lone \ud800 surrogate"]) {
     assert.equal(byteLength(text), Buffer.byteLength(text, "utf8"), text);
   }
+});
+
+test("a plugin cannot take the Agent's own id", () => {
+  assert.throws(() => validateBundle(bundle([pluginJson({ id: "agent" }), file("src/main.ts")]), "plugin"), /The id agent belongs/);
 });

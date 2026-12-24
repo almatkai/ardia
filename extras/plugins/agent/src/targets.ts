@@ -37,7 +37,7 @@ export const TARGETS: Record<Target, TargetInfo> = {
 export const BOOST_FILES: readonly string[] = ["boost.css", "boost.js"];
 
 export const RESERVED_PLUGIN_IDS: readonly string[] = [
-  "ai-maker",
+  "agent",
   "cli",
   "boosts",
   "cloud-vault",

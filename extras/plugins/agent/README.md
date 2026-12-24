@@ -1,15 +1,15 @@
-# AI Maker
+# Agent
 
 A manifest 3 Ardia plugin that makes things for your browser with the AI you already pay for. Describe
-what you want in the right dock and AI Maker writes it:
+what you want in the right dock and Agent writes it:
 
 - **Chrome extensions**, installed unpacked from a folder in `~/Ardia Extensions`.
 - **Boosts** for the site you're on: CSS, plus JavaScript that stays off until you turn it on.
 - **Ardia plugins**, saved to `~/.config/ardia/plugins` and left off until you turn them on.
 
-Ask for changes ("make the button blue") and AI Maker shows which files change before you install
+Ask for changes ("make the button blue") and Agent shows which files change before you install
 them again. History lists everything it made, and Remove uninstalls or deletes it (a Boost goes
-back to how it was before AI Maker changed it).
+back to how it was before Agent changed it).
 
 This plugin is where AI lives in Ardia: the browser itself has none, and nothing here runs until you
 turn the plugin on.
@@ -36,7 +36,7 @@ API answers stream, so **Stop** ends a request at once. Every model name can be 
 
 ### Subscriptions and keys
 
-- **Subscriptions go through the official command-line tool you're signed in to.** AI Maker runs it
+- **Subscriptions go through the official command-line tool you're signed in to.** Agent runs it
   on your login `PATH` and never asks for, sees or stores your password or tokens; the tool keeps its
   own sign-in. Sign in once in Terminal (`claude`, `codex login`, `gemini`, `opencode auth login`).
   **Find Installed Tools** adds every one it finds by running `--version`.
@@ -54,7 +54,7 @@ The model is told to answer with one JSON object in a ```json fence:
 { "name": "Short Name", "summary": "What it does.", "files": [{ "path": "manifest.json", "content": "…" }] }
 ```
 
-AI Maker treats the answer as untrusted. It reads the first fenced bundle (or the first balanced
+Agent treats the answer as untrusted. It reads the first fenced bundle (or the first balanced
 `{…}` holding a `files` list) and checks it before showing anything:
 
 - Paths are relative, use `/`, and have no `..`, hidden parts, backslashes or control characters.
@@ -64,11 +64,11 @@ AI Maker treats the answer as untrusted. It reads the first fenced bundle (or th
   `update_url`, and every file it names. Its permissions, sites and sensitive permissions are listed
   before you press **Install**.
 - A plugin needs a `plugin.json` with `"manifest": 3`, an id that isn't one of Ardia's own plugins
-  (or AI Maker), every file it names, and the capabilities its docks and shortcuts need. What it asks
+  (or Agent), every file it names, and the capabilities its docks and shortcuts need. What it asks
   for is listed before you press **Save**.
 - A Boost is `boost.css` and `boost.js` only, each under 256 KB.
 
-AI Maker never runs the code it gets. Extensions load unpacked through Ardia's engine
+Agent never runs the code it gets. Extensions load unpacked through Ardia's engine
 (`ac_extensions_install` with the folder's absolute path), plugins stay off until you turn them on
 in Settings › Plugins, and a Boost's JavaScript stays off until you turn on **Run JavaScript**.
 Boosts are read and applied through Ardia's `boosts.get` and `boosts.set`; removing one puts back the CSS, JavaScript and on/off state the site had before, and keeps colors, fonts and hidden elements you set in the Boost panel.
@@ -82,35 +82,35 @@ which page I'm on**), its address and title go to the model with the request.
 | --- | --- |
 | Extensions | `~/Ardia Extensions/<name>/` |
 | Plugins | `~/.config/ardia/plugins/<id>/` |
-| Provider settings, history and the files of each thing made | AI Maker's plugin storage |
+| Provider settings, history and the files of each thing made | the Agent's plugin storage |
 | API keys | The system keychain |
 
-AI Maker only writes and deletes inside those two folders, and only deletes files it wrote.
+Agent only writes and deletes inside those two folders, and only deletes files it wrote.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| AI Maker: Make an Extension | Switches the panel to extensions |
-| AI Maker: Boost This Site with AI | Switches the panel to a Boost for the active site |
-| AI Maker: Make a Plugin | Switches the panel to plugins |
-| AI Maker: Stop | Stops the request in flight |
+| Agent: Make an Extension | Switches the panel to extensions |
+| Agent: Boost This Site with AI | Switches the panel to a Boost for the active site |
+| Agent: Make a Plugin | Switches the panel to plugins |
+| Agent: Stop | Stops the request in flight |
 
 Closing the panel also stops a request in flight.
 
 ## Trying it without spending anything
 
-Add a **Custom command** provider whose command is the full path to `mock/ai-maker-mock.sh`. It
+Add a **Custom command** provider whose command is the full path to `mock/maker-mock.sh`. It
 answers every request with a fixed extension, Boost or plugin, so you can try the whole flow
 without calling a model. The tests use it too.
 
 ## Install
 
-Copy this folder to `~/.config/ardia/plugins/ai-maker`, then turn it on in
-Settings › Plugins after reviewing what it asks for. Open AI Maker in the right dock rail.
+Copy this folder to `~/.config/ardia/plugins/agent`, then turn it on in
+Settings › Plugins after reviewing what it asks for. Open Agent in the right dock rail.
 
 ## Test
 
 ```sh
-node --test extras/plugins/ai-maker/test/*.test.ts
+node --test extras/plugins/agent/test/*.test.ts
 ```

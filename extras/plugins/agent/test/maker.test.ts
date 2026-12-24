@@ -8,7 +8,7 @@ import { LEASE_MS } from "../src/session.ts";
 import { ProcessHub } from "../src/cli.ts";
 import { fakeHost, fakeNet, until } from "./fakes.ts";
 
-const MOCK = fileURLToPath(new URL("../mock/ai-maker-mock.sh", import.meta.url));
+const MOCK = fileURLToPath(new URL("../mock/maker-mock.sh", import.meta.url));
 const ROOT = "/home/me/Ardia Extensions";
 const KEY = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";
 
@@ -130,7 +130,7 @@ test("Stop kills a running command and the panel closing stops it too", async ()
   rig.time.advance(LEASE_MS + 1);
   rig.timers.fire((ms) => ms === 2000);
   await second;
-  assert.equal(maker.view.notice, "Stopped because the AI Maker panel closed.");
+  assert.equal(maker.view.notice, "Stopped because the Agent panel closed.");
 });
 
 test("a failing command reports its exit, and a missing one says how to install it", async () => {
@@ -140,10 +140,10 @@ test("a failing command reports its exit, and a missing one says how to install 
   await maker.saveProvider(draft(maker, { kind: "custom-cli", name: "Broken", commandLine: ["sh", "-c", "echo 'please log in' >&2; exit 3"] }));
   await maker.make("x", false);
   assert.match(maker.view.error ?? "", /^Broken exited with code 3:\nplease log in/);
-  await maker.saveProvider(draft(maker, { kind: "custom-cli", name: "Gone", commandLine: ["ai-maker-no-such-program"] }));
+  await maker.saveProvider(draft(maker, { kind: "custom-cli", name: "Gone", commandLine: ["agent-no-such-program"] }));
   await maker.select(maker.view.providers[1].id);
   await maker.make("x", false);
-  assert.match(maker.view.error ?? "", /ai-maker-no-such-program isn't installed or isn't on your login PATH/);
+  assert.match(maker.view.error ?? "", /agent-no-such-program isn't installed or isn't on your login PATH/);
 });
 
 test("API keys live only in the keychain, show masked, and never leak into errors", async () => {

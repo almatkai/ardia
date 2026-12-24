@@ -68,7 +68,7 @@ export const KINDS: Record<ProviderKind, KindInfo> = {
   "custom-cli": cli(
     "Custom command",
     "",
-    "Enter the program and its arguments. AI Maker adds the request as the last argument and reads the answer from its output.",
+    "Enter the program and its arguments. Agent adds the request as the last argument and reads the answer from its output.",
     "Not used; put model flags in the command",
   ),
   anthropic: {
@@ -608,7 +608,7 @@ export function apiAnswer(provider: Provider, status: number, body: string): str
   const trimmed = body.trim();
   const whole = trimmed.startsWith("{") || trimmed.startsWith("[") ? parsedBody(trimmed) : null;
   const raw = whole === null ? sseEvents(body) : Array.isArray(whole) ? whole : [whole];
-  if (raw.length === 0) throw new ProviderError(`${provider.name} sent an answer AI Maker couldn't read.`);
+  if (raw.length === 0) throw new ProviderError(`${provider.name} sent an answer Agent couldn't read.`);
   const events = raw.map(fieldsOf);
   const collected =
     provider.kind === "anthropic" ? collectAnthropic(provider, events) : provider.kind === "gemini-api" ? collectGemini(provider, events) : collectChat(provider, events);

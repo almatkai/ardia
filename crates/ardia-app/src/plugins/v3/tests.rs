@@ -1463,33 +1463,45 @@ fn replacing_a_dock_panel_keeps_one_view_mounted(cx: &mut TestAppContext) {
     assert!(runtime.shutdown(WAIT));
 }
 
-fn ai_maker_source() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/plugins/ai-maker")
+fn agent_source() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/plugins/agent")
+}
+
+fn agent_shown() -> ardia_state::docks::Docks {
+    let mut docks = ardia_state::docks::Docks::default();
+    docks.apply(ardia_state::docks::DockOp::SetVisible {
+        edge: ardia_state::docks::DockEdge::Right,
+        panel: "agent.panel".into(),
+        visible: true,
+    });
+    docks
 }
 
 #[gpui::test]
-fn ai_maker_installs_starts_and_draws_its_panel_in_the_real_runtime(cx: &mut TestAppContext) {
+fn agent_installs_starts_and_draws_its_panel_in_the_real_runtime(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let world = World::new();
     let id = world
         .manager
-        .install_from(&ai_maker_source())
-        .expect("AI Maker installs");
-    assert_eq!(id, "ai-maker");
+        .install_from(&agent_source())
+        .expect("Agent installs");
+    assert_eq!(id, "agent");
     assert_eq!(
         world.manager.set_grant(&id, AccessToggle::Enabled, true),
         Ok(true)
     );
-    world.manager.enable(&id).expect("AI Maker starts");
+    world.manager.enable(&id).expect("Agent starts");
     let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
     cx.update(|cx| {
         for op in world.sink.take() {
             state.borrow_mut().apply(op, cx);
         }
     });
-    let shown = cx.update(|_| {
+    let hidden = cx.update(|_| {
         ardia_ui::chrome_slots::shown_dock_panels(&ardia_state::docks::Docks::default())
     });
+    assert!(hidden.is_empty(), "the Agent starts hidden");
+    let shown = cx.update(|_| ardia_ui::chrome_slots::shown_dock_panels(&agent_shown()));
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].0, ardia_state::docks::DockEdge::Right);
     let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
@@ -1501,12 +1513,12 @@ fn ai_maker_installs_starts_and_draws_its_panel_in_the_real_runtime(cx: &mut Tes
             .all(|label| texts.iter().any(|text| text == label))
     });
     cx.update(|cx| {
-        let mounted = state.borrow().mounts("plugin:ai-maker");
+        let mounted = state.borrow().mounts("plugin:agent");
         assert_eq!(mounted.len(), 1);
         for handle in mounted {
             state.borrow_mut().apply(
                 UiOp::Unmount {
-                    owner: "plugin:ai-maker".into(),
+                    owner: "plugin:agent".into(),
                     handle,
                     reply: None,
                 },
@@ -1558,19 +1570,19 @@ fn type_into(cx: &mut TestAppContext, panel: &gpui::Entity<ShellView>, text: &st
 
 #[cfg(unix)]
 #[gpui::test]
-fn ai_maker_makes_and_saves_a_plugin_from_a_custom_command_in_the_real_runtime(
+fn agent_makes_and_saves_a_plugin_from_a_custom_command_in_the_real_runtime(
     cx: &mut TestAppContext,
 ) {
     cx.executor().allow_parking();
     let world = World::new();
     let id = world
         .manager
-        .install_from(&ai_maker_source())
-        .expect("AI Maker installs");
+        .install_from(&agent_source())
+        .expect("Agent installs");
     let installed = world.data.path().join("Plugins").join(&id);
     let storage = world.data.path().join("PluginStorage").join(&id);
     std::fs::create_dir_all(&storage).unwrap();
-    let mock = installed.join("mock").join("ai-maker-mock.sh");
+    let mock = installed.join("mock").join("maker-mock.sh");
     std::fs::write(
         storage.join("kv.json"),
         json!({
@@ -1591,16 +1603,14 @@ fn ai_maker_makes_and_saves_a_plugin_from_a_custom_command_in_the_real_runtime(
         world.manager.set_grant(&id, AccessToggle::Enabled, true),
         Ok(true)
     );
-    world.manager.enable(&id).expect("AI Maker starts");
+    world.manager.enable(&id).expect("Agent starts");
     let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
     cx.update(|cx| {
         for op in world.sink.take() {
             state.borrow_mut().apply(op, cx);
         }
     });
-    let shown = cx.update(|_| {
-        ardia_ui::chrome_slots::shown_dock_panels(&ardia_state::docks::Docks::default())
-    });
+    let shown = cx.update(|_| ardia_ui::chrome_slots::shown_dock_panels(&agent_shown()));
     let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
         panic!("the dock holds the plugin's shell view");
     };
@@ -1617,7 +1627,7 @@ fn ai_maker_makes_and_saves_a_plugin_from_a_custom_command_in_the_real_runtime(
     settle_until(cx, &panel, "the mock's plugin", |texts| {
         texts
             .iter()
-            .any(|text| text.contains("Made by the AI Maker mock"))
+            .any(|text| text.contains("Made by the Agent mock"))
             && texts.iter().any(|text| text == "Save")
     });
     press(cx, &panel, "Save");

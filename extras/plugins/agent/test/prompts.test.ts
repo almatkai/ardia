@@ -7,7 +7,7 @@ import { parseBundle } from "../src/protocol.ts";
 test("every system prompt names its target and carries the output protocol", () => {
   for (const target of ["extension", "boost", "plugin"] as const) {
     const system = systemPrompt(target);
-    assert.ok(system.startsWith(`AI Maker target: ${target}\n`));
+    assert.ok(system.startsWith(`Agent target: ${target}\n`));
     assert.ok(system.includes(PROTOCOL));
     assert.ok(system.includes("```json"));
   }

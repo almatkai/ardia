@@ -185,7 +185,7 @@ function ProviderForm(props: { form: NonNullable<Form>; setForm: (form: Form) =>
         <div class="text-xs text-muted">
           {draft.kind === "custom-cli"
             ? info.install
-            : `Uses the ${info.label} you're signed in to on this computer, so requests count against your own subscription. AI Maker never sees your password or tokens. ${info.install}`}
+            : `Uses the ${info.label} you're signed in to on this computer, so requests count against your own subscription. Agent never sees your password or tokens. ${info.install}`}
         </div>
       ) : (
         <div class="text-xs text-muted">
@@ -250,7 +250,7 @@ function Providers(props: { form: Form; setForm: (form: Form) => void; confirm: 
                 kind: "provider",
                 id: provider.id,
                 title: `Remove ${provider.name}?`,
-                message: isCli(provider.kind) ? "AI Maker stops using it. Your sign-in stays with the tool." : "AI Maker stops using it and deletes its key from your keychain.",
+                message: isCli(provider.kind) ? "Agent stops using it. Your sign-in stays with the tool." : "Agent stops using it and deletes its key from your keychain.",
                 label: "Remove",
               })
             }
@@ -462,9 +462,9 @@ function History(props: { confirm: (confirm: Confirm) => void }) {
     if (entry.target === "plugin") return `This deletes the plugin folder ${tildePath(entry.location, home)}. Turn the plugin off first if it's running.`;
     return entry.installed
       ? entry.previousBoost
-        ? `This puts ${entry.location}'s Boost back to how it was before AI Maker changed it.`
-        : `This clears the CSS and JavaScript AI Maker added to ${entry.location}'s Boost.`
-      : "AI Maker forgets it. Nothing was applied.";
+        ? `This puts ${entry.location}'s Boost back to how it was before Agent changed it.`
+        : `This clears the CSS and JavaScript Agent added to ${entry.location}'s Boost.`
+      : "Agent forgets it. Nothing was applied.";
   };
   return (
     <div class="flex flex-col gap-2">
@@ -496,7 +496,7 @@ function History(props: { confirm: (confirm: Confirm) => void }) {
 const SECTIONS: readonly Section[] = ["make", "providers", "history"];
 const SECTION_LABELS: Record<Section, string> = { make: "Make", providers: "Providers", history: "History" };
 
-export default function AiMaker(_props: {}, cx: ViewContext<{}>) {
+export default function AgentPanel(_props: {}, cx: ViewContext<{}>) {
   const [, setVersion] = cx.useState<number>(0);
   const [tab, setTab] = cx.useState<Tab>(() => active());
   const [description, setDescription] = cx.useState<string>("");

@@ -186,7 +186,7 @@ export class Maker {
   start(): Promise<void> {
     if (!this.starting) {
       this.starting = this.load().catch((error: unknown) => {
-        this.changed({ ready: true, error: `AI Maker couldn't load its settings: ${messageOf(error)}` });
+        this.changed({ ready: true, error: `Agent couldn't load its settings: ${messageOf(error)}` });
       });
     }
     return this.starting;
@@ -433,7 +433,7 @@ export class Maker {
         this.stopWatch();
         return;
       }
-      if (this.leases.orphaned(this.host.now())) this.stop("Stopped because the AI Maker panel closed.");
+      if (this.leases.orphaned(this.host.now())) this.stop("Stopped because the Agent panel closed.");
     }, WATCH_MS);
   }
 
@@ -710,7 +710,7 @@ export class Maker {
     if (!entry) return;
     const bundle = await this.history.bundle(id);
     if (!bundle) {
-      this.changed({ error: "AI Maker no longer has the files for this one." });
+      this.changed({ error: "Agent no longer has the files for this one." });
       return;
     }
     try {

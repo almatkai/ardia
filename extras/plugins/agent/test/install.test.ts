@@ -84,7 +84,7 @@ test("a plugin goes to the plugins folder under its id and never over someone el
   await assert.rejects(pluginDestination(fs, plugin("fresh"), null), /installed plugin already uses the id fresh/);
 });
 
-test("changes compare with what is on disk and only remove files AI Maker wrote", async () => {
+test("changes compare with what is on disk and only remove files Agent wrote", async () => {
   const fs = memoryFs();
   const dir = `${ROOT}/copy-title`;
   await fs.mkdir(dir, { recursive: true });
