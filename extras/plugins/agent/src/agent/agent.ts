@@ -15,6 +15,8 @@ import { contextLine, stepDetail, stepLabel } from "./steps.ts";
 import { agentPrompt } from "./prompt.ts";
 import { PROBLEMS, failed, preflight, signedOut } from "./preflight.ts";
 import type { Problem } from "./preflight.ts";
+import { Conversations, titleOf } from "./conversations.ts";
+import type { Summary } from "./conversations.ts";
 
 export type { Problem } from "./preflight.ts";
 
@@ -22,6 +24,8 @@ export const ARDIA_COMMAND_KEY = "ardiaCommand";
 export const NOT_AN_AGENT = "This provider can't act in the browser or remember the chat yet.";
 export const OWNER_SAID_NO = "The owner said no. Don't try another way; tell them what you would have done.";
 export const OWNER_STOPPED = "The owner stopped the Agent.";
+export const FRESH_SESSION = "The earlier chat couldn't be resumed, so this is a fresh session.";
+const SESSION_GONE = /no conversation found/i;
 
 export type StepState = "running" | "done" | "denied" | "failed";
 export type Step = { id: string; label: string; detail: string; state: StepState };
@@ -30,6 +34,7 @@ export type Pending = { requestId: string; card: Card };
 export type AgentView = {
   ready: boolean;
   conversation: string | null;
+  conversations: Summary[];
   turns: Turn[];
   pending: Pending | null;
   busy: boolean;
@@ -39,6 +44,7 @@ export type AgentView = {
 
 type Call = { command: string; args: string[]; step: string; denied: boolean };
 type Tab = { url: string; title: string; private?: boolean } | null;
+type Attempt = { final: { ok: boolean; text: string } | null; broken: Problem | null; started: boolean; texts: string[]; stderr: string; code: number | null };
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -58,7 +64,7 @@ function commandList(value: unknown): string[] | null {
 }
 
 export class Agent {
-  view: AgentView = { ready: false, conversation: null, turns: [], pending: null, busy: false, problem: null, provider: null };
+  view: AgentView = { ready: false, conversation: null, conversations: [], turns: [], pending: null, busy: false, problem: null, provider: null };
   leases = new Leases();
   ardia: string[] = ["ardia"];
   private host: Host;
@@ -71,10 +77,13 @@ export class Agent {
   private decide: ((yes: boolean) => void) | null = null;
   private calls = new Map<string, Call>();
   private made = 0;
+  private store: Conversations;
+  private title = "";
 
   constructor(host: Host, maker: Maker) {
     this.host = host;
     this.maker = maker;
+    this.store = new Conversations(host.kv, host.files, host.now);
   }
 
   protected changed(patch: Partial<AgentView> = {}): void {
@@ -93,7 +102,50 @@ export class Agent {
   async start(): Promise<void> {
     const stored = commandList(await this.host.kv.get(ARDIA_COMMAND_KEY).catch(() => null));
     if (stored) this.ardia = stored;
-    this.changed({ ready: true });
+    const conversations = await this.store.list().catch(() => []);
+    this.changed({ ready: true, conversations });
+  }
+
+  conversations(): Summary[] {
+    return this.view.conversations;
+  }
+
+  async reopen(id: string): Promise<boolean> {
+    if (this.view.busy) return false;
+    const opened = await this.store.open(id).catch(() => null);
+    if (!opened || this.view.busy) return false;
+    this.session = opened.summary.session;
+    this.resumable = opened.summary.started;
+    this.title = opened.summary.title;
+    this.refs = new RefBook();
+    this.changed({ conversation: opened.summary.id, turns: opened.turns, problem: null, pending: null });
+    return true;
+  }
+
+  async forget(id: string): Promise<void> {
+    if (this.view.busy && this.view.conversation === id) return;
+    await this.store.remove(id).catch(() => {});
+    const conversations = this.view.conversations.filter((each) => each.id !== id);
+    if (this.view.conversation === id) {
+      this.session = null;
+      this.resumable = false;
+      this.title = "";
+      this.refs = new RefBook();
+      this.changed({ conversations, conversation: null, turns: [], problem: null, pending: null });
+    } else {
+      this.changed({ conversations });
+    }
+  }
+
+  private async remember(): Promise<void> {
+    const id = this.view.conversation;
+    if (!id || !this.view.turns.length) return;
+    const summary: Summary = { id, session: this.session ?? id, title: this.title, updatedAt: 0, started: this.resumable };
+    try {
+      const saved = await this.store.save(summary, this.view.turns);
+      if (this.view.conversation !== id && !this.view.conversations.some((each) => each.id === id)) return;
+      this.changed({ conversations: [saved, ...this.view.conversations.filter((each) => each.id !== id)] });
+    } catch {}
   }
 
   provider(): Provider | null {
@@ -105,6 +157,7 @@ export class Agent {
     if (this.view.busy) return;
     this.session = null;
     this.resumable = false;
+    this.title = "";
     this.refs = new RefBook();
     this.changed({ conversation: null, turns: [], problem: null, pending: null });
   }
@@ -143,7 +196,14 @@ export class Agent {
     const reply: Turn = { role: "agent", text: "", steps: [], resultId: null, note: null };
     const cancel = new Cancel();
     this.cancel = cancel;
-    this.changed({ busy: true, problem: null, pending: null, provider, turns: [...this.view.turns, you, reply] });
+    let conversation = this.view.conversation;
+    if (!conversation) {
+      this.session = newSessionId(this.host.random);
+      this.resumable = false;
+      this.title = titleOf(request);
+      conversation = this.session;
+    }
+    this.changed({ busy: true, problem: null, pending: null, provider, conversation, turns: [...this.view.turns, you, reply] });
     try {
       if (provider.kind === "claude") await this.browse(provider, request, tab, cancel);
       else await this.answerOnce(request, tab, cancel);
@@ -161,6 +221,7 @@ export class Agent {
       this.calls.clear();
       this.dropEmptyAgentTurn();
       this.changed({ busy: false, pending: null });
+      await this.remember();
     }
   }
 
@@ -199,26 +260,55 @@ export class Agent {
     const work = joinPath(paths.storageDir, "work");
     await this.host.fs.mkdir(work, { recursive: true });
     cancel.check();
+    let attempt = await this.attempt(provider, request, tab, cancel, work, paths.dataDir);
+    if (attempt.broken) {
+      this.changed({ problem: attempt.broken });
+      return;
+    }
+    if (!attempt.final && !attempt.started && this.resumable && SESSION_GONE.test(attempt.stderr)) {
+      this.session = newSessionId(this.host.random);
+      this.resumable = false;
+      this.updateAgentTurn((turn) => ({ ...turn, note: FRESH_SESSION }));
+      cancel.check();
+      attempt = await this.attempt(provider, request, tab, cancel, work, paths.dataDir);
+      if (attempt.broken) {
+        this.changed({ problem: attempt.broken });
+        return;
+      }
+    }
+    const ended = attempt.final;
+    if (!ended) {
+      const said = attempt.stderr.trim().split("\n")[0] ?? "";
+      this.changed({ problem: signedOut(attempt.stderr) ? PROBLEMS.signedOut : failed(said || `Claude Code stopped (code ${attempt.code}) without an answer.`) });
+      return;
+    }
+    if (!ended.ok) {
+      this.changed({ problem: signedOut(ended.text) ? PROBLEMS.signedOut : failed(ended.text || "Claude Code couldn't finish this turn.") });
+      return;
+    }
+    await this.finish(ended.text || attempt.texts.at(-1) || "", this.site(tab));
+  }
+
+  private async attempt(provider: Provider, request: string, tab: Tab, cancel: Cancel, work: string, dataDir: string): Promise<Attempt> {
     const [command = "claude", ...prefix] = programOf(provider);
     const args = [
       ...prefix,
-      ...launchArgs({ session: this.session, resume: this.resumable, model: provider.model, dataDir: paths.dataDir, system: agentPrompt(true), ardia: this.ardia }),
+      ...launchArgs({ session: this.session!, resume: this.resumable, model: provider.model, dataDir, system: agentPrompt(true), ardia: this.ardia }),
     ];
-    let final: { ok: boolean; text: string } | null = null;
-    let broken: Problem | null = null;
-    const texts: string[] = [];
+    const attempt: Attempt = { final: null, broken: null, started: false, texts: [], stderr: "", code: null };
     const live = await this.host.processes.open({ command, args, stdin: null, cwd: work, env: { NO_COLOR: "1", TERM: "dumb" } }, cancel, (line) => {
       for (const event of parseLine(line)) {
         if (event.kind === "init") {
+          attempt.started = true;
           this.resumable = true;
           if (event.ardia === "failed" || event.ardia === "missing") {
-            broken = PROBLEMS.mcpFailed;
+            attempt.broken = PROBLEMS.mcpFailed;
             cancel.cancel(PROBLEMS.mcpFailed.text);
           }
         } else if (event.kind === "text") {
-          texts.push(event.text);
+          attempt.texts.push(event.text);
         } else if (event.kind === "result") {
-          final = { ok: event.ok, text: event.text };
+          attempt.final = { ok: event.ok, text: event.text };
           this.live?.closeStdin();
         } else {
           this.hear(event, tab);
@@ -227,28 +317,18 @@ export class Agent {
     });
     this.live = live;
     const context = this.context(tab);
-    await live.write(userMessage(context ? `${context}\n\n${request}` : request));
-    let exit;
+    await live.write(userMessage(context ? `${context}\n\n${request}` : request)).catch(() => false);
     try {
-      exit = await live.done;
+      const exit = await live.done;
+      attempt.stderr = exit.stderr;
+      attempt.code = exit.code;
     } catch (error) {
-      if (broken) {
-        this.changed({ problem: broken });
-        return;
-      }
+      if (attempt.broken) return attempt;
       throw error;
+    } finally {
+      this.live = null;
     }
-    const ended = final as { ok: boolean; text: string } | null;
-    if (!ended) {
-      const said = exit.stderr.trim().split("\n")[0] ?? "";
-      this.changed({ problem: signedOut(exit.stderr) ? PROBLEMS.signedOut : failed(said || `Claude Code stopped (code ${exit.code}) without an answer.`) });
-      return;
-    }
-    if (!ended.ok) {
-      this.changed({ problem: signedOut(ended.text) ? PROBLEMS.signedOut : failed(ended.text || "Claude Code couldn't finish this turn.") });
-      return;
-    }
-    await this.finish(ended.text || texts.at(-1) || "", this.site(tab));
+    return attempt;
   }
 
   private hear(event: AgentEvent, tab: Tab): void {
