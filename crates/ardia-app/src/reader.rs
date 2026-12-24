@@ -275,6 +275,7 @@ impl AppCoordinator {
         };
         if changed {
             self.mark_dirty();
+            self.refresh_space_behind();
         }
     }
 

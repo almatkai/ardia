@@ -138,7 +138,13 @@ fn header_menu(c: &Chrome) -> bool {
         c.layout,
         crate::window::caption_buttons::platform(),
         c.layout.window_frame,
-    )
+    ) || menu_left_without_a_create_button(c)
+}
+
+fn menu_left_without_a_create_button(c: &Chrome) -> bool {
+    crate::window::caption_buttons::platform() == Platform::Windows
+        && c.layout.strip.is_none()
+        && !crate::sidebar::create_menu::shown(c)
 }
 
 pub(crate) fn mac_lights_end() -> f32 {
@@ -148,6 +154,15 @@ pub(crate) fn mac_lights_end() -> f32 {
 pub(crate) fn mac_lights_lead() -> f32 {
     use crate::window::caption_buttons::LIGHT;
     (LIGHT / 2.0 + 6.0) / crate::scale::current()
+}
+
+fn lights_end() -> f32 {
+    use crate::window::caption_buttons::{LIGHT, LIGHT_PITCH, platform};
+    if platform() == Platform::Mac {
+        mac_lights_end()
+    } else {
+        lights::X + 2.0 * LIGHT_PITCH + LIGHT / 2.0 + 6.0
+    }
 }
 
 fn mac_indicator_overhang() -> f32 {
@@ -609,14 +624,11 @@ fn shows_arc_toggle(c: &Chrome) -> bool {
 fn arc_lights_hidden(c: &Chrome) -> bool {
     use crate::window::caption_buttons::{Spot, placement, platform};
     let platform = platform();
-    if platform == Platform::Mac {
-        return c.layout.window_frame.full_screen;
-    }
     if platform == Platform::Linux {
         let placed = placement(platform, Spot::of(c.layout), false, c.layout.window_frame);
         return placed.caption_row || placed.spot.is_empty();
     }
-    c.layout.window_frame.full_screen && !crate::sidebar::app_menu::shown_on(platform)
+    c.layout.window_frame.full_screen
 }
 
 pub fn nav_plate(step: f32, first_from_toggle: Option<f32>) -> f32 {
@@ -680,16 +692,17 @@ fn arc_nav_layout(c: &Chrome, show_incognito: bool) -> ArcNav {
     let width = nav_width(c);
     let toggle = shows_arc_toggle(c);
     let clear = arc_lights_hidden(c);
-    let native = !clear && crate::window::caption_buttons::platform() == Platform::Mac;
+    let beside_lights = !clear && crate::window::caption_buttons::platform() != Platform::Linux;
+    let native = beside_lights && crate::window::caption_buttons::platform() == Platform::Mac;
     let at = toggle_x(clear);
     let indicator_left = arc_incognito_left(toggle, at, native);
     let (buttons, step, plate) = if show_incognito {
         nav_buttons_fitting_from(width, indicator_left + INDICATOR_ICON_WIDTH + 6.0)
-    } else if native {
+    } else if beside_lights {
         let left = if toggle {
             at + TOOLS_PLATE / 2.0 + TOOLS_TOGGLE_GAP
         } else {
-            mac_lights_end()
+            lights_end()
         };
         nav_buttons_fitting_from(width, left)
     } else {
@@ -1181,50 +1194,52 @@ mod tests {
     }
 
     #[gpui::test]
-    fn mac_single_row_nav_fits_without_overlapping_lights_or_toggle(cx: &mut gpui::TestAppContext) {
-        let _mac = crate::tests::support::DrawnPlatform::on(cx, Platform::Mac);
-        crate::scale::for_each_test_scale(|scale| {
-            let lights_end = mac_lights_end();
-            let toggle_center = toggle_x(false);
-            for toggle in [false, true] {
-                let left_bound = if toggle {
-                    toggle_center + TOOLS_PLATE / 2.0 + TOOLS_TOGGLE_GAP
-                } else {
-                    lights_end
-                };
-                for width in (160..=400).map(|w| w as f32) {
-                    let (buttons, step, plate) = nav_buttons_fitting_from(width, left_bound);
-                    if buttons.is_empty() {
-                        continue;
+    fn single_row_nav_fits_without_overlapping_lights_or_toggle(cx: &mut gpui::TestAppContext) {
+        for platform in [Platform::Mac, Platform::Windows] {
+            let _platform = crate::tests::support::DrawnPlatform::on(cx, platform);
+            crate::scale::for_each_test_scale(|scale| {
+                let lights_end = lights_end();
+                let toggle_center = toggle_x(false);
+                for toggle in [false, true] {
+                    let left_bound = if toggle {
+                        toggle_center + TOOLS_PLATE / 2.0 + TOOLS_TOGGLE_GAP
+                    } else {
+                        lights_end
+                    };
+                    for width in (160..=400).map(|w| w as f32) {
+                        let (buttons, step, plate) = nav_buttons_fitting_from(width, left_bound);
+                        if buttons.is_empty() {
+                            continue;
+                        }
+                        let last = nav_last_center(width);
+                        let first = last - (buttons.len() - 1) as f32 * step;
+                        assert!(
+                            plate >= TOOLS_MIN_PLATE - 0.001 && plate <= step + 0.001,
+                            "bad plate {plate} (step {step}) at {width}pt scale {scale} toggle={toggle}"
+                        );
+                        assert!(
+                            first - plate / 2.0 >= left_bound - 0.001,
+                            "left overlap at {width}pt scale {scale} toggle={toggle}"
+                        );
+                        assert!(
+                            last + plate / 2.0 <= width - sidebar::INSET + 0.001,
+                            "right overflow at {width}pt scale {scale} toggle={toggle}"
+                        );
                     }
-                    let last = nav_last_center(width);
-                    let first = last - (buttons.len() - 1) as f32 * step;
-                    assert!(
-                        plate >= TOOLS_MIN_PLATE - 0.001 && plate <= step + 0.001,
-                        "bad plate {plate} (step {step}) at {width}pt scale {scale} toggle={toggle}"
-                    );
-                    assert!(
-                        first - plate / 2.0 >= left_bound - 0.001,
-                        "left overlap at {width}pt scale {scale} toggle={toggle}"
-                    );
-                    assert!(
-                        last + plate / 2.0 <= width - sidebar::INSET + 0.001,
-                        "right overflow at {width}pt scale {scale} toggle={toggle}"
-                    );
+                    if (scale - 1.0).abs() < 0.001 {
+                        let (at_default, _, _) = nav_buttons_fitting_from(220.0, left_bound);
+                        assert_eq!(
+                            at_default,
+                            vec![
+                                HeaderButton::Back,
+                                HeaderButton::Forward,
+                                HeaderButton::Reload
+                            ],
+                            "all three nav buttons fit at 220pt scale 1.0 toggle={toggle}"
+                        );
+                    }
                 }
-                if (scale - 1.0).abs() < 0.001 {
-                    let (at_default, _, _) = nav_buttons_fitting_from(220.0, left_bound);
-                    assert_eq!(
-                        at_default,
-                        vec![
-                            HeaderButton::Back,
-                            HeaderButton::Forward,
-                            HeaderButton::Reload
-                        ],
-                        "all three nav buttons fit at 220pt scale 1.0 toggle={toggle}"
-                    );
-                }
-            }
-        });
+            });
+        }
     }
 }

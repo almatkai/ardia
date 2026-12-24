@@ -52,6 +52,14 @@ pub fn app_menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> 
         item(state, Command::NewWindow, "macwindow.badge.plus"),
         item(state, Command::NewIncognitoWindow, "eyeglasses"),
         MenuEntry::Separator,
+    ]
+    .into_iter()
+    .chain(beyond_new(state, window))
+    .collect()
+}
+
+pub fn beyond_new(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
+    vec![
         item(state, Command::ShowHistory, "clock"),
         item(state, Command::Downloads, "arrow.down.circle"),
         item(state, Command::ManageExtensions, "puzzlepiece.extension"),
@@ -86,6 +94,22 @@ pub fn app_menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn every_menu_item_draws_its_own_icon_without_the_mac_symbols(cx: &mut gpui::TestAppContext) {
+        let browser = crate::tests::support::Browser::open(cx);
+        let state = browser.state();
+        let window = state.window(browser.window.as_str()).unwrap();
+        for symbol in app_menu(&state, window)
+            .iter()
+            .filter_map(|entry| match entry {
+                MenuEntry::Item(item) => item.symbol.as_deref(),
+                _ => None,
+            })
+        {
+            assert!(Icon::from_symbol(symbol).is_some(), "{symbol}");
+        }
+    }
 
     #[test]
     fn windows_and_linux_get_an_app_menu_and_the_mac_keeps_its_menu_bar() {

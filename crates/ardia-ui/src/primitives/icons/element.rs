@@ -1,4 +1,4 @@
-use super::IconElement;
+use super::{IconElement, drawn_growth};
 use crate::primitives::symbol_glyphs::glyph_bounds;
 use gpui::{
     App, Bounds, Element, GlobalElementId, InspectorElementId, LayoutId, Pixels, SharedString,
@@ -78,7 +78,7 @@ impl Element for IconElement {
             }
         }
         let painted = window.paint_svg(
-            bounds,
+            bounds.dilate(self.size * drawn_growth(crate::window::caption_buttons::platform())),
             SharedString::new_static(self.icon.key()),
             Some(self.icon.svg().as_bytes()),
             TransformationMatrix::unit(),

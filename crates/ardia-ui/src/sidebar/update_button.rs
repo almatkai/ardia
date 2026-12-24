@@ -3,21 +3,24 @@ use std::time::Duration;
 use crate::scale::px;
 use ardia_theme::SelectedTabGlow;
 use gpui::{
-    Animation, AnimationExt, AnyElement, ElementId, IntoElement, ParentElement, SharedString,
-    Styled, div, prelude::*,
+    Animation, AnimationExt, AnyElement, AnyView, App, ElementId, IntoElement, MouseButton,
+    ParentElement, SharedString, Styled, Window, div, prelude::*,
 };
 
 use crate::content::load_fill::{FLOOR as LOAD_FILL_FLOOR, FieldLoadFill, filled_at};
 use crate::host::{PendingUpdate, UpdateStage};
-use crate::primitives::controls::{PushButton, PushTint, tooltip};
+use crate::primitives::a11y::Accessible;
+use crate::primitives::controls::{PushButton, PushTint, progress_ring, tooltip};
 use crate::primitives::glass::{GlassLook, GlassState};
 use crate::primitives::glass_states::GlassStates;
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::outer_glow::outer_glow;
 use crate::primitives::tokens::type_size;
 use crate::settings::updates::{format_update_bytes, format_update_transfer};
+use crate::sidebar::header::{DOWNLOADS_GLYPH, DOWNLOADS_SIZE};
 use crate::sidebar::row_look;
 use crate::window::chrome::Chrome;
+use crate::window::place_at::PlaceAt;
 
 pub const HEIGHT: f32 = crate::primitives::controls::PUSH_HEIGHT;
 pub const PAD_X: f32 = ardia_theme::tokens::space::ML;
@@ -27,6 +30,9 @@ pub const APPEAR: Duration = ardia_theme::motion::duration::SLOW;
 
 pub const GLYPH: f32 = crate::primitives::controls::ROW_GLYPH;
 const DOWNLOAD_FILL_SHARE: f32 = 0.85;
+const FOOTER_RING: f32 = 21.0;
+const FOOTER_DOT: f32 = 7.0;
+const FOOTER_DOT_INSET: f32 = 7.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fit {
@@ -62,8 +68,8 @@ pub fn label_text(_update: &PendingUpdate) -> &'static str {
     LABEL
 }
 
-pub fn fill_progress(update: &PendingUpdate, width: f32) -> f32 {
-    let stage_fraction = match update.stage {
+fn stage_fraction(update: &PendingUpdate) -> f32 {
+    let fraction = match update.stage {
         UpdateStage::Downloading { .. } => {
             update.progress().map_or(0.0, |p| p * DOWNLOAD_FILL_SHARE)
         }
@@ -74,8 +80,12 @@ pub fn fill_progress(update: &PendingUpdate, width: f32) -> f32 {
         UpdateStage::Ready => 1.0,
         UpdateStage::Available => 0.0,
     };
+    fraction.clamp(0.0, 1.0)
+}
+
+pub fn fill_progress(update: &PendingUpdate, width: f32) -> f32 {
     let ceiling = filled_at(1.0, width);
-    LOAD_FILL_FLOOR + (ceiling - LOAD_FILL_FLOOR) * stage_fraction.clamp(0.0, 1.0)
+    LOAD_FILL_FLOOR + (ceiling - LOAD_FILL_FLOOR) * stage_fraction(update)
 }
 
 pub fn glass_states(in_progress: bool) -> GlassStates {
@@ -139,6 +149,84 @@ pub fn tip(update: &PendingUpdate) -> String {
 pub fn appear_level(delta: f32) -> f32 {
     let t = delta.clamp(0.0, 1.0);
     1.0 - (1.0 - t).powi(3)
+}
+
+fn preparing_tooltip(
+    c: &Chrome,
+    update: &PendingUpdate,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let show_tip = tooltip(SharedString::from(tip(update)), c.p);
+    let prepare = (cfg!(target_os = "macos") && update.downloaded).then(|| c.host.clone());
+    move |window, cx| {
+        if let Some(host) = &prepare {
+            host.update_command(crate::host::UpdateCommand::PrepareInstall);
+        }
+        show_tip(window, cx)
+    }
+}
+
+pub fn footer_slot(c: &Chrome) -> f32 {
+    pending(c).map_or(0.0, |_| DOWNLOADS_SIZE + GAP)
+}
+
+pub fn footer_button(c: &Chrome) -> Option<AnyElement> {
+    let update = pending(c)?;
+    let p = *c.p;
+    let host = c.host.clone();
+    let key = SharedString::from(format!("update-button-appear:{}", update.version));
+    Some(
+        div()
+            .id("update-button")
+            .debug_selector(|| "update-button".into())
+            .a11y_button(tip(&update))
+            .flex_none()
+            .relative()
+            .size(px(DOWNLOADS_SIZE))
+            .rounded(px(ardia_theme::tokens::radius::toolbar()))
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(move |style| style.bg(p.toolbar_hover))
+            .active(move |style| style.bg(p.toolbar_pressed))
+            .child(icon(Icon::ArrowUpCircle, DOWNLOADS_GLYPH, p.downloads_tint))
+            .map(|this| {
+                if update.in_progress() {
+                    this.child(
+                        div()
+                            .debug_selector(|| "update-button-progress".into())
+                            .centred_overlay()
+                            .child(progress_ring(
+                                FOOTER_RING,
+                                stage_fraction(&update),
+                                p.downloads_tint.opacity(0.2),
+                                p.form_accent,
+                            )),
+                    )
+                } else {
+                    this.child(
+                        div()
+                            .debug_selector(|| "update-button-dot".into())
+                            .absolute()
+                            .top(px(FOOTER_DOT_INSET))
+                            .right(px(FOOTER_DOT_INSET))
+                            .size(px(FOOTER_DOT))
+                            .rounded(px(FOOTER_DOT / 2.0))
+                            .bg(p.form_accent),
+                    )
+                }
+            })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(move |_, _, _| {
+                host.update_command(crate::host::UpdateCommand::Install);
+            })
+            .tooltip(preparing_tooltip(c, &update))
+            .with_animation(
+                ElementId::Name(key),
+                Animation::new(APPEAR),
+                |button, delta| button.opacity(appear_level(delta)),
+            )
+            .into_any_element(),
+    )
 }
 
 pub fn update_button(c: &Chrome, fit: Fit) -> Option<AnyElement> {
@@ -223,8 +311,6 @@ fn button(c: &Chrome, fit: Fit, update: PendingUpdate) -> gpui::Stateful<gpui::D
             ink: label_color,
         }
     };
-    let show_tip = tooltip(SharedString::from(tip(&update)), c.p);
-    let prepare = (cfg!(target_os = "macos") && update.downloaded).then(|| c.host.clone());
     PushButton::tinted(
         "update-button",
         tip(&update),
@@ -262,12 +348,7 @@ fn button(c: &Chrome, fit: Fit, update: PendingUpdate) -> gpui::Stateful<gpui::D
             label_color,
         )))
     })
-    .tooltip(move |window, cx| {
-        if let Some(host) = &prepare {
-            host.update_command(crate::host::UpdateCommand::PrepareInstall);
-        }
-        show_tip(window, cx)
-    })
+    .tooltip(preparing_tooltip(c, &update))
 }
 
 #[cfg(test)]
@@ -322,6 +403,14 @@ mod tests {
         assert!(values[3] > values[2]);
         assert!(values[5] > values[4]);
         assert!(values[6] > values[5]);
+    }
+
+    #[test]
+    fn the_footer_ring_follows_the_whole_update_from_download_to_ready() {
+        let at = |update: PendingUpdate| stage_fraction(&update);
+        assert_eq!(at(PendingUpdate::downloading("0.2.53", 0, None)), 0.0);
+        assert_eq!(at(PendingUpdate::extracting("0.2.53", None)), 0.85);
+        assert_eq!(at(PendingUpdate::ready("0.2.53")), 1.0);
     }
 
     #[test]

@@ -62,6 +62,21 @@
   const PHOTOS = 'img:where(:not([src*=".svg"],[src^="data:image/svg"])),video';
   const INK_MARK = "data-ardia-boost-ink";
   const PART_MARK = "data-ardia-boost-part";
+  const SOLID_MARK = "data-ardia-boost-solid";
+  const BEHIND_MARK = "data-ardia-boost-behind";
+  const OVERLAYS = [
+    `[${SOLID_MARK}]`,
+    "dialog",
+    "[popover]",
+    '[aria-modal="true"]',
+    '[role="dialog"]',
+    '[role="alertdialog"]',
+    '[role="menu"]',
+    '[role="listbox"]',
+    '[role="tooltip"]',
+  ].join(",");
+  const HALO = [0.12, 0.3, 0.7].map((size) => `0 0 ${size}em var(--ab-halo)`).join(",");
+  const PLATES = 'button,[role="button"],[class*="btn"],[class*="button"],input,select,textarea,summary';
   const SOURCE = "--ab-from-";
   const MAX_ELEMENTS = 6000;
   const GLOWS = "#cinematics-container,#cinematics{mix-blend-mode:lighten}";
@@ -87,8 +102,14 @@
     return `calc(${target} + ${hold}*(mod(h - ${target} + 540,360) - 180))`;
   };
   const hues = { surface: hueOf("g"), ink: hueOf("i"), edge: hueOf("g") };
-  const paint = (role, color) =>
-    `oklch(from oklab(from ${color} l calc(a*4) calc(b*4)/alpha) ${lightness[role]} ${chroma[role]} ${hues[role]}/alpha)`;
+  const KEPT = "clamp(0,max(l - var(--ab-bl,1),var(--ab-bl,1) - l,(c - var(--ab-bc,0))*.5)*10 - .3,1)";
+  const alphas = {
+    surface: `calc(alpha*(1 - var(--ab-on,0)*(1 - ${KEPT})))`,
+    ink: "alpha",
+    edge: "alpha",
+  };
+  const paint = (role, color, alpha = alphas[role]) =>
+    `oklch(from oklab(from ${color} l calc(a*4) calc(b*4)/alpha) ${lightness[role]} ${chroma[role]} ${hues[role]}/${alpha})`;
 
   const toLinear = (l, c, hue) => {
     const angle = (hue * Math.PI) / 180;
@@ -622,21 +643,55 @@
       ? 0.15
       : 1;
   };
-  const isDarkAlready = () => {
-    const levels = [];
+  const chromaOf = (color) => {
+    const parts = (color.match(/-?[\d.]+(?:e-?\d+)?/g) || []).map(Number.parseFloat);
+    if (color.startsWith("oklch")) return (parts[1] || 0) * 4;
+    if (color.startsWith("oklab")) return Math.hypot(parts[1] || 0, parts[2] || 0) * 4;
+    const channels = parts.slice(0, 3).map((part) => (color.startsWith("rgb") ? part / 255 : part));
+    return channels.length === 3 ? Math.max(...channels) - Math.min(...channels) : 0;
+  };
+  const sampledColors = () => {
+    const found = [];
     for (const x of [0.15, 0.5, 0.85]) {
       for (const y of [0.1, 0.5, 0.9]) {
         let element = document.elementFromPoint(innerWidth * x, innerHeight * y);
-        let level = null;
-        while (element && level === null) {
-          const found = levelOf(getComputedStyle(element).backgroundColor);
-          if (found.alpha > 0.5) level = found.level;
+        let color = null;
+        while (element && color === null) {
+          const own = getComputedStyle(element).backgroundColor;
+          if (levelOf(own).alpha > 0.5) color = own;
           element = above(element);
         }
-        levels.push(level === null ? canvasLevel() : level);
+        found.push(color);
       }
     }
-    return levels.sort((a, b) => a - b)[4] < 0.45;
+    return found;
+  };
+  const levelAt = (color) => (color === null ? canvasLevel() : levelOf(color).level);
+  const isDark = (colors) => colors.map(levelAt).sort((a, b) => a - b)[4] < 0.45;
+  const commonest = (colors) => {
+    const counts = new Map();
+    for (const color of colors) counts.set(color, (counts.get(color) || 0) + 1);
+    const [color] = [...counts].sort((a, b) => b[1] - a[1])[0];
+    return color || (canvasLevel() > 0.5 ? "rgb(255, 255, 255)" : "rgb(18, 18, 18)");
+  };
+  const isSolid = (element) => {
+    const { position, zIndex } = getComputedStyle(element);
+    if (position === "static" || position === "relative") return false;
+    const raised = position !== "absolute" || Number.parseInt(zIndex, 10) > 0;
+    const box = element.getBoundingClientRect();
+    if (!raised || !box.width || !box.height) return raised;
+    if (box.width * box.height > innerWidth * innerHeight * 0.6) return false;
+    const beside = box.left <= 40 || box.right >= innerWidth - 40;
+    return !(beside && box.height > innerHeight * 0.55 && box.width < innerWidth * 0.45);
+  };
+  const markSolids = (elements) => {
+    const solids = elements.map(isSolid);
+    elements.forEach((element, at) => {
+      if (element.hasAttribute(SOLID_MARK) !== solids[at]) element.toggleAttribute(SOLID_MARK, solids[at]);
+    });
+  };
+  const clearSolids = () => {
+    for (const element of document.querySelectorAll(`[${SOLID_MARK}]`)) element.removeAttribute(SOLID_MARK);
   };
 
   const isShown = (picture) =>
@@ -781,9 +836,14 @@
       .map(([name, value]) => `${name}:${Number(value.toFixed(5))}`)
       .join(";");
     const canvas = bare ? `\n:where(html){background-color:${paint("surface", next.dark || canvasLight ? "white" : "#121212")}}` : "";
-    return `:root{${values}${next.dark ? ";color-scheme:dark!important" : ""}}${canvas}\n${extra}`;
+    const clear = next.opacity
+      ? `\n:root{--ab-ga:${next.opacity / 100};--ab-bl:${levelOf(floor).level.toFixed(4)};--ab-bc:${chromaOf(floor).toFixed(4)};--ab-veil:${paint("surface", floor, "1")};--ab-halo:oklch(from var(--ab-veil) l c h/calc(1.05 - var(--ab-ga)))}\n:root[${BEHIND_MARK}]{--ab-on:1}\n:is(${OVERLAYS}){--ab-on:0}\n@media screen{:where(:root[${BEHIND_MARK}]){text-shadow:${HALO}}:where(${OVERLAYS},${PLATES}){text-shadow:none}}`
+      : "";
+    return `:root{${values}${next.dark ? ";color-scheme:dark!important" : ""}}${canvas}${clear}\n${extra}`;
   };
   let bare = false;
+  let floor = "rgb(255, 255, 255)";
+  let arrived = [];
   let canvasLight = true;
   let darkAlready = false;
   let kept = "";
@@ -794,9 +854,9 @@
     darkAlready,
   });
   let parts = "";
-  const isColored = () => Boolean(shown.tint || effective().dark || shown.background || shown.text || shown.accents);
+  const isColored = () => Boolean(shown.tint || shown.opacity || effective().dark || shown.background || shown.text || shown.accents);
   const isIdle = () => !isColored() && !shown.photos;
-  const modeNow = () => `${isColored()} ${Boolean(shown.photos)}`;
+  const modeNow = () => `${isColored()} ${Boolean(shown.photos)} ${Boolean(shown.opacity)}`;
   let mode = "";
   const extras = () => `${effective().dark ? kept : ""}\n${parts}\n${GLOWS}`;
   const lay = () => {
@@ -823,7 +883,11 @@
     base.replaceSync(sheetFor({ tint: null, dark: false, darkAlready: false }, HELD));
     bare = ![document.documentElement, document.body].some(covers);
     canvasLight = canvasLevel() > 0.5;
-    darkAlready = isDarkAlready();
+    const sampled = sampledColors();
+    darkAlready = isDark(sampled);
+    floor = commonest(sampled);
+    if (shown.opacity) markSolids(everyElement());
+    else clearSolids();
     kept = shown.dark && !darkAlready ? `${keepInks(picturedTexts())}\n${logoRules()}` : "";
     if (isIdle()) {
       lay();
@@ -840,7 +904,11 @@
 
   const watcher = new MutationObserver((changes) => {
     for (const change of changes) {
-      for (const node of change.addedNodes) if (node.nodeType === 1) findRoots(node);
+      for (const node of change.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        findRoots(node);
+        if (shown?.opacity && arrived.length < MAX_INLINE) arrived.push(node);
+      }
     }
     later();
   });
@@ -871,6 +939,11 @@
       remeasure = 0;
     }
     variables = new Map();
+    if (shown.opacity) {
+      const added = arrived.filter((node) => node.isConnected);
+      markSolids(added.flatMap((node) => [node, ...node.querySelectorAll("*")]).slice(0, MAX_ELEMENTS));
+    }
+    arrived = [];
     for (const root of roots) {
       if (root !== document && !root.host.isConnected) roots.delete(root);
       else if (!isIdle()) dress(root);
@@ -930,6 +1003,7 @@
     themes.disconnect();
     keepInks(new Map());
     clearParts();
+    clearSolids();
     document.removeEventListener("load", loaded, true);
     document.removeEventListener("DOMContentLoaded", settle);
     removeEventListener("load", settle);

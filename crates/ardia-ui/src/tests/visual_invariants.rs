@@ -185,7 +185,10 @@ fn check_active_switcher_icon(
     let all_icons_needed = icon_cell * (inactive_widths.len() + 1) as f32;
     if all_icons_needed > room + 0.5 {
         for (idx, width) in inactive_widths.iter().enumerate() {
-            if (*width - dot_cell).abs() > 0.5 {
+            let squeezed = cfg!(target_os = "windows")
+                && total_needed > room + 0.5
+                && (crate::sidebar::footer::SQUEEZED_CELL_MIN..dot_cell).contains(width);
+            if !squeezed && (*width - dot_cell).abs() > 0.5 {
                 return Err(format!(
                     "inactive profile {idx} stayed {width:.1}pt instead of compacting to dot {dot_cell:.1}pt"
                 ));

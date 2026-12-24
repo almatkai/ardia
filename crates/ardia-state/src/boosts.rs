@@ -17,6 +17,7 @@ pub const MAX_FONT_BYTES: usize = 128;
 pub const ADJUST_MIN: u16 = 50;
 pub const ADJUST_MAX: u16 = 150;
 pub const SATURATION_MAX: u16 = 200;
+pub const OPACITY_MIN: u16 = 10;
 pub const SIZES: [u16; 5] = [85, 100, 115, 130, 150];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +114,7 @@ pub struct Paint {
     pub text: Option<Shade>,
     pub accents: Option<Shade>,
     pub photos: Option<Shade>,
+    pub opacity: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -128,6 +130,8 @@ pub struct Boost {
     pub accents: Shade,
     #[serde(skip_serializing_if = "Shade::is_plain")]
     pub photos: Shade,
+    #[serde(skip_serializing_if = "is_solid")]
+    pub opacity: u16,
     pub dark: bool,
     pub brightness: u16,
     pub contrast: u16,
@@ -150,6 +154,7 @@ impl Default for Boost {
             text: Shade::default(),
             accents: Shade::default(),
             photos: Shade::default(),
+            opacity: 100,
             dark: false,
             brightness: 100,
             contrast: 100,
@@ -163,6 +168,14 @@ impl Default for Boost {
             js_enabled: false,
         }
     }
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+fn is_solid(opacity: &u16) -> bool {
+    *opacity == 100
 }
 
 pub fn safe_selector(selector: &str) -> bool {
@@ -234,6 +247,7 @@ impl Boost {
         ] {
             *shade = shade.sanitized();
         }
+        self.opacity = self.opacity.clamp(OPACITY_MIN, 100);
         for percent in [
             &mut self.brightness,
             &mut self.contrast,
@@ -342,6 +356,7 @@ impl Boost {
             text: self.text.changed(),
             accents: self.accents.changed(),
             photos: self.photos.changed(),
+            opacity: Some(self.opacity.clamp(OPACITY_MIN, 100)).filter(|opacity| *opacity < 100),
         };
         Some(paint).filter(|paint| self.enabled && *paint != Paint::default())
     }
@@ -496,6 +511,12 @@ impl Boosts {
                 .cloned()
                 .unwrap_or(shown),
         )
+    }
+
+    pub fn see_through_on(&self, url: &str) -> bool {
+        self.sites.iter().any(|(site, boost)| {
+            covers(site, url) && boost.paint().is_some_and(|paint| paint.opacity.is_some())
+        })
     }
 
     pub fn active_on(&self, url: &str) -> bool {

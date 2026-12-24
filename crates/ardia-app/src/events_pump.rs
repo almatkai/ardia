@@ -769,6 +769,13 @@ impl AppCoordinator {
             if Self::USES_PAGE_SCRIPT_TINT && self.bridge.lock().take_theme_stale(&tab) {
                 update.theme_color = Some(None);
             }
+            self.space_behind_page_loaded(&tab);
+        }
+        if matches!(
+            event,
+            EngineEvent::ProgressChanged { .. } | EngineEvent::TitleChanged { .. }
+        ) {
+            self.check_space_behind(&tab);
         }
         if let EngineEvent::TitleChanged { title, .. } = event {
             let waiting = batch.waiting_url(&tab);
@@ -1630,6 +1637,7 @@ impl AppCoordinator {
                     self.clear_recorded_visit(&tab);
                     self.mark_page_theme_stale(&tab);
                     self.capture_document_committed(&tab);
+                    self.space_behind_document_changed(&tab);
                     self.ask_to_refocus_page(&tab);
                 }
             }
