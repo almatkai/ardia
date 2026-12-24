@@ -3,8 +3,8 @@ use std::time::Duration;
 use crate::scale::px;
 use ardia_theme::SelectedTabGlow;
 use gpui::{
-    Animation, AnimationExt, AnyElement, ElementId, IntoElement, MouseButton, ParentElement,
-    SharedString, Styled, div, prelude::*,
+    Animation, AnimationExt, AnyElement, AnyView, App, ElementId, IntoElement, MouseButton,
+    ParentElement, SharedString, Styled, Window, div, prelude::*,
 };
 
 use crate::content::load_fill::{FLOOR as LOAD_FILL_FLOOR, FieldLoadFill, filled_at};
@@ -151,6 +151,20 @@ pub fn appear_level(delta: f32) -> f32 {
     1.0 - (1.0 - t).powi(3)
 }
 
+fn preparing_tooltip(
+    c: &Chrome,
+    update: &PendingUpdate,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let show_tip = tooltip(SharedString::from(tip(update)), c.p);
+    let prepare = (cfg!(target_os = "macos") && update.downloaded).then(|| c.host.clone());
+    move |window, cx| {
+        if let Some(host) = &prepare {
+            host.update_command(crate::host::UpdateCommand::PrepareInstall);
+        }
+        show_tip(window, cx)
+    }
+}
+
 pub fn footer_slot(c: &Chrome) -> f32 {
     pending(c).map_or(0.0, |_| DOWNLOADS_SIZE + GAP)
 }
@@ -205,7 +219,7 @@ pub fn footer_button(c: &Chrome) -> Option<AnyElement> {
             .on_click(move |_, _, _| {
                 host.update_command(crate::host::UpdateCommand::Install);
             })
-            .tooltip(tooltip(SharedString::from(tip(&update)), c.p))
+            .tooltip(preparing_tooltip(c, &update))
             .with_animation(
                 ElementId::Name(key),
                 Animation::new(APPEAR),
@@ -297,8 +311,6 @@ fn button(c: &Chrome, fit: Fit, update: PendingUpdate) -> gpui::Stateful<gpui::D
             ink: label_color,
         }
     };
-    let show_tip = tooltip(SharedString::from(tip(&update)), c.p);
-    let prepare = (cfg!(target_os = "macos") && update.downloaded).then(|| c.host.clone());
     PushButton::tinted(
         "update-button",
         tip(&update),
@@ -336,12 +348,7 @@ fn button(c: &Chrome, fit: Fit, update: PendingUpdate) -> gpui::Stateful<gpui::D
             label_color,
         )))
     })
-    .tooltip(move |window, cx| {
-        if let Some(host) = &prepare {
-            host.update_command(crate::host::UpdateCommand::PrepareInstall);
-        }
-        show_tip(window, cx)
-    })
+    .tooltip(preparing_tooltip(c, &update))
 }
 
 #[cfg(test)]
