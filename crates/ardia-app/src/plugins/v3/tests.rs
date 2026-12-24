@@ -1528,6 +1528,64 @@ fn agent_installs_starts_and_draws_its_panel_in_the_real_runtime(cx: &mut TestAp
     });
 }
 
+#[gpui::test]
+fn agent_context_line_follows_the_active_tab_to_a_new_page(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let world = World::new();
+    let id = world
+        .manager
+        .install_from(&agent_source())
+        .expect("Agent installs");
+    assert_eq!(
+        world.manager.set_grant(&id, AccessToggle::Enabled, true),
+        Ok(true)
+    );
+    world.manager.enable(&id).expect("Agent starts");
+    let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
+    cx.update(|cx| {
+        for op in world.sink.take() {
+            state.borrow_mut().apply(op, cx);
+        }
+    });
+    let shown = cx.update(|_| ardia_ui::chrome_slots::shown_dock_panels(&agent_shown()));
+    let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
+        panic!("the dock holds the plugin's shell view");
+    };
+    settle_until(cx, &panel, "the chat panel", |texts| {
+        texts.iter().any(|text| text == "Send")
+    });
+    world
+        .host
+        .store()
+        .dispatch(Action::UpdatePage {
+            tab: world.active(),
+            update: PageUpdate {
+                url: Some("https://bücher.example.org/home".to_owned()),
+                title: Some("Home feed".to_owned()),
+                ..PageUpdate::default()
+            },
+        })
+        .expect("the page loads");
+    settle_until(cx, &panel, "the new page in the context line", |texts| {
+        texts
+            .iter()
+            .any(|text| text == "On xn--bcher-kva.example.org · Home feed")
+    });
+    cx.update(|cx| {
+        let mounted = state.borrow().mounts("plugin:agent");
+        for handle in mounted {
+            state.borrow_mut().apply(
+                UiOp::Unmount {
+                    owner: "plugin:agent".into(),
+                    handle,
+                    reply: None,
+                },
+                cx,
+            );
+        }
+    });
+}
+
 fn press(cx: &mut TestAppContext, panel: &gpui::Entity<ShellView>, label: &str) {
     let snapshot = cx.update(|cx| panel.read(cx).snapshot().cloned()).unwrap();
     let handler = snapshot

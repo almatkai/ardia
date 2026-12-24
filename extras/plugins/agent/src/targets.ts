@@ -1,3 +1,5 @@
+import { parseUrl } from "./url.ts";
+
 export type Target = "extension" | "boost" | "plugin";
 
 export const TARGET_ORDER: readonly Target[] = ["extension", "boost", "plugin"];
@@ -66,12 +68,8 @@ function validHost(host: string): boolean {
 }
 
 export function siteOf(url: string | null | undefined): string | null {
-  let parsed: URL;
-  try {
-    parsed = new URL((url ?? "").trim());
-  } catch {
-    return null;
-  }
+  const parsed = parseUrl(url ?? "");
+  if (!parsed) return null;
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
   const host = parsed.hostname.replace(/\.+$/, "").toLowerCase();
   const bare = host.startsWith("www.") ? host.slice(4) : host;

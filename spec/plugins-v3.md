@@ -328,6 +328,8 @@ sidebar drops. OS menus and system gestures remain under platform control.
 - `setTimeout`, `clearTimeout`, `setInterval`, `clearInterval`, `requestAnimationFrame`,
   `cancelAnimationFrame`, and `performance.now()` are built into the JS runtime and wake the worker
   thread cleanly without polling when idle.
+- The runtime is QuickJS, not a browser: there is no `URL` global, so parse URLs by hand (the
+  Agent's `src/url.ts`). Node tests have `URL`, so a plugin's tests must run its URL code without it.
 - `<img src="..." />` accepts bundled relative paths, `data:<mime>;base64,...` inline images up to
   4 MiB (`image/png`, `image/jpeg`, `image/jpg`, `image/webp`, `image/gif`, `image/svg+xml`,
   `image/bmp`, `image/x-icon`, `image/vnd.microsoft.icon`, `image/ico`), `http(s)://` URLs (gated

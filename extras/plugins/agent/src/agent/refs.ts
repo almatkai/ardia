@@ -1,3 +1,5 @@
+import { parseUrl } from "../url.ts";
+
 export type Ref = { role: string; name: string };
 
 const TREE_LINE = /^\s*[-+]\s*([A-Za-z][\w-]*)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\[([^\]"]*)\]/;
@@ -19,13 +21,9 @@ function unescape(name: string): string {
 }
 
 export function siteOfUrl(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    return parsed.host.replace(/^www\./, "").toLowerCase();
-  } catch {
-    return null;
-  }
+  const parsed = parseUrl(url);
+  if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) return null;
+  return parsed.host.replace(/^www\./, "").toLowerCase();
 }
 
 export class RefBook {
@@ -133,11 +131,7 @@ export class RefBook {
 
   page(): string | null {
     if (!this.url) return null;
-    try {
-      const parsed = new URL(this.url);
-      return `${parsed.host.replace(/^www\./, "").toLowerCase()}${parsed.pathname.replace(/\/+$/, "")}`;
-    } catch {
-      return null;
-    }
+    const parsed = parseUrl(this.url);
+    return parsed ? `${parsed.host.replace(/^www\./, "").toLowerCase()}${parsed.pathname.replace(/\/+$/, "")}` : null;
   }
 }

@@ -1,17 +1,14 @@
 import { RefBook, refOf, siteOfUrl } from "./refs.ts";
+import { parseUrl } from "../url.ts";
 
 export const DETAIL_CHARS = 2000;
 
 function shortUrl(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    const host = parsed.host.replace(/^www\./, "").toLowerCase();
-    const path = parsed.pathname.replace(/\/+$/, "");
-    return `${host}${path}`;
-  } catch {
-    return null;
-  }
+  const parsed = parseUrl(url);
+  if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:")) return null;
+  const host = parsed.host.replace(/^www\./, "").toLowerCase();
+  const path = parsed.pathname.replace(/\/+$/, "");
+  return `${host}${path}`;
 }
 
 function named(refs: RefBook, arg: string | undefined): string {

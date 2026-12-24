@@ -1,5 +1,6 @@
 import { byteLength } from "./bytes.ts";
 import { combinedPrompt } from "./prompts.ts";
+import { parseUrl } from "./url.ts";
 
 export type CliKind = "claude" | "codex" | "gemini" | "opencode" | "custom-cli";
 export type ApiKind = "anthropic" | "openai" | "openrouter" | "gemini-api" | "custom-api";
@@ -415,12 +416,8 @@ function isLoopback(host: string): boolean {
 }
 
 export function baseUrlProblem(raw: string, hasKey: boolean): string | null {
-  let url: URL;
-  try {
-    url = new URL(raw.trim());
-  } catch {
-    return "Enter the server's address, like http://localhost:11434/v1.";
-  }
+  const url = parseUrl(raw);
+  if (!url) return "Enter the server's address, like http://localhost:11434/v1.";
   if (url.protocol !== "https:" && url.protocol !== "http:") return "The server address must start with http:// or https://.";
   if (url.username || url.password) return "Put the key in the key field, not in the address.";
   if (url.protocol === "http:" && hasKey && !isLoopback(url.hostname)) return `Use https to send a key to ${url.hostname}.`;
