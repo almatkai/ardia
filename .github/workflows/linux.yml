@@ -22,6 +22,7 @@ on:
       - "packages/ardiacore/prebuilt-engines-linux.tsv"
       - "packages/ardiacore/prebuilt-engines-linux-arm64.tsv"
       - "apps/browser/official-plugins.json"
+      - "apps/browser/ardios-plugins.json"
       - "packages/core/src/tlds.ts"
       - "packages/core/src/bangList.json"
       - "engine/chromium/src/chrome/browser/ardia/**"

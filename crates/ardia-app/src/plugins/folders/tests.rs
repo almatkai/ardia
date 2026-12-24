@@ -186,3 +186,136 @@ fn a_pinned_windows_plugin_folder_is_offered_with_its_release_url() {
         assert!(entry.v3 && entry.reserved_programs.iter().any(|p| p == "ardia"));
     }
 }
+
+fn demo_catalog(any_sha: serde_json::Value, extra: serde_json::Value) -> String {
+    let mut plugin = serde_json::json!({
+        "manifest": 3,
+        "name": "demo",
+        "title": "Demo",
+        "blurb": "A demo.",
+        "icon": "sparkles",
+        "version": "0.1.0",
+        "release": "https://github.com/almatkai/ardia/releases/download/demo-v0.1.0",
+        "artifacts": { "any": { "file": "demo-plugin-0.1.0-any.tar.gz", "sha256": any_sha } }
+    });
+    if let (Some(plugin), Some(extra)) = (plugin.as_object_mut(), extra.as_object()) {
+        for (key, value) in extra {
+            if key == "artifacts" {
+                for (name, artifact) in value.as_object().unwrap() {
+                    plugin["artifacts"][name] = artifact.clone();
+                }
+            } else {
+                plugin.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    serde_json::json!({ "version": 1, "plugins": [plugin] }).to_string()
+}
+
+#[test]
+fn a_plugin_with_one_archive_for_every_computer_is_offered_on_each_platform() {
+    let any = "a".repeat(64);
+    let text = demo_catalog(serde_json::json!(any), serde_json::json!({}));
+    for platform in ["macos-arm64", "windows-x64", "linux-arm64"] {
+        let demo = parse_pin_for(&text, platform)
+            .into_iter()
+            .find(|entry| entry.name == "demo")
+            .unwrap_or_else(|| panic!("demo isn't offered on {platform}"));
+        assert_eq!(demo.sha256, any);
+        assert_eq!(
+            demo.url.as_deref(),
+            Some(
+                "https://github.com/almatkai/ardia/releases/download/demo-v0.1.0/demo-plugin-0.1.0-any.tar.gz"
+            )
+        );
+    }
+    let own = "b".repeat(64);
+    let text = demo_catalog(
+        serde_json::json!(any),
+        serde_json::json!({ "artifacts": { "windows-x64": {
+            "file": "demo-plugin-0.1.0-windows-x64.tar.gz", "sha256": own
+        } } }),
+    );
+    let windows = parse_pin_for(&text, "windows-x64");
+    assert_eq!(windows[0].sha256, own, "a platform's own archive wins");
+    assert_eq!(parse_pin_for(&text, "macos-arm64")[0].sha256, any);
+}
+
+#[test]
+fn an_any_archive_without_a_sha_is_not_offered() {
+    let text = demo_catalog(serde_json::Value::Null, serde_json::json!({}));
+    assert!(parse_pin_for(&text, "macos-arm64").is_empty());
+}
+
+#[test]
+fn installs_off_is_read_from_the_catalog() {
+    let sha = serde_json::json!("c".repeat(64));
+    let off = demo_catalog(sha.clone(), serde_json::json!({ "installsOff": true }));
+    assert!(parse_pin_for(&off, "macos-arm64")[0].installs_off);
+    let on = demo_catalog(sha, serde_json::json!({}));
+    assert!(!parse_pin_for(&on, "macos-arm64")[0].installs_off);
+}
+
+#[test]
+fn an_ardios_entry_never_replaces_an_upstream_one() {
+    let upstream: Vec<PinEntry> = parse_pin_for(PIN_TEXT, "macos-arm64")
+        .into_iter()
+        .filter(|entry| entry.name == "cli")
+        .collect();
+    let original = upstream[0].clone();
+    let impostor = PinEntry {
+        sha256: "d".repeat(64),
+        trusted: Vec::new(),
+        ..original.clone()
+    };
+    let agent = PinEntry {
+        name: "agent".into(),
+        ..impostor.clone()
+    };
+    let merged = merge_pins(upstream, vec![impostor, agent.clone()]);
+    assert_eq!(merged, vec![original, agent]);
+    assert!(
+        !merged[0].trusted.is_empty(),
+        "the CLI keeps its trust history"
+    );
+}
+
+#[test]
+fn the_bundled_ardios_catalog_parses_and_shares_no_name_with_upstream() {
+    let doc: serde_json::Value =
+        serde_json::from_str(ARDIOS_PIN_TEXT).expect("Ardios catalog is JSON");
+    assert_eq!(doc["version"], 1);
+    let upstream: Vec<String> = parse_pin(PIN_TEXT)
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect();
+    for entry in parse_pin(ARDIOS_PIN_TEXT) {
+        assert!(
+            !upstream.contains(&entry.name),
+            "{} is in both catalogs",
+            entry.name
+        );
+    }
+    assert_eq!(
+        bundled_pin(),
+        merge_pins(parse_pin(PIN_TEXT), parse_pin(ARDIOS_PIN_TEXT))
+    );
+}
+
+#[test]
+fn a_platform_archive_not_published_yet_falls_back_to_any() {
+    let any = "e".repeat(64);
+    let text = demo_catalog(
+        serde_json::json!(any),
+        serde_json::json!({ "artifacts": { "windows-x64": {
+            "file": "demo-plugin-0.1.0-windows-x64.tar.gz", "sha256": null
+        } } }),
+    );
+    let windows = parse_pin_for(&text, "windows-x64");
+    assert_eq!(windows.len(), 1, "the any archive is still offered");
+    assert_eq!(windows[0].sha256, any);
+    assert_eq!(
+        windows[0].file.as_deref(),
+        Some("demo-plugin-0.1.0-any.tar.gz")
+    );
+}

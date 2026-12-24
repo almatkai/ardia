@@ -110,6 +110,7 @@ pub fn pin_entry(name: &str, archive: &[u8]) -> PinEntry {
         example: None,
         legacy_install: None,
         v3: false,
+        installs_off: false,
     }
 }
 

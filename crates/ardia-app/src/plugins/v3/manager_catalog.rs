@@ -382,6 +382,12 @@ impl Manager {
         official::read_receipts(&self.config.data_dir).remove(name)
     }
 
+    pub fn turns_on_after_install(&self, name: &str, fresh: bool) -> bool {
+        fresh
+            && official::entry(&self.official_catalog(), name)
+                .is_some_and(|entry| !entry.installs_off)
+    }
+
     pub fn serves_official(&self, name: &str) -> bool {
         official::entry(&self.official_catalog(), name).is_some_and(|entry| entry.v3)
             || self.official_receipt(name).is_some()

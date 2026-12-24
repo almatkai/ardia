@@ -192,6 +192,7 @@ jobs:
                 "apps/dashboard/**",
                 "apps/videos/**",
                 "apps/browser/official-plugins.json",
+                "apps/browser/ardios-plugins.json",
                 "apps/browser/official-plugins-history.json",
                 "apps/browser/assets/offline-game/**",
                 "apps/browser/assets/offline-game-pipeline/**",
@@ -222,6 +223,7 @@ jobs:
               ],
               "pin": [
                 "apps/browser/official-plugins.json",
+                "apps/browser/ardios-plugins.json",
                 "scripts/release/official-plugins.py",
                 "scripts/linux/runtime_files.py",
                 ".github/workflows/checks.yml"
@@ -364,8 +366,10 @@ jobs:
         if: ${{ !cancelled() && matrix.shard == 1 && (needs.changes.result != 'success' || needs.changes.outputs.pin == 'true') }}
         run: |
           set -euo pipefail
-          python3 -c 'import json; [print(p["name"], k) for p in json.load(open("apps/browser/official-plugins.json"))["plugins"] for k, a in p["artifacts"].items() if a.get("sha256")]' | while read -r name key; do
-            python3 scripts/release/official-plugins.py fetch "$name" "$key" "$RUNNER_TEMP/official-$name-$key"
+          for pin in apps/browser/official-plugins.json apps/browser/ardios-plugins.json; do
+            python3 -c 'import json, sys; [print(p["name"], k) for p in json.load(open(sys.argv[1]))["plugins"] for k, a in p["artifacts"].items() if a.get("sha256")]' "$pin" | while read -r name key; do
+              python3 scripts/release/official-plugins.py --pin "$pin" fetch "$name" "$key" "$RUNNER_TEMP/official-$name-$key"
+            done
           done
       - name: ArdiaCore prerender posts C++ test
         if: ${{ !cancelled() && matrix.shard == 1 }}

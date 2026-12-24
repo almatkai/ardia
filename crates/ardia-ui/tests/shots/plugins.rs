@@ -210,6 +210,7 @@ pub(super) fn shoot_plugin_chrome_slots_and_docks() {
                     title: name.into(),
                     owner: "shots".into(),
                     view: view.into(),
+                    starts_hidden: false,
                 },
                 cx,
             )

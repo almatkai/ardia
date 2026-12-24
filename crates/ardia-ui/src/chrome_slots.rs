@@ -201,6 +201,7 @@ pub struct DockPanel {
     pub title: SharedString,
     pub owner: SharedString,
     pub view: AnyView,
+    pub starts_hidden: bool,
 }
 
 #[derive(Clone)]
@@ -995,6 +996,29 @@ pub fn revision(slot: SlotId) -> u64 {
     with_table(|table| table.revisions[slot.index()]).unwrap_or(0)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DockPanelInfo {
+    pub edge: DockEdge,
+    pub owner: SharedString,
+    pub starts_hidden: bool,
+}
+
+pub fn dock_panel_info(id: &str) -> Option<DockPanelInfo> {
+    with_table(|table| {
+        DockEdge::ALL.into_iter().find_map(|edge| {
+            table.panels[edge_index(edge)]
+                .iter()
+                .find(|entry| entry.panel.id.as_ref() == id)
+                .map(|entry| DockPanelInfo {
+                    edge,
+                    owner: entry.panel.owner.clone(),
+                    starts_hidden: entry.panel.starts_hidden,
+                })
+        })
+    })
+    .flatten()
+}
+
 pub fn has_dock_panels() -> bool {
     with_table(SlotTable::any_panel).unwrap_or(false)
 }
@@ -1028,6 +1052,7 @@ pub fn shown_dock_handles_in(
             .filter(|(_, entry)| table.heard(entry.id))
             .filter(|(_, entry)| !private || table.allows_private(&entry.panel.owner))
             .filter(|(_, entry)| !docks.is_removed(&entry.panel.id))
+            .filter(|(_, entry)| docks.is_visible(&entry.panel.id, entry.panel.starts_hidden))
             .map(|(home, entry)| (docks.edge_of(&entry.panel.id).unwrap_or(home), entry))
             .filter(|(edge, _)| !table.muted[SlotId::dock(*edge).index()])
             .map(|(edge, entry)| (edge, entry.id, entry.panel.clone()))
@@ -1628,6 +1653,7 @@ mod tests {
                     title: "Files".into(),
                     owner: "p".into(),
                     view,
+                    starts_hidden: false,
                 },
                 cx,
             );
@@ -1656,7 +1682,30 @@ mod tests {
             title: id.into(),
             owner: "p".into(),
             view: cx.new(|_| Blank).into(),
+            starts_hidden: false,
         }
+    }
+
+    #[gpui::test]
+    fn dock_panel_info_names_the_home_edge_owner_and_starting_visibility(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let hidden = DockPanel {
+                starts_hidden: true,
+                ..panel("agent.panel", cx)
+            };
+            let handle = register_dock_panel(DockEdge::Right, hidden, cx);
+            assert_eq!(
+                dock_panel_info("agent.panel"),
+                Some(DockPanelInfo {
+                    edge: DockEdge::Right,
+                    owner: "p".into(),
+                    starts_hidden: true,
+                })
+            );
+            assert_eq!(dock_panel_info("missing"), None);
+            assert!(handle.dispose(cx));
+            assert_eq!(dock_panel_info("agent.panel"), None);
+        });
     }
 
     #[gpui::test]
@@ -1953,6 +2002,7 @@ mod tests {
                     title: "Chat".into(),
                     owner: "plugin:granted".into(),
                     view: cx.new(|_| Blank).into(),
+                    starts_hidden: false,
                 },
                 cx,
             );
@@ -1963,6 +2013,7 @@ mod tests {
                     title: "Files".into(),
                     owner: "plugin:withheld".into(),
                     view: cx.new(|_| Blank).into(),
+                    starts_hidden: false,
                 },
                 cx,
             );
