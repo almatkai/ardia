@@ -418,8 +418,6 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
             )
             .hidden()
             .item(),
-            command("New Easel", "newEasel").item(),
-            command("Show Easels", "showEasels").item(),
             command("Reopen Closed Tab", "reopenClosedTab")
                 .key("t", SHIFT | CMD)
                 .item(),
@@ -429,6 +427,9 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
             command("Open Command Bar", "focusCommandBar")
                 .key("l", CMD)
                 .item(),
+            sep(),
+            command("New Easel", "newEasel").item(),
+            command("Show Easels", "showEasels").item(),
             sep(),
             command("Close Window", "closeWindow")
                 .key("w", SHIFT | CMD)

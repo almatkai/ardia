@@ -2,7 +2,7 @@ use crate::windows::BrowserWindow;
 use crate::{Action, BrowserState, NewTab, WindowId};
 
 pub const EXTENSION_ID: &str = "lklccinjdaocanlkpineagcgeglkhcab";
-pub const HOME: &str = "chrome-extension://lklccinjdaocanlkpineagcgeglkhcab/easel.html";
+pub const HOME: &str = ardia_omnibox::url::EASEL_PAGE;
 pub const NEW: &str = "chrome-extension://lklccinjdaocanlkpineagcgeglkhcab/easel.html?new";
 
 pub fn create(state: &BrowserState, window: &WindowId) -> Action {
