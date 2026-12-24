@@ -756,20 +756,13 @@ fn chrome_surfaces_and_narrow_sidebar_never_overflow_or_clip(cx: &mut TestAppCon
                     violations.push(err);
                 }
 
-                let downloads_in_footer = placement == "sidebar";
-                let side_room = if downloads_in_footer {
-                    crate::sidebar::footer::side_room_beside_downloads()
-                } else {
-                    ardia_theme::layout::sidebar::INSET
-                };
+                let side_room = crate::sidebar::footer::side_room_beside_downloads();
                 let spaces = inactive_widths.len() + 1;
                 let room = if crate::sidebar::footer::create_fits(sidebar_w, side_room, spaces, 1.0)
                 {
-                    sidebar_w - side_room - crate::sidebar::footer::side_room_beside_downloads()
-                } else if downloads_in_footer {
-                    sidebar_w - crate::sidebar::footer::side_room_beside_downloads()
+                    sidebar_w - 2.0 * side_room
                 } else {
-                    sidebar_w - 2.0 * ardia_theme::layout::sidebar::INSET
+                    sidebar_w - side_room
                 };
                 if let Err(err) = check_active_switcher_icon(
                     f32::from(active_bounds.size.width),
@@ -791,9 +784,7 @@ fn chrome_surfaces_and_narrow_sidebar_never_overflow_or_clip(cx: &mut TestAppCon
                 ) {
                     violations.push(err);
                 }
-                if downloads_in_footer {
-                    footer_items.push(("downloads-button", dl));
-                }
+                footer_items.push(("downloads-button", dl));
 
                 if let Err(err) = check_non_overlapping_row(&footer_items) {
                     violations.push(format!("sidebar-{sidebar_w}-{placement}/footer: {err}"));

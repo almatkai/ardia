@@ -310,7 +310,9 @@ fn downloads_surfaces(cx: &mut TestAppContext, glass: bool) -> Vec<Surface> {
     crate::look::note_liquid_glass_available(glass);
     browser.patch(
         cx,
-        ardia_state::settings::SettingsPatch::new().set("glassTintAmount", 0.5),
+        ardia_state::settings::SettingsPatch::new()
+            .set("sidebarSide", "right")
+            .set("glassTintAmount", 0.5),
     );
     let _clock = SteppedClock::start();
     open_downloads_as_a_download_does(&browser, cx);
@@ -615,10 +617,10 @@ fn downloads_at_the_window_corner_keep_their_rounded_edge(cx: &mut TestAppContex
                 .any(|call| matches!(call, HostCall::ShowPopover(_)))
         );
         if native {
-            for (address_bar, fallback) in [("toolbar", false), ("sidebar", true)] {
+            for (tabs, fallback) in [("top", false), ("sidebar", true)] {
                 browser.patch(
                     cx,
-                    ardia_state::settings::SettingsPatch::new().set("addressBar", address_bar),
+                    ardia_state::settings::SettingsPatch::new().set("tabLayout", tabs),
                 );
                 browser.redraw(cx);
                 assert_eq!(popover(&browser), Some(Popover::Downloads));
@@ -633,20 +635,9 @@ fn downloads_at_the_window_corner_keep_their_rounded_edge(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn the_header_downloads_arrow_points_at_its_button_clear_of_the_corner(cx: &mut TestAppContext) {
-    let browser = Browser::open(cx);
-    let mut visual = browser.visual(cx);
-    visual.set_composites_visual_effects(true);
-    crate::look::note_liquid_glass_available(false);
-    let _clock = SteppedClock::start();
-    open_downloads_as_a_download_does(&browser, cx);
-    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(150));
-    browser.redraw(cx);
-    assert_the_arrow_points_at_the_button_clear_of_the_corners(&browser, cx);
-}
-
-#[gpui::test]
-fn the_right_sidebar_downloads_panel_preserves_the_corner_near_the_button(cx: &mut TestAppContext) {
+fn the_right_sidebar_downloads_arrow_points_at_its_button_clear_of_the_corner(
+    cx: &mut TestAppContext,
+) {
     let browser = Browser::open(cx);
     browser.patch(
         cx,
@@ -660,14 +651,7 @@ fn the_right_sidebar_downloads_panel_preserves_the_corner_near_the_button(cx: &m
     open_downloads_as_a_download_does(&browser, cx);
     crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(150));
     browser.redraw(cx);
-    let button = browser.drawn(cx, "downloads-button");
-    let panel = browser.drawn(cx, "downloads-popover");
-    assert!(arrow_triangle(&browser, cx).is_none());
-    assert!(panel.left() <= button.center().x && panel.right() >= button.center().x);
-    assert!(
-        (f32::from(panel.top() - button.bottom()) - ardia_theme::layout::panel::ROW_INSET).abs()
-            <= 0.5
-    );
+    assert_the_arrow_points_at_the_button_clear_of_the_corners(&browser, cx);
 }
 
 struct DrawnAsLinux;
@@ -757,24 +741,6 @@ fn the_tab_strip_downloads_arrow_points_at_its_button_beside_the_window_controls
 }
 
 #[gpui::test]
-fn the_header_downloads_arrow_points_at_its_button_beside_the_header_menu(cx: &mut TestAppContext) {
-    let _linux = DrawnAsLinux::on();
-    for style in ["hidden", "trafficLights"] {
-        for side in ["left", "right"] {
-            open_downloads_in(
-                cx,
-                &[
-                    ("addressBar", "toolbar"),
-                    ("windowButtons", style),
-                    ("sidebarSide", side),
-                ],
-                &format!("{side} sidebar, {style} window buttons"),
-            );
-        }
-    }
-}
-
-#[gpui::test]
 fn the_downloads_arrow_stays_on_its_button_in_a_narrow_window_beside_the_corner_plate(
     cx: &mut TestAppContext,
 ) {
@@ -782,7 +748,7 @@ fn the_downloads_arrow_stays_on_its_button_in_a_narrow_window_beside_the_corner_
     open_downloads_with(
         cx,
         ardia_state::settings::SettingsPatch::new()
-            .set("addressBar", "toolbar")
+            .set("tabLayout", "top")
             .set("compactToolbar", true)
             .set("interfaceScale", 1.5),
         Some(gpui::size(gpui::px(520.0), gpui::px(700.0))),
@@ -812,4 +778,20 @@ fn the_library_button_reaches_the_easels_before_anything_is_downloaded(cx: &mut 
         browser.state().tab(active.as_str()).unwrap().url,
         ardia_state::easels::HOME
     );
+}
+
+#[gpui::test]
+fn the_library_button_sits_at_the_bottom_wherever_the_address_bar_is(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let places = ["toolbar", "sidebar"].map(|address| {
+        browser.patch(
+            cx,
+            ardia_state::settings::SettingsPatch::new().set("addressBar", address),
+        );
+        browser.redraw(cx);
+        let button = browser.drawn(cx, "downloads-button");
+        assert!(button.top() > browser.drawn(cx, "sidebar").center().y);
+        button
+    });
+    assert_eq!(places[0], places[1]);
 }
