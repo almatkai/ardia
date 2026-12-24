@@ -193,6 +193,7 @@ pub(crate) struct RetainedContext {
 pub(crate) type PaintEffects = (
     Option<crate::PaintTransform>,
     SmallVec<[crate::FadeRamp; 2]>,
+    Option<crate::InkScope>,
 );
 
 /// What it takes to lay a view out as it was laid out last frame without
@@ -516,7 +517,9 @@ impl RetainedSubtrees {
             if let Some(ctx) = Rc::get_mut(&mut context) {
                 if self.context_pool.len() < 32 {
                     ctx.paint_effects.1.clear();
+                    ctx.paint_effects.2 = None;
                     ctx.painted_effects.1.clear();
+                    ctx.painted_effects.2 = None;
                     self.context_pool.push(context);
                 }
             }

@@ -8,6 +8,7 @@ use super::{
 };
 use crate::scale::px;
 use crate::window::chrome::Chrome;
+use crate::window::ink_ground::inked;
 use ardia_state::{BrowserState, ProfileId};
 use ardia_theme::ProfileColor;
 use ardia_theme::layout::sidebar;
@@ -422,7 +423,11 @@ pub fn commit(window: &str, profile: &ProfileId) {
     });
 }
 
-pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
+pub(super) fn pages(c: &Chrome, window: &Window, draft: Frame, page_height: f32) -> AnyElement {
+    let width = c.layout.sidebar_width;
+    let slid = |ground: Option<gpui::InkScope>, by: f32| {
+        ground.map(|ground| ground.moved(gpui::point(px(by), px(0.0))))
+    };
     let sections = model::shared_sections_for(c.state, c.window.id.as_str(), Some(&draft.original));
     let look = c.look.of_profile(c.state, &draft.original);
     let c = &Chrome {
@@ -446,11 +451,17 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
             active: page_active(c, profile),
             ..*c
         };
-        page(&chrome, profile, page_height, !draft.person, None)
+        inked(
+            slid(
+                chrome.sidebar_ink_ground(window),
+                (1.0 - draft.progress) * width,
+            ),
+            page(&chrome, profile, page_height, !draft.person, None),
+        )
+        .into_any_element()
     } else {
-        draft.view.clone().into_any_element()
+        inked(None, draft.view.clone().into_any_element()).into_any_element()
     };
-    let width = c.layout.sidebar_width;
     let cells = folders::cell_count(&c.sections.tiles);
     let docked = super::docked_for(&format!("{}:{}", c.window.id, draft.original));
     let player = crate::media::sidebar_player::player_height(c, &draft.original, docked);
@@ -484,7 +495,10 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
                 .left(px(-draft.progress * width))
                 .w(px(width))
                 .px(px(sidebar::INSET))
-                .child(page(c, &draft.original, page_height, anchored, None)),
+                .child(inked(
+                    slid(c.sidebar_ink_ground(window), -draft.progress * width),
+                    page(c, &draft.original, page_height, anchored, None),
+                )),
         )
         .child(
             div()

@@ -101,6 +101,30 @@ impl<'a> Chrome<'a> {
         }
     }
 
+    pub fn sidebar_ink_ground(&self, window: &Window) -> Option<gpui::InkScope> {
+        let width = self.layout.sidebar_width;
+        let left = if self.layout.trailing {
+            (self.layout.width - width).max(0.0)
+        } else {
+            0.0
+        };
+        let rect = crate::window::layout::Rect::new(left, 0.0, width, self.layout.height);
+        self.ink_ground(rect, window)
+    }
+
+    pub fn strip_ink_ground(&self, bottom: f32, window: &Window) -> Option<gpui::InkScope> {
+        let rect = crate::window::layout::Rect::new(0.0, 0.0, self.layout.width, bottom);
+        self.ink_ground(rect, window)
+    }
+
+    fn ink_ground(
+        &self,
+        rect: crate::window::layout::Rect,
+        window: &Window,
+    ) -> Option<gpui::InkScope> {
+        crate::window::ink_ground::scope(self.look, rect, window, self.host.as_ref())
+    }
+
     pub fn is_active(&self, tab: &TabId) -> bool {
         self.active.is_some_and(|active| &active.id == tab)
     }

@@ -158,6 +158,7 @@ mod sidebar_edges;
 mod sidebar_field_corners;
 mod sidebar_holds;
 mod sidebar_hover_trail;
+mod sidebar_ink;
 mod sidebar_lanes;
 mod sidebar_link_drop;
 mod sidebar_mouse_buttons;

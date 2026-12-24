@@ -255,12 +255,13 @@ impl ThemeArt {
         let mut samples = Vec::with_capacity(85);
         for col in 0..5 {
             for row in 0..17 {
-                let c = prepared.sample(col as f64 / 4.0 * fraction, row as f64 / 16.0, aspect);
-                samples.push([
-                    c[0] * c[3] + under * (1.0 - c[3]),
-                    c[1] * c[3] + under * (1.0 - c[3]),
-                    c[2] * c[3] + under * (1.0 - c[3]),
-                ]);
+                let [r, g, b, a] =
+                    prepared.sample(col as f64 / 4.0 * fraction, row as f64 / 16.0, aspect);
+                samples.push(
+                    self.effects
+                        .toned([r, g, b])
+                        .map(|v| v * a + under * (1.0 - a)),
+                );
             }
         }
         let lift_needed = |dark_ink: bool| {

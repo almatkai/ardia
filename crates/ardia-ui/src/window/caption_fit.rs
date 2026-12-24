@@ -5,6 +5,7 @@ use crate::window::caption_buttons::{
     Metrics, WindowFrame, corner_in_strip, corner_metrics, window_controls,
 };
 use crate::window::chrome::Chrome;
+use crate::window::ink_ground::inked;
 use crate::window::place_at::PlaceAt;
 
 struct CornerBar {
@@ -80,14 +81,21 @@ pub fn window_controls_beside_card(
         window,
         cx,
     );
-    (!controls.is_empty()).then(|| {
-        div()
-            .debug_selector(|| "window-controls".into())
-            .place_at(uncovered)
-            .overflow_hidden()
-            .children(controls)
-            .into_any_element()
-    })
+    if controls.is_empty() {
+        return None;
+    }
+    let ground = if c.layout.strip.is_some() {
+        c.strip_ink_ground(uncovered.bottom(), window)
+    } else {
+        c.sidebar_ink_ground(window)
+    };
+    let controls = div()
+        .debug_selector(|| "window-controls".into())
+        .place_at(uncovered)
+        .overflow_hidden()
+        .children(controls)
+        .into_any_element();
+    Some(inked(ground, controls).into_any_element())
 }
 
 pub fn corner_holds_captions(c: &Chrome, platform: Platform) -> bool {
