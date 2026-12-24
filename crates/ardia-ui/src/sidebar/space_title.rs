@@ -117,15 +117,17 @@ fn person_label(
         .when(open, |this| this.bg(p.toolbar_pressed))
         .hover(move |style| style.bg(p.row_hover))
         .children(glyph.map(|(_, glyph)| glyph))
-        .child(
-            div()
-                .debug_selector(|| "sidebar-space-person-name".into())
-                .min_w_0()
-                .truncate()
-                .text_size(px(size))
-                .text_color(p.text_secondary)
-                .child(owner.name.clone()),
-        )
+        .when(people(c.state).len() >= 2, |this| {
+            this.child(
+                div()
+                    .debug_selector(|| "sidebar-space-person-name".into())
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(size))
+                    .text_color(p.text_secondary)
+                    .child(owner.name.clone()),
+            )
+        })
         .on_key_down(|event: &gpui::KeyDownEvent, _, cx| {
             if crate::primitives::controls::presses_focused_button(&event.keystroke) {
                 cx.stop_propagation();
@@ -159,7 +161,8 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
     let name = SharedString::from(name.to_owned());
     let height = sidebar::row_height();
     let lead = row_look::icon_size(c);
-    let foldable = !c.sections.pinned.is_empty();
+    let foldable =
+        !c.sections.pinned.is_empty() || crate::sidebar::live_folders::has_folders(c, profile);
     let folded = foldable && crate::sidebar::clear_divider::pinned_collapsed(c, profile);
     let open = matches!(&c.ui.menu, Some((MenuTarget::Space(id), _)) if id == profile);
     let menu_at = |id: ProfileId, emit: crate::msg::Emit| {
@@ -201,9 +204,9 @@ pub fn space_title(c: &Chrome, profile: &ProfileId) -> Option<AnyElement> {
             this.a11y_raw(
                 Role::Button,
                 crate::i18n::t(if folded {
-                    "Show Pinned Tabs"
+                    crate::sidebar::clear_divider::FOLD_TITLES.1
                 } else {
-                    "Hide Pinned Tabs"
+                    crate::sidebar::clear_divider::FOLD_TITLES.0
                 }),
             )
             .child(
@@ -319,8 +322,8 @@ mod tests {
 
     #[test]
     fn the_space_name_stays_hidden_for_incognito_minimalism_or_a_hidden_profile() {
-        assert!(!wanted(2, true, false, false));
-        assert!(!wanted(2, false, true, false));
-        assert!(!wanted(2, false, false, true));
+        assert!(!wanted(1, true, false, false));
+        assert!(!wanted(1, false, true, false));
+        assert!(!wanted(1, false, false, true));
     }
 }

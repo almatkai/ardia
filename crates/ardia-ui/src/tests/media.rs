@@ -1,10 +1,12 @@
 use ardia_state::model::TabPin;
-use ardia_state::{Action, TabId};
+use ardia_state::{Action, ProfileId, TabId};
 use gpui::TestAppContext;
 
 use super::support::leak;
 use super::support::{InWindow, MacGlass};
 use crate::media::session::{MediaAction, NowPlaying};
+use crate::media::visualizer::sparks::CAPACITY;
+use crate::media::visualizer::styles::{DOT_COLUMNS, MAX_STRIPS, SEGMENTS};
 use crate::mock::HostCall;
 use crate::tests::support::Browser;
 use crate::{HostCommand, UiHost};
@@ -22,6 +24,576 @@ fn playing() -> NowPlaying {
         "controllable": true,
     }))
     .expect("a report")
+}
+
+fn visualizer_song(cx: &mut TestAppContext) -> (Browser, TabId) {
+    let browser = Browser::open(cx);
+    let front = browser.active();
+    let music = browser.new_tab(cx, "https://music.example.com/visualizer");
+    browser
+        .host
+        .set_now_playing(&music, Some(playing()), crate::media::mini_player::now_ms());
+    browser.update_page(
+        cx,
+        &music,
+        ardia_state::actions::PageUpdate {
+            audible: Some(true),
+            ..Default::default()
+        },
+    );
+    browser.activate_tab(cx, &front);
+    (browser, music)
+}
+
+#[gpui::test]
+fn music_visualizer_is_empty_with_every_setting_off(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let (browser, music) = visualizer_song(cx);
+    let channel = browser.host.media_spectrum(&music).unwrap();
+    let now = crate::sidebar::motion_clock::now();
+    channel.set_running(true, now);
+    channel.note(&serde_json::json!({"b": vec![220; 32]}), now);
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_none());
+    assert!(browser.bounds(cx, "playing-tab-equalizer").is_none());
+    assert!(browser.bounds(cx, "playing-tab-tint").is_none());
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("musicVisualizer", "glow"),
+    );
+    browser.redraw(cx);
+    assert!(
+        browser.bounds(cx, "music-visualizer-glow").is_some(),
+        "the off-state assertion has a live positive control"
+    );
+}
+
+#[gpui::test]
+fn music_visualizer_frames_light_the_card_then_fade_and_stop(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let (browser, music) = visualizer_song(cx);
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("musicVisualizer", "glow"),
+    );
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_none());
+    let channel = browser.host.media_spectrum(&music).unwrap();
+    let now = crate::sidebar::motion_clock::now();
+    channel.set_running(true, now);
+    channel.note(&serde_json::json!({"b": vec![200; 32]}), now);
+    browser.redraw(cx);
+    let glow = browser.drawn(cx, "music-visualizer-glow");
+    let card = browser.drawn(cx, "sidebar-player");
+    assert!((glow.top() - card.top()).abs() < crate::scale::px(1.0));
+    assert!((glow.size.width - card.size.width).abs() < crate::scale::px(1.0));
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_secs(2));
+    browser.redraw(cx);
+    for _ in 0..4 {
+        cx.run_until_parked();
+    }
+    let before = browser.update(cx, |view, _, cx| view.pane_render_counts(cx));
+    let host_revision = browser.host.signal().revision();
+    channel.note(
+        &serde_json::json!({"b": vec![120; 32]}),
+        crate::sidebar::motion_clock::now(),
+    );
+    cx.run_until_parked();
+    let after = browser.update(cx, |view, _, cx| view.pane_render_counts(cx));
+    assert_eq!(
+        after[0].1, before[0].1,
+        "audio frames never rebuild tab-list parts"
+    );
+    assert_eq!(
+        after[1..],
+        before[1..],
+        "audio frames never redraw the page or strip panes"
+    );
+    assert_eq!(
+        browser.host.signal().revision(),
+        host_revision,
+        "only the per-tab visualizer signal changes"
+    );
+    channel.set_running(false, now);
+    browser.redraw(cx);
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(200));
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_some());
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(250));
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_none());
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("sidebarMediaControls", false),
+    );
+    channel.set_running(true, crate::sidebar::motion_clock::now());
+    channel.note(
+        &serde_json::json!({"b": vec![200; 32]}),
+        crate::sidebar::motion_clock::now(),
+    );
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_none());
+}
+
+#[gpui::test]
+fn music_visualizer_equalizer_replaces_only_the_unmuted_playing_speaker_when_enabled(
+    cx: &mut TestAppContext,
+) {
+    let _clock = super::support::SteppedClock::start();
+    let (browser, music) = visualizer_song(cx);
+    let channel = browser.host.media_spectrum(&music).unwrap();
+    let now = crate::sidebar::motion_clock::now();
+    channel.set_running(true, now);
+    channel.note(&serde_json::json!({"b": vec![180; 32]}), now);
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new()
+            .set("playingTabEqualizer", true)
+            .set("sidebarMediaControls", false),
+    );
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "playing-tab-equalizer").is_some());
+    assert!(browser.bounds(cx, "media-speaker-glyph").is_none());
+    assert!(browser.bounds(cx, "playing-tab-tint").is_some());
+    assert!(browser.bounds(cx, "sidebar-player").is_none());
+    let bars = browser.drawn(cx, "playing-tab-equalizer");
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_move(bars.center(), None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    browser.redraw(cx);
+    assert!(
+        browser.bounds(cx, "playing-tab-equalizer").is_none(),
+        "the pointer on the row brings the mute icon back"
+    );
+    assert!(browser.bounds(cx, "media-speaker-glyph").is_some());
+    let mut visual = gpui::VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_mouse_move(
+        bars.center() + gpui::point(gpui::px(500.0), gpui::px(200.0)),
+        None,
+        gpui::Modifiers::none(),
+    );
+    visual.run_until_parked();
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "playing-tab-equalizer").is_some());
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("playingTabEqualizer", false),
+    );
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "playing-tab-equalizer").is_none());
+    assert!(browser.bounds(cx, "media-speaker-glyph").is_some());
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("playingTabEqualizer", true),
+    );
+    browser.act(
+        cx,
+        Action::SetMuted {
+            tab: music,
+            muted: true,
+        },
+    );
+    browser.redraw(cx);
+    assert!(
+        browser.bounds(cx, "playing-tab-equalizer").is_none(),
+        "mute retains its normal slash icon and control"
+    );
+}
+
+#[gpui::test]
+fn music_visualizer_reduce_motion_draws_a_static_tint(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let (browser, music) = visualizer_song(cx);
+    let shadows = |window: &gpui::Window| {
+        window
+            .rendered_scene()
+            .flatten_groups()
+            .shadows
+            .into_iter()
+            .map(|shadow| (shadow.bounds, shadow.color, shadow.blur_radius))
+            .collect::<Vec<_>>()
+    };
+    browser.redraw(cx);
+    let unlit = browser.update(cx, |_, window, _| shadows(window)).len();
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("musicVisualizer", "glow"),
+    );
+    let channel = browser.host.media_spectrum(&music).unwrap();
+    let now = crate::sidebar::motion_clock::now();
+    channel.set_running(true, now);
+    channel.note(&serde_json::json!({"b": vec![180; 32]}), now);
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "music-visualizer-glow").is_some());
+    let before = browser.update(cx, |_, window, _| shadows(window));
+    assert_eq!(
+        before.len(),
+        unlit + 7,
+        "the static tint is seven real painted lights"
+    );
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(100));
+    channel.note(
+        &serde_json::json!({"b": vec![30; 32]}),
+        crate::sidebar::motion_clock::now(),
+    );
+    browser.redraw(cx);
+    assert_eq!(browser.update(cx, |_, window, _| shadows(window)), before);
+    cx.update(|cx| cx.set_reduce_motion(false));
+}
+
+const RISING_STYLES: [(&str, &str); 4] = [
+    ("dots", "music-visualizer-dots"),
+    ("breathing", "music-visualizer-breathing"),
+    ("sparks", "music-visualizer-sparks"),
+    ("beam", "music-visualizer-beam"),
+];
+
+#[derive(Clone, Debug, PartialEq)]
+struct Lit {
+    bounds: gpui::Bounds<gpui::ScaledPixels>,
+    mask: gpui::Bounds<gpui::ScaledPixels>,
+    background: gpui::Background,
+    round: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Lights {
+    quads: Vec<Lit>,
+    shadows: Vec<(gpui::Bounds<gpui::ScaledPixels>, gpui::Hsla)>,
+}
+
+impl Lights {
+    fn painted(browser: &Browser, cx: &mut TestAppContext) -> Self {
+        browser.update(cx, |_, window, _| {
+            let scene = window.rendered_scene().flatten_groups();
+            Self {
+                quads: scene
+                    .quads
+                    .into_iter()
+                    .map(|quad| Lit {
+                        bounds: quad.bounds,
+                        mask: quad.content_mask.bounds,
+                        background: quad.background,
+                        round: quad.corner_radii.top_left.0 > 0.0,
+                    })
+                    .collect(),
+                shadows: scene
+                    .shadows
+                    .into_iter()
+                    .map(|shadow| (shadow.shape_bounds, shadow.color))
+                    .collect(),
+            }
+        })
+    }
+
+    fn beyond(mut self, unlit: &Self) -> Self {
+        self.quads.retain(|quad| !unlit.quads.contains(quad));
+        self.shadows
+            .retain(|shadow| !unlit.shadows.contains(shadow));
+        self
+    }
+
+    fn len(&self) -> usize {
+        self.quads.len() + self.shadows.len()
+    }
+}
+
+struct Playback {
+    browser: Browser,
+    channel: std::sync::Arc<crate::media::visualizer::spectrum::SpectrumChannel>,
+    unlit: Lights,
+}
+
+impl Playback {
+    fn start(cx: &mut TestAppContext, style: &str) -> Self {
+        let (browser, music) = visualizer_song(cx);
+        let channel = browser.host.media_spectrum(&music).unwrap();
+        for _ in 0..4 {
+            crate::sidebar::motion_clock::advance(std::time::Duration::from_secs(1));
+            browser.redraw(cx);
+        }
+        let unlit = Lights::painted(&browser, cx);
+        browser.patch(
+            cx,
+            ardia_state::settings::SettingsPatch::new().set("musicVisualizer", style),
+        );
+        browser.redraw(cx);
+        assert_eq!(
+            Lights::painted(&browser, cx).beyond(&unlit).len(),
+            0,
+            "{style} is dark before any audio arrives"
+        );
+        channel.set_running(true, crate::sidebar::motion_clock::now());
+        Self {
+            browser,
+            channel,
+            unlit,
+        }
+    }
+
+    fn hear(&self, cx: &mut TestAppContext, bands: &[u8; 32], millis: u64) -> Lights {
+        for _ in 0..millis / 25 {
+            crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(25));
+            self.channel.note(
+                &serde_json::json!({"b": bands.to_vec()}),
+                crate::sidebar::motion_clock::now(),
+            );
+            self.browser.redraw(cx);
+        }
+        self.lights(cx)
+    }
+
+    fn lights(&self, cx: &mut TestAppContext) -> Lights {
+        Lights::painted(&self.browser, cx).beyond(&self.unlit)
+    }
+
+    fn scale(&self, cx: &mut TestAppContext) -> f32 {
+        self.browser
+            .update(cx, |_, window, _| window.scale_factor())
+    }
+}
+
+#[gpui::test]
+fn music_visualizer_rising_styles_paint_in_the_sidebar_then_fade_and_stop(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    for (style, selector) in RISING_STYLES {
+        let song = Playback::start(cx, style);
+        let lit = song.hear(cx, &[200; 32], 300);
+        assert!(lit.quads.len() > 14, "{style} paints {}", lit.quads.len());
+        assert!(
+            lit.len() <= MAX_STRIPS * SEGMENTS + 7 + 2 * CAPACITY,
+            "{style} stays bounded at {}",
+            lit.len()
+        );
+        assert!(song.browser.bounds(cx, selector).is_some());
+        let scale = song.scale(cx);
+        let card = song.browser.drawn(cx, "sidebar-player").scale(scale);
+        let pages = song.browser.drawn(cx, "sidebar-pages").scale(scale);
+        for quad in &lit.quads {
+            let shown = quad.bounds.intersect(&quad.mask);
+            assert!(
+                shown.left() >= pages.left()
+                    && shown.right() <= pages.right()
+                    && shown.top() >= pages.top(),
+                "{style} drew {shown:?} outside {pages:?}"
+            );
+        }
+        assert!(
+            lit.quads
+                .iter()
+                .any(|quad| quad.bounds.bottom() < card.top()),
+            "{style} rises above the card"
+        );
+        let everything = Lights::painted(&song.browser, cx);
+        let first = |found: &dyn Fn(&Lit) -> bool| everything.quads.iter().position(found).unwrap();
+        let light = first(&|quad| *quad == lit.quads[0]);
+        assert!(
+            everything.quads[light..]
+                .iter()
+                .any(|quad| song.unlit.quads.contains(quad)),
+            "{style} is painted before the content it sits behind"
+        );
+        song.channel
+            .set_running(false, crate::sidebar::motion_clock::now());
+        song.browser.redraw(cx);
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(200));
+        song.browser.redraw(cx);
+        assert!(song.lights(cx).len() > 0, "{style} is still fading");
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(250));
+        song.browser.redraw(cx);
+        assert!(song.browser.bounds(cx, selector).is_none());
+        assert_eq!(song.lights(cx).len(), 0, "{style} stops after its fade");
+    }
+}
+
+#[gpui::test]
+fn music_visualizer_off_paints_nothing_where_every_rising_style_would(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    for (style, _) in RISING_STYLES {
+        let song = Playback::start(cx, style);
+        assert!(song.hear(cx, &[220; 32], 200).len() > 0);
+        song.browser.patch(
+            cx,
+            ardia_state::settings::SettingsPatch::new().set("musicVisualizer", "off"),
+        );
+        assert_eq!(song.hear(cx, &[220; 32], 200).len(), 0);
+    }
+}
+
+#[gpui::test]
+fn music_visualizer_dots_fade_with_height_over_fourteen_columns(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let song = Playback::start(cx, "dots");
+    let lit = song.hear(cx, &[128; 32], 1000);
+    let mut columns: std::collections::BTreeMap<i32, Vec<(f32, f32)>> = Default::default();
+    for quad in &lit.quads {
+        assert!(quad.round);
+        columns
+            .entry(quad.bounds.left().0 as i32)
+            .or_default()
+            .push((
+                quad.bounds.top().0,
+                quad.background.as_solid().expect("a flat dot").a,
+            ));
+    }
+    assert_eq!(columns.len(), DOT_COLUMNS);
+    for dots in columns.values_mut() {
+        assert_eq!(dots.len(), 12);
+        dots.sort_by(|a, b| b.0.total_cmp(&a.0));
+        assert!((dots[0].1 - 0.85).abs() < 0.01);
+        assert!(
+            dots.windows(2).all(|pair| pair[1].1 < pair[0].1),
+            "each dot is fainter than the one under it: {dots:?}"
+        );
+    }
+    let quiet = song.hear(cx, &[26; 32], 400);
+    let brightest = quiet
+        .quads
+        .iter()
+        .min_by(|a, b| a.bounds.top().0.total_cmp(&b.bounds.top().0))
+        .unwrap();
+    let column = |quad: &Lit| quad.bounds.left();
+    let under = quiet
+        .quads
+        .iter()
+        .find(|quad| column(quad) == column(brightest) && *quad != brightest)
+        .unwrap();
+    assert!(
+        brightest.background.as_solid().unwrap().l > under.background.as_solid().unwrap().l + 0.05,
+        "a lighter peak dot hangs above the fallen column"
+    );
+}
+
+#[gpui::test]
+fn music_visualizer_light_stays_in_place_while_the_player_opens_over_it(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let song = Playback::start(cx, "dots");
+    let dots = |lights: Lights, top: f32| {
+        lights
+            .quads
+            .into_iter()
+            .filter(|quad| quad.round && quad.bounds.size.width.0 < 20.0)
+            .map(|quad| (quad.bounds.left().0 as i32, quad.bounds.top().0 as i32))
+            .filter(|(_, y)| (*y as f32) < top)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let scale = song.scale(cx);
+    let resting = dots(song.hear(cx, &[128; 32], 1000), f32::MAX);
+    let card = song.browser.drawn(cx, "sidebar-player");
+    let mut visual = gpui::VisualTestContext::from_window(song.browser.handle.into(), cx);
+    visual.simulate_mouse_move(card.center(), None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    let lights = song.hear(cx, &[128; 32], 1000);
+    let open = song.browser.drawn(cx, "sidebar-player");
+    let top = f32::from(open.top()) * scale;
+    assert!(open.top() < card.top() - gpui::px(40.0), "the card is open");
+    let behind = lights.quads.iter().filter(|quad| {
+        let at = (quad.bounds.left().0 as i32, quad.bounds.top().0 as i32);
+        quad.round && resting.contains(&at)
+    });
+    for quad in behind {
+        let shown = quad.bounds.intersect(&quad.mask);
+        assert!(
+            shown.is_empty() || shown.bottom().0 <= top + 1.0,
+            "a dot shows through the open card"
+        );
+    }
+    let above = dots(lights, top - 20.0);
+    assert!(!above.is_empty());
+    assert!(above.is_subset(&resting), "opening the card moved the dots");
+}
+
+#[gpui::test]
+fn music_visualizer_sparks_rise_from_highs_and_stay_under_the_cap(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let song = Playback::start(cx, "sparks");
+    let mut bass = [0; 32];
+    bass[..12].fill(255);
+    let quiet = song.hear(cx, &bass, 1000);
+    let sparks = |lights: &Lights| lights.quads.iter().filter(|quad| quad.round).count();
+    assert_eq!(sparks(&quiet), 0, "bass alone throws no sparks");
+    let loud = song.hear(cx, &[255; 32], 5000);
+    assert!(
+        (40..=64).contains(&sparks(&loud)),
+        "{} sparks",
+        sparks(&loud)
+    );
+}
+
+#[gpui::test]
+fn music_visualizer_beam_light_moves_across_the_sidebar(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let song = Playback::start(cx, "beam");
+    let tallest = |lights: &Lights| {
+        lights
+            .quads
+            .iter()
+            .min_by(|a, b| a.bounds.top().0.total_cmp(&b.bounds.top().0))
+            .unwrap()
+            .bounds
+    };
+    let early = tallest(&song.hear(cx, &[150; 32], 500));
+    let later = tallest(&song.hear(cx, &[150; 32], 2500));
+    let scale = song.scale(cx);
+    assert!(
+        later.left().0 > early.left().0 + 30.0 * scale,
+        "the beam went from {early:?} to {later:?}"
+    );
+}
+
+#[gpui::test]
+fn music_visualizer_rising_styles_breathe_gently_without_audio_access(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    for (style, _) in RISING_STYLES {
+        let song = Playback::start(cx, style);
+        let height = |lights: &Lights, floor: f32| {
+            lights
+                .quads
+                .iter()
+                .map(|quad| floor - quad.bounds.top().0)
+                .fold(0.0, f32::max)
+        };
+        song.channel.note(
+            &serde_json::json!({"unavailable": "protected-media"}),
+            crate::sidebar::motion_clock::now(),
+        );
+        for _ in 0..40 {
+            crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(25));
+            song.browser.redraw(cx);
+        }
+        let lit = song.lights(cx);
+        let scale = song.scale(cx);
+        let floor = song
+            .browser
+            .drawn(cx, "sidebar-player")
+            .scale(scale)
+            .top()
+            .0;
+        let gentle = height(&lit, floor);
+        assert!(gentle > 0.0 && gentle < 130.0 * scale, "{style}: {gentle}");
+        if style == "sparks" {
+            assert!(lit.quads.iter().all(|quad| !quad.round));
+        }
+        let loud = height(&song.hear(cx, &[230; 32], 400), floor);
+        assert!(loud > gentle * 1.5, "{style}: {loud} against {gentle}");
+    }
+}
+
+#[gpui::test]
+fn music_visualizer_reduce_motion_keeps_every_rising_style_static(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    cx.update(|cx| cx.set_reduce_motion(true));
+    for (style, selector) in RISING_STYLES {
+        let song = Playback::start(cx, style);
+        let first = song.hear(cx, &[180; 32], 25);
+        assert!(song.browser.bounds(cx, selector).is_some());
+        assert_eq!(first.quads.len(), 0, "{style} draws no moving light");
+        assert_eq!(first.shadows.len(), 7, "{style} is the static card tint");
+        assert_eq!(song.hear(cx, &[40; 32], 1000), first, "{style} never moves");
+    }
+    cx.update(|cx| cx.set_reduce_motion(false));
 }
 
 #[gpui::test]
@@ -903,7 +1475,7 @@ fn card_glass(browser: &Browser, cx: &mut TestAppContext) -> Vec<u64> {
         window.refresh();
         window.draw(cx).clear(cx);
         let scale = window.scale_factor();
-        let radius = ardia_theme::tokens::radius::panel() * scale;
+        let radius = ardia_theme::tokens::radius::card() * scale;
         window
             .rendered_scene()
             .liquid_glass_regions
@@ -1130,4 +1702,205 @@ fn the_share_bar_offers_share_this_tab_instead_only_for_a_switchable_share(
         assert!(browser.bounds(cx, "share-bar").is_some());
         assert_eq!(browser.bounds(cx, "share-instead").is_some(), switchable);
     }
+}
+
+fn create_space_over_playing_music(cx: &mut TestAppContext, across_spaces: bool) {
+    let _clock = super::support::SteppedClock::start();
+    let browser = Browser::open(cx);
+    gpui::VisualTestContext::from_window(browser.handle.into(), cx).composite_mac_glass(true);
+    crate::look::note_liquid_glass_available(true);
+    browser.act(
+        cx,
+        Action::UpdateSettings {
+            patch: ardia_state::settings::SettingsPatch::new()
+                .set("interfaceStyle", "glass")
+                .set("playingNowAcrossProfiles", across_spaces),
+            from_sync: false,
+        },
+    );
+    let first = browser.active();
+    let music = browser.new_tab(cx, "https://music.example.com/play");
+    browser.act(cx, Action::ActivateTab { tab: music.clone() });
+    browser
+        .host
+        .set_now_playing(&music, Some(playing()), crate::media::mini_player::now_ms());
+    browser.act(cx, Action::ActivateTab { tab: first });
+    if across_spaces {
+        browser.act(
+            cx,
+            Action::CreateProfile {
+                name: "Work".into(),
+                color: Some(ardia_theme::ProfileColor::Green),
+                icon: None,
+            },
+        );
+        super::support::share_spaces(&browser.host);
+    }
+    browser.redraw(cx);
+    browser.settle_rows(cx);
+    let resting = browser.bounds(cx, "sidebar-player").expect("the player");
+    let person =
+        ardia_state::people::person_of(&browser.state(), &super::support::profile_of(&browser))
+            .expect("a person")
+            .key;
+    super::support::send_and_park(
+        &browser,
+        cx,
+        crate::msg::Msg::People(crate::profiles::layer::PeopleMsg::CreateSpace(person)),
+    );
+    let mut frames = 0;
+    while crate::sidebar::create_slide::frame(
+        browser.window.as_str(),
+        browser.state().sidebar_width(None),
+    )
+    .is_some_and(|draft| draft.progress < 1.0)
+    {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(16));
+        browser.redraw(cx);
+        assert_eq!(
+            browser.bounds(cx, "sidebar-player"),
+            None,
+            "the player hides from the first frame of the slide"
+        );
+        assert!(
+            glass_over(&browser, cx, resting).is_empty(),
+            "no glass is left where the player was on frame {frames}"
+        );
+        frames += 1;
+        assert!(frames < 200, "the create slide settles");
+    }
+    let pages = browser.bounds(cx, "sidebar-pages").expect("the pages");
+    let cancel = browser
+        .bounds(cx, "create-cancel")
+        .expect("the cancel button");
+    assert!(
+        f32::from(pages.bottom() - cancel.bottom()) < 1.0,
+        "the buttons sit at the bottom of the form: {cancel:?} in {pages:?}"
+    );
+    browser.keys(cx, "escape");
+    for _ in 0..80 {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(16));
+        browser.redraw(cx);
+    }
+    assert!(!crate::sidebar::create_slide::active(
+        browser.window.as_str()
+    ));
+    assert_eq!(
+        browser.bounds(cx, "sidebar-player"),
+        Some(resting),
+        "the player comes back in its place after Cancel"
+    );
+}
+
+fn glass_over(
+    browser: &Browser,
+    cx: &mut TestAppContext,
+    area: gpui::Bounds<gpui::Pixels>,
+) -> Vec<u64> {
+    use gpui::AppContext as _;
+    cx.update_window(browser.handle.into(), |_, window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+        let scale = window.scale_factor();
+        window
+            .rendered_scene()
+            .liquid_glass_regions
+            .iter()
+            .filter(|region| {
+                let top = region.bounds.origin.y.0 / scale;
+                let bottom = top + region.bounds.size.height.0 / scale;
+                top < f32::from(area.bottom()) && bottom > f32::from(area.top())
+            })
+            .map(|region| region.id)
+            .collect()
+    })
+    .expect("open")
+}
+
+#[gpui::test]
+fn creating_a_space_hides_a_spaces_player_without_a_trace(cx: &mut TestAppContext) {
+    create_space_over_playing_music(cx, false);
+}
+
+#[gpui::test]
+fn creating_a_space_hides_the_shared_player_without_a_trace(cx: &mut TestAppContext) {
+    create_space_over_playing_music(cx, true);
+}
+
+#[test]
+fn the_player_follows_every_space_by_default() {
+    assert!(ardia_state::settings::Settings::default().playing_now_across_profiles);
+}
+
+fn switch_space(cx: &mut TestAppContext, browser: &Browser, profile: &ProfileId) {
+    browser.act(
+        cx,
+        Action::SwitchProfile {
+            window: browser.window.clone(),
+            profile: profile.clone(),
+        },
+    );
+    for _ in 0..40 {
+        crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(20));
+        browser.redraw(cx);
+    }
+}
+
+fn player_stays_across_spaces(cx: &mut TestAppContext, new_person: bool) {
+    let _clock = super::support::SteppedClock::start();
+    let browser = Browser::open(cx);
+    let first = browser.active();
+    let home = super::support::profile_of(&browser);
+    let music = browser.new_tab(cx, "https://music.example.com/play");
+    browser.act(cx, Action::ActivateTab { tab: music.clone() });
+    browser
+        .host
+        .set_now_playing(&music, Some(playing()), crate::media::mini_player::now_ms());
+    browser.act(cx, Action::ActivateTab { tab: first });
+    if new_person {
+        browser.act(
+            cx,
+            Action::CreateProfile {
+                name: "Work".into(),
+                color: Some(ardia_theme::ProfileColor::Green),
+                icon: None,
+            },
+        );
+    } else {
+        let person = ardia_state::people::person_of(&browser.state(), &home)
+            .unwrap()
+            .key;
+        browser.act(
+            cx,
+            Action::CreateSpace {
+                person,
+                name: "Second".into(),
+            },
+        );
+    }
+    browser.redraw(cx);
+    browser.settle_rows(cx);
+    let other = browser
+        .state()
+        .profile_order
+        .iter()
+        .find(|p| **p != home)
+        .cloned()
+        .unwrap();
+    switch_space(cx, &browser, &other);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+    switch_space(cx, &browser, &home);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+    switch_space(cx, &browser, &other);
+    assert!(browser.bounds(cx, "sidebar-player").is_some());
+}
+
+#[gpui::test]
+fn the_player_stays_when_switching_to_another_space(cx: &mut TestAppContext) {
+    player_stays_across_spaces(cx, false);
+}
+
+#[gpui::test]
+fn the_player_stays_when_switching_to_another_persons_space(cx: &mut TestAppContext) {
+    player_stays_across_spaces(cx, true);
 }

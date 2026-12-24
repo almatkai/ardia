@@ -738,10 +738,13 @@ impl MediaBook {
             self.own_players.get(&key).cloned()
         };
         let picked = self.player_tab_for(&candidates, current.as_ref());
-        if across {
-            self.shared_players.insert(window.clone(), picked.clone());
-        } else {
-            self.shared_players.remove(window);
+        match picked.clone().filter(|_| across) {
+            Some(tab) => {
+                self.shared_players.insert(window.clone(), Some(tab));
+            }
+            None => {
+                self.shared_players.remove(window);
+            }
         }
         match &picked {
             Some(tab) => {

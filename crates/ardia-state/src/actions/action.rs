@@ -2,9 +2,11 @@ use super::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageUpdate {
+    pub new_tab_home: Option<Option<crate::new_tab_home::NewTabHome>>,
     pub url: Option<String>,
     pub title: Option<String>,
     pub favicon: Option<Option<String>>,
+    pub favicon_navigation: Option<u64>,
     pub loading: Option<bool>,
     pub progress: Option<f32>,
     pub can_go_back: Option<bool>,
@@ -12,6 +14,7 @@ pub struct PageUpdate {
     pub audible: Option<bool>,
     pub discarded: Option<bool>,
     pub theme_color: Option<Option<RgbaColor>>,
+    pub page_palette: Option<Option<std::sync::Arc<ardia_theme::page_palette::PagePalette>>>,
     pub icon_theme: Option<Option<IconTheme>>,
     pub security: Option<SecurityState>,
     pub unread_count: Option<u32>,
@@ -74,6 +77,11 @@ pub enum Action {
         profile: Option<ProfileId>,
         url: Option<String>,
         frame: Option<Frame>,
+    },
+    OpenBackgroundWindow {
+        kind: WindowKind,
+        profile: ProfileId,
+        url: String,
     },
     CloseWindow {
         window: WindowId,
@@ -547,6 +555,10 @@ pub enum Action {
     UpdateSettings {
         patch: SettingsPatch,
         from_sync: bool,
+    },
+    ApplySyncedSettings {
+        patch: SettingsPatch,
+        choice_revisions: Vec<(String, u64)>,
     },
     InferSettings {
         patch: SettingsPatch,

@@ -15,6 +15,8 @@ use crate::window::backdrop_fallback::{
 use crate::window::motion::Curve;
 
 pub const CROSS_FADE: Duration = Duration::from_millis(ardia_theme::motion::PROFILE_SETTLE_MS);
+pub const PAGE_COLOR_FADE: Duration =
+    Duration::from_millis(ardia_theme::motion::PAGE_COLOR_SETTLE_MS);
 
 #[derive(PartialEq)]
 struct GradientRasterKey {
@@ -47,17 +49,20 @@ fn cached<K, V: Clone>(
     value
 }
 
+const SWIPE_RASTER_LIMIT: usize = 32;
+
 #[derive(Default)]
 pub struct BackdropDriver {
     shown: Option<BackdropLayerSpec>,
     target: Option<BackdropLayerSpec>,
-    fade: Option<(BackdropLayerSpec, BackdropGradients, Instant)>,
+    fade: Option<(BackdropLayerSpec, BackdropGradients, Instant, Duration)>,
     lights: Option<Point<Pixels>>,
     size: Option<[f32; 4]>,
     gradients: BackdropGradients,
     gradients_shown: Option<BackdropGradients>,
     gradient_override: Option<BackdropGradients>,
     raster: Option<(FallbackRaster, Arc<RenderImage>)>,
+    retired_swipe_rasters: Vec<Arc<RenderImage>>,
     grain: Option<(GrainKey, Arc<RenderImage>)>,
 }
 
@@ -544,16 +549,21 @@ impl BackdropDriver {
     }
 
     pub fn aim(&mut self, spec: BackdropLayerSpec, cross_fade: bool, now: Instant) {
+        self.aim_over(spec, cross_fade.then_some(CROSS_FADE), now);
+    }
+
+    pub fn aim_over(&mut self, spec: BackdropLayerSpec, fade: Option<Duration>, now: Instant) {
         if self.target == Some(spec) {
             return;
         }
-        self.fade = match (cross_fade, self.shown) {
-            (true, Some(shown)) => Some((
+        self.fade = match (fade, self.shown) {
+            (Some(length), Some(shown)) => Some((
                 shown,
                 self.gradients_shown
                     .clone()
                     .unwrap_or_else(|| self.gradients.clone()),
                 now,
+                length,
             )),
             _ => None,
         };
@@ -616,9 +626,8 @@ impl BackdropDriver {
             return false;
         };
         let ((spec, gradients), running) = match self.fade.clone() {
-            Some((from, from_gradients, start)) => {
-                let t =
-                    now.saturating_duration_since(start).as_secs_f32() / CROSS_FADE.as_secs_f32();
+            Some((from, from_gradients, start, length)) => {
+                let t = now.saturating_duration_since(start).as_secs_f32() / length.as_secs_f32();
                 if t >= 1.0 {
                     self.fade = None;
                     ((target, self.gradients.clone()), false)
@@ -637,16 +646,17 @@ impl BackdropDriver {
             }
             None => ((target, self.gradients.clone()), false),
         };
-        let layer_changed = self.shown != Some(spec);
-        if layer_changed {
-            window.set_backdrop_layer(Some(spec));
-            self.shown = Some(spec);
-        }
         let gradients = self.gradient_override.clone().unwrap_or(gradients);
-        if layer_changed || self.gradients_shown.as_ref() != Some(&gradients) {
-            window.set_backdrop_gradients(gradients.clone());
-            self.gradients_shown = Some(gradients);
+        let layer_changed = self.shown != Some(spec);
+        let gradients_changed = self.gradients_shown.as_ref() != Some(&gradients);
+        match (layer_changed, gradients_changed) {
+            (true, true) => window.set_backdrop_with_gradients(Some(spec), gradients.clone()),
+            (true, false) => window.set_backdrop_layer(Some(spec)),
+            (false, true) => window.set_backdrop_gradients(gradients.clone()),
+            (false, false) => {}
         }
+        self.shown = Some(spec);
+        self.gradients_shown = Some(gradients);
         running
     }
 
@@ -655,6 +665,11 @@ impl BackdropDriver {
             window.set_traffic_light_origin(origin);
             self.lights = Some(origin);
         }
+    }
+
+    pub fn place_frame_lights(&mut self, origin: Point<Pixels>, alpha: f32, window: &mut Window) {
+        window.set_frame_traffic_lights(origin, alpha);
+        self.lights = Some(origin);
     }
 
     pub fn lights(&self) -> Option<Point<Pixels>> {
@@ -700,7 +715,11 @@ impl BackdropDriver {
     }
 
     pub fn fallback(&mut self, window: &mut Window) -> Option<impl IntoElement + use<>> {
-        let Some(backdrop) = self.fallback_backdrop(window) else {
+        let backdrop = self.fallback_backdrop(window);
+        if self.gradient_override.is_none() || backdrop.is_none() {
+            self.flush_swipe_rasters(window);
+        }
+        let Some(backdrop) = backdrop else {
             self.retire_raster(None, window);
             self.retire_grain(None, window);
             return None;
@@ -756,21 +775,39 @@ impl BackdropDriver {
         let Some((_, stale)) = std::mem::replace(&mut self.raster, next) else {
             return;
         };
-        drop_next_frame(stale, window);
+        if self.gradient_override.is_some() && self.raster.is_some() {
+            self.retired_swipe_rasters.push(stale);
+            if self.retired_swipe_rasters.len() == SWIPE_RASTER_LIMIT {
+                self.flush_swipe_rasters(window);
+            }
+        } else {
+            drop_next_frame([stale], window);
+        }
+    }
+
+    fn flush_swipe_rasters(&mut self, window: &mut Window) {
+        if !self.retired_swipe_rasters.is_empty() {
+            drop_next_frame(std::mem::take(&mut self.retired_swipe_rasters), window);
+        }
     }
 
     fn retire_grain(&mut self, next: Option<(GrainKey, Arc<RenderImage>)>, window: &mut Window) {
         let Some((_, stale)) = std::mem::replace(&mut self.grain, next) else {
             return;
         };
-        drop_next_frame(stale, window);
+        drop_next_frame([stale], window);
     }
 }
 
-fn drop_next_frame(stale: Arc<RenderImage>, window: &mut Window) {
+fn drop_next_frame(
+    stale: impl IntoIterator<Item = Arc<RenderImage>> + 'static,
+    window: &mut Window,
+) {
     window.on_next_frame(move |window, _| {
-        if let Err(error) = window.drop_image(stale) {
-            log::warn!("the old window backdrop could not be freed: {error:#}");
+        for image in stale {
+            if let Err(error) = window.drop_image(image) {
+                log::warn!("the old window backdrop could not be freed: {error:#}");
+            }
         }
     });
 }

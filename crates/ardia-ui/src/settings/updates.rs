@@ -7,18 +7,23 @@ use gpui::{
 use crate::host::{PendingUpdate, SwitchPhase, UpdateChannel, UpdateStage, UpdaterState};
 use crate::msg::Msg;
 use crate::primitives::controls::{PushButton, Segmented, Toggle, spinner};
+use crate::primitives::tokens::space;
 use crate::scale::px;
 use crate::settings::SettingsWindowView;
 
 pub const COMMAND: &str = "settings:updates:";
-pub const APP: &str = "Ardia";
+pub fn app() -> &'static str {
+    crate::i18n::brand()
+}
 pub const NOT_SET_UP: &str = "Updates aren't set up for this build.";
 pub const FOLLOW_EVERY: Duration = Duration::from_millis(400);
 pub const FOLLOW_FOR: Duration = Duration::from_secs(120);
 pub const FOLLOW_UPDATE_EVERY: Duration = Duration::from_millis(2_000);
 pub const FOLLOW_UPDATE_FOR: Duration = Duration::from_secs(75 * 60);
 const CHECK_SPINNER: f32 = 14.0;
-pub const EXPLAINS_NOT_SET_UP: bool = cfg!(target_os = "macos");
+pub const EXPLAINS_NOT_SET_UP: bool = ardia_state::platform::PlatformProfile::current()
+    .capabilities
+    .updater_explains_not_set_up();
 const PROGRESS_BAR_HEIGHT: f32 = 4.0;
 const PROGRESS_BAR_WIDTH: f32 = 220.0;
 
@@ -298,7 +303,7 @@ fn progress_status_line(update: &PendingUpdate) -> String {
     let subject = if update.version.is_empty() {
         "the update".to_owned()
     } else {
-        format!("{APP} {}", update.version)
+        format!("{} {}", app(), update.version)
     };
     match update.stage {
         UpdateStage::Downloading {
@@ -334,15 +339,15 @@ pub fn status_line(
         Activity::Downloading(update) | Activity::Extracting(update) => {
             progress_status_line(update)
         }
-        Activity::Installing(version) => format!("Installing {APP} {version}…"),
+        Activity::Installing(version) => format!("Installing {} {version}…", app()),
         Activity::Downloaded(version) => {
-            format!("{APP} {version} is ready. Restart to finish updating.")
+            format!("{} {version} is ready. Restart to finish updating.", app())
         }
-        Activity::Offered(version) => format!("{APP} {version} is available."),
+        Activity::Offered(version) => format!("{} {version} is available.", app()),
         Activity::SwitchChecking
         | Activity::SwitchUpdating
         | Activity::SwitchReady
-        | Activity::Idle => switch_check_line(Some(state), APP)
+        | Activity::Idle => switch_check_line(Some(state), app())
             .unwrap_or_else(|| last_check_line(state.last_check_ms)),
     })
 }
@@ -367,7 +372,7 @@ pub fn version_title(view: &SettingsWindowView) -> SharedString {
             .map(|about| about.app_version)
             .unwrap_or_default(),
     };
-    SharedString::from(format!("{APP} {version}"))
+    SharedString::from(format!("{} {version}", app()))
 }
 
 pub fn auto_update(view: &SettingsWindowView) -> AnyElement {
@@ -385,7 +390,6 @@ pub fn auto_update(view: &SettingsWindowView) -> AnyElement {
                 .label(
                     crate::settings::rows::find("general.autoUpdate").map_or("", |row| row.title),
                 )
-                .native(true)
                 .disabled(!ready)
                 .on_toggle(move |on, window, cx| {
                     emit.send(command(&format!("auto:{on}")), window, cx)
@@ -401,6 +405,7 @@ pub fn channel_picker(view: &SettingsWindowView) -> AnyElement {
         .debug_selector(|| "choice:updateChannel".into())
         .child(
             Segmented::new("choice:updateChannel", choice.selected, &view.look.p)
+                .label("Update channel")
                 .option("Stable", None)
                 .option("Nightly", None)
                 .disabled(choice.disabled)
@@ -422,7 +427,7 @@ pub fn check_now_control(view: &SettingsWindowView) -> Option<AnyElement> {
             .debug_selector(move || format!("updates-check-now:{action}"))
             .flex()
             .items_center()
-            .gap(px(12.))
+            .gap(px(space::L))
             .when(control.checking, |this| {
                 this.child(spinner(CHECK_SPINNER, p.text_secondary))
             })
@@ -448,18 +453,22 @@ pub fn status_element(view: &SettingsWindowView) -> Option<AnyElement> {
             let value = update.progress().unwrap_or(0.0);
             div()
                 .debug_selector(|| "updates-progress-bar".into())
-                .mt(px(6.))
+                .mt(px(space::S))
                 .w(px(PROGRESS_BAR_WIDTH))
                 .max_w_full()
                 .child(
-                    crate::primitives::shapes::progress_track(value, &view.look.p)
-                        .height(PROGRESS_BAR_HEIGHT),
+                    crate::primitives::controls::progress_bar(
+                        value,
+                        view.look.p.progress_track,
+                        view.look.p.accent,
+                    )
+                    .height(PROGRESS_BAR_HEIGHT),
                 )
         });
     Some(
         div()
             .debug_selector(|| format!("updates-status:{line}"))
-            .mt(px(2.))
+            .mt(px(space::XXS))
             .flex()
             .flex_col()
             .child(
@@ -706,7 +715,7 @@ mod tests {
 
     #[test]
     fn switch_lines_match_the_old_copy() {
-        let line = |phase, version| switch_check_line(Some(&with_phase(phase, version)), APP);
+        let line = |phase, version| switch_check_line(Some(&with_phase(phase, version)), app());
         assert_eq!(
             line(SwitchPhase::Waiting, None).as_deref(),
             Some("Checking Stable once the current update finishes…")
@@ -737,7 +746,7 @@ mod tests {
             line(SwitchPhase::Ready, Some("0.4.0")).as_deref(),
             Some("Ardia 0.4.0 is ready. Restart to finish updating.")
         );
-        assert_eq!(switch_check_line(Some(&state()), APP), None);
+        assert_eq!(switch_check_line(Some(&state()), app()), None);
     }
 
     #[test]

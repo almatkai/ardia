@@ -1,4 +1,4 @@
-use ardia_state::boosts::{Boost, matches_for, script_id, style_id};
+use ardia_state::boosts::{Boost, matches_for, paint_id, script_id, style_id};
 
 use crate::UiHost;
 
@@ -16,6 +16,11 @@ pub fn apply(host: &dyn UiHost, site: &str) {
         host.clear_site_style(&id);
     } else {
         host.set_site_style(&id, matches_for(site), css);
+    }
+    let id = paint_id(site);
+    match boost.and_then(Boost::paint) {
+        Some(paint) => host.set_site_paint(&id, matches_for(site), paint),
+        None => host.clear_site_paint(&id),
     }
     let id = script_id(site);
     match boost.and_then(Boost::script_text) {

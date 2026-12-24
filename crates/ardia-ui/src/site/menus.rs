@@ -6,7 +6,6 @@ use crate::popovers::context_menu::{MenuEntry, MenuItem};
 use crate::popovers::site_controls::reader_entries;
 use crate::primitives::icons::Icon;
 use crate::settings::SettingsDestination;
-use crate::settings::rows::Pane;
 use crate::site::SiteMsg;
 use crate::site::controls;
 use crate::site::model::{self, ReloadBlocker, SiteAnswer, SiteSound};
@@ -132,7 +131,9 @@ pub fn blocking_item(tab: &TabId, blocker: ReloadBlocker) -> MenuEntry {
         .enabled(blocker != ReloadBlocker::Unavailable);
     match blocker {
         ReloadBlocker::Unavailable => item,
-        ReloadBlocker::OffInSettings => item.msg(Msg::SettingsAt(Pane::General)),
+        ReloadBlocker::OffInSettings => {
+            item.msg(Msg::SettingsTo(SettingsDestination::content_blocking()))
+        }
         ReloadBlocker::On | ReloadBlocker::Off => item.msg(Msg::Site(SiteMsg::Answer(
             tab.clone(),
             SiteAnswer::SetBlocking(blocker == ReloadBlocker::Off),
@@ -273,6 +274,21 @@ pub fn more_menu(c: &Chrome, tab: &Tab) -> Vec<MenuEntry> {
                 .symbol("square.and.arrow.down.on.square"),
             close_then(vec![Msg::Command(
                 format!("installPageAsApp:{}", tab.id).into(),
+            )]),
+        ));
+    }
+    if origin.is_some()
+        && !tab.profile_id.is_incognito()
+        && let Some(browser) = c.host.passkey_sign_in_browser()
+    {
+        page.push(with(
+            MenuItem::new(
+                "site-sign-in-with-browser",
+                crate::i18n::tf("Sign In with {browser}…", &[("browser", &browser)]),
+            )
+            .symbol("person.badge.key"),
+            close_then(vec![Msg::Command(
+                format!("signInWithBrowser:{}", tab.id).into(),
             )]),
         ));
     }

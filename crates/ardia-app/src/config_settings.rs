@@ -8,6 +8,9 @@ use ardia_state::shortcuts::{Platform, Shortcut, default_sources};
 use serde_json::{Map, Value};
 
 use crate::plugins::defaults::{CONFIG_FILE, CONFIG_SETTING_KEYS, same_value};
+use excluded::EXCLUDED;
+
+mod excluded;
 
 const MAX_PROVIDERS: usize = 32;
 const MAX_PROVIDER_ROWS: usize = 200;
@@ -43,6 +46,7 @@ pub const DESCRIBED: &[(&str, &str)] = &[
         "must be previouslyActive, tabAbove or tabBelow",
     ),
     ("tabSwitcherOrder", "must be recent or inOrder"),
+    ("tabSwitcherProfiles", "must be current or all"),
     ("tabSwitcherView", "must be thumbnails, compactList or none"),
     ("undoReopensClosedTab", "must be true or false"),
     ("warnBeforeMovingTabsToProfile", "must be true or false"),
@@ -80,8 +84,24 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("developerModeSites", "must be an object"),
     ("pinnedTabsReopenAtPinnedUrl", "must be true or false"),
     ("autoPictureInPicture", "must be true or false"),
+    ("pipCaptionSize", "must be a whole number from 75 to 140"),
+    ("pipCaptionOpacity", "must be a whole number from 0 to 100"),
+    ("pipCaptionWeight", "must be regular, medium, or bold"),
+    ("pipCaptionPosition", "must be top or bottom"),
+    ("pipCaptionLines", "must be 1, 2, or 3"),
     ("playingNowAcrossProfiles", "must be true or false"),
     ("sidebarMediaControls", "must be true or false"),
+    (
+        "musicVisualizer",
+        "must be off, glow, dots, breathing, sparks, beam or lava",
+    ),
+    ("musicVisualizerColors", "must be space, cover or custom"),
+    (
+        "musicVisualizerTuning",
+        "must be an object of styles, each with height, brightness, sensitivity, detail, speed, colors, from and to",
+    ),
+    ("playingTabEqualizer", "must be true or false"),
+    ("playerTrackWave", "must be true or false"),
     ("commandScrollZoom", "must be true or false"),
     (
         "defaultPageZoom",
@@ -111,6 +131,7 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("windowButtons", "must be native, trafficLights or hidden"),
     ("glassTintWithTheme", "must be true or false"),
     ("glassTintAmount", "must be a number from 0 to 1"),
+    ("appIconTintWithTheme", "must be true or false"),
     ("fadeUnloadedTabs", "must be true or false"),
     ("strikeSleepingTabs", "must be true or false"),
     ("warnBeforeClosingTabGroup", "must be true or false"),
@@ -131,6 +152,10 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("appearance", "must be auto, light or dark"),
     ("adaptiveDarkMode", "must be true or false"),
     ("adaptiveDarkModeSites", "must be an object"),
+    (
+        "passkeySignInBrowser",
+        "must be auto, off or a browser's bundle id",
+    ),
     ("people", "must be an object of profile metadata"),
     ("peopleFavoritesShared", "must be true or false"),
     ("spaceTabsFollowProfile", "must be true or false"),
@@ -156,6 +181,8 @@ pub const DESCRIBED: &[(&str, &str)] = &[
         "commandBarPlacement",
         "must be field, centred or centredOnClick",
     ),
+    ("newTabCommandBar", "must be expanded or compact"),
+    ("commandBarShowPinned", "must be true, false or null"),
     ("spacesFollowAppearance", "must be true or false"),
     ("adaptTextToColor", "must be true or false"),
     ("showProfileDots", "must be true or false"),
@@ -180,27 +207,6 @@ pub const DESCRIBED: &[(&str, &str)] = &[
         "must be small, medium, large, larger or largest",
     ),
     ("readerFont", "must be serif or sans"),
-];
-
-pub const EXCLUDED: &[&str] = &[
-    "customSearchUrl",
-    "newTabUrl",
-    "customSearchEngines",
-    "customSiteSearches",
-    "extensionSearchEngines",
-    "allowJavaScriptFromAppleEvents",
-    "cliControl",
-    "defaultProfileId",
-    "engineMode",
-    "pageEngine",
-    "websiteEngines",
-    "protectedVideoInWebKit",
-    "offerWebKitForProtectedVideo",
-    "engineSwitchKeepsPage",
-    "engineSwitchAsksAboutUnsavedWork",
-    "engineSwitchCarriesSiteData",
-    "showCliPill",
-    "webKitFraudWarnings",
 ];
 
 #[derive(Debug, Default, PartialEq)]

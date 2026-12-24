@@ -11,17 +11,20 @@ use ardia_theme::layout::{
     DEFAULT_SIDEBAR_WIDTH, FrameRules, PAGE_FRAME_DEFAULT, PAGE_FRAME_MAX, PAGE_FRAME_MIN,
 };
 use indexmap::IndexMap;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 string_enum!(NewTabPosition { Top = "top", Bottom = "bottom", NextToCurrent = "nextToCurrent" } default Bottom);
 string_enum!(Placement { Top = "top", Bottom = "bottom" } default Bottom);
+string_enum!(CaptionWeight { Regular = "regular", Medium = "medium", Bold = "bold" } default Medium);
 string_enum!(TabStripMode { Classic = "classic", Simple = "simple", Genius = "genius" } default Simple);
 string_enum!(ContainerIndicator { Tint = "tint", Lines = "lines", Glossy = "glossy" } default Tint);
 string_enum!(NewTabOpens { Page = "page", CommandBar = "commandBar" } default Page);
+string_enum!(NewTabCommandBar { Expanded = "expanded", Compact = "compact" } default Expanded);
 string_enum!(AfterClosingTab { PreviouslyActive = "previouslyActive", TabAbove = "tabAbove", TabBelow = "tabBelow" } default PreviouslyActive);
 string_enum!(TabSwitcherOrder { Recent = "recent", InOrder = "inOrder" } default Recent);
+string_enum!(TabSwitcherProfiles { Current = "current", All = "all" } default Current);
 string_enum!(TabSwitcherView { Thumbnails = "thumbnails", CompactList = "compactList", None = "none" } default Thumbnails);
 string_enum!(PeekModifier { Alt = "alt", Shift = "shift", Off = "off" } default Shift);
 string_enum!(NewTabLinksOpenIn { Tab = "tab", Peek = "peek", LittleArdia = "littleArdia" } default Peek);
@@ -52,6 +55,8 @@ string_enum!(EngineMode { Automatic = "automatic", Chromium = "chromium", Webkit
 string_enum!(ReaderTextSize { Small = "small", Medium = "medium", Large = "large", Larger = "larger", Largest = "largest" } default Medium);
 string_enum!(ReaderFont { Serif = "serif", Sans = "sans" } default Serif);
 string_enum!(Language { System = "system", English = "en", SimplifiedChinese = "zh-Hans" } default System);
+string_enum!(MusicVisualizer { Off = "off", Glow = "glow", Dots = "dots", Breathing = "breathing", Sparks = "sparks", Beam = "beam", Lava = "lava" } default Off);
+string_enum!(MusicVisualizerColors { Space = "space", Cover = "cover", Custom = "custom" } default Space);
 
 impl SelectedTabGlowSetting {
     pub const fn glow(self) -> ardia_theme::SelectedTabGlow {
@@ -123,8 +128,9 @@ pub const DEFAULT_PAGE_ZOOM_STOPS: [(u16, f64); 11] = [
 pub const MAX_LAUNCH_ACTIONS: usize = 20;
 pub const COMMAND_BAR_START_MAX_TABS: u64 = 50;
 
-const LOCAL_ONLY_KEYS: [&str; 18] = [
+const LOCAL_ONLY_KEYS: [&str; 19] = [
     "cliControl",
+    "cliPrivateWindows",
     "allowJavaScriptFromAppleEvents",
     "extensionSearchEngines",
     "defaultProfileId",
@@ -301,7 +307,9 @@ fn empty_array() -> Value {
 }
 
 mod serialization;
+mod visualizer;
 pub use serialization::to_json;
+pub use visualizer::{VisualizerKnob, VisualizerTuning};
 
 fn parse_value<T: DeserializeOwned>(value: &Value, valid: fn(&T) -> bool) -> Option<T> {
     T::deserialize(value).ok().filter(valid)
@@ -407,6 +415,7 @@ settings! {
     warn_before_closing_last_tab: "warnBeforeClosingLastTab" => bool = true, any, true;
     after_closing_tab: "afterClosingTab" => AfterClosingTab = AfterClosingTab::PreviouslyActive, any, true;
     tab_switcher_order: "tabSwitcherOrder" => TabSwitcherOrder = TabSwitcherOrder::Recent, any, true;
+    tab_switcher_profiles: "tabSwitcherProfiles" => TabSwitcherProfiles = TabSwitcherProfiles::Current, any, true;
     tab_switcher_view: "tabSwitcherView" => TabSwitcherView = TabSwitcherView::Thumbnails, any, true;
     pinned_tabs_reopen_at_pinned_url: "pinnedTabsReopenAtPinnedUrl" => bool = true, any, true;
     tab_reorder_haptics: "tabReorderHaptics" => bool = true, any, true;
@@ -443,8 +452,18 @@ settings! {
     developer_mode_sites: "developerModeSites" => IndexMap<String, bool> = IndexMap::new(), any, true;
     auto_picture_in_picture: "autoPictureInPicture" => bool = true, any, true;
     pip_close_pauses_video: "pipClosePausesVideo" => bool = false, any, true;
-    playing_now_across_profiles: "playingNowAcrossProfiles" => bool = false, any, true;
+    pip_caption_size: "pipCaptionSize" => u8 = 100, |v| (75..=140).contains(v), true;
+    pip_caption_opacity: "pipCaptionOpacity" => u8 = 76, |v| *v <= 100, true;
+    pip_caption_weight: "pipCaptionWeight" => CaptionWeight = CaptionWeight::Medium, any, true;
+    pip_caption_position: "pipCaptionPosition" => Placement = Placement::Bottom, any, true;
+    pip_caption_lines: "pipCaptionLines" => u8 = 2, |v| (1..=3).contains(v), true;
+    playing_now_across_profiles: "playingNowAcrossProfiles" => bool = true, any, true;
     sidebar_media_controls: "sidebarMediaControls" => bool = true, any, true;
+    music_visualizer: "musicVisualizer" => MusicVisualizer = MusicVisualizer::Off, any, true;
+    music_visualizer_colors: "musicVisualizerColors" => MusicVisualizerColors = MusicVisualizerColors::Space, any, true;
+    music_visualizer_tuning: "musicVisualizerTuning" => IndexMap<String, VisualizerTuning> = IndexMap::new(), visualizer::tunings, true;
+    playing_tab_equalizer: "playingTabEqualizer" => bool = false, any, true;
+    player_track_wave: "playerTrackWave" => bool = false, any, true;
     command_scroll_zoom: "commandScrollZoom" => bool = true, any, true;
     default_page_zoom: "defaultPageZoom" => f64 = 1.0, valid_default_page_zoom, false;
     block_autoplay_everywhere: "blockAutoplayEverywhere" => bool = false, any, true;
@@ -466,6 +485,7 @@ settings! {
     window_buttons: "windowButtons" => WindowButtons = WindowButtons::Native, any, false;
     glass_tint_with_theme: "glassTintWithTheme" => bool = false, any, true;
     glass_tint_amount: "glassTintAmount" => f64 = 0.8, fraction, true;
+    app_icon_tint_with_theme: "appIconTintWithTheme" => bool = true, any, false;
     fade_unloaded_tabs: "fadeUnloadedTabs" => bool = false, any, true;
     strike_sleeping_tabs: "strikeSleepingTabs" => bool = false, any, true;
     warn_before_closing_tab_group: "warnBeforeClosingTabGroup" => bool = true, any, true;
@@ -481,6 +501,7 @@ settings! {
     show_full_url: "showFullUrl" => bool = false, any, true;
     allow_javascript_from_apple_events: "allowJavaScriptFromAppleEvents" => bool = false, any, false;
     cli_control: "cliControl" => bool = true, any, false;
+    cli_private_windows: "cliPrivateWindows" => bool = false, any, false;
     show_cli_pill: "showCliPill" => bool = true, any, true;
     show_bookmarks: "showBookmarks" => bool = true, any, true;
     bookmarks_bar: "bookmarksBar" => BookmarksBar = BookmarksBar::Never, any, true;
@@ -488,11 +509,12 @@ settings! {
     copy_url_hints_shown: "copyUrlHintsShown" => u32 = 0, any, false;
     appearance: "appearance" => Appearance = Appearance::Auto, any, true;
     adaptive_dark_mode: "adaptiveDarkMode" => bool = false, any, true;
+    passkey_sign_in_browser: "passkeySignInBrowser" => String = "auto".to_owned(), any, false;
     adaptive_dark_mode_sites: "adaptiveDarkModeSites" => IndexMap<String, bool> = IndexMap::new(), any, true;
     people: "people" => IndexMap<String, crate::people::PersonMeta> = IndexMap::new(), any, true;
     people_favorites_shared: "peopleFavoritesShared" => bool = false, any, false;
     space_tabs_follow_profile: "spaceTabsFollowProfile" => bool = false, any, true;
-    space_look_follows_profile: "spaceLookFollowsProfile" => bool = false, any, true;
+    space_look_follows_profile: "spaceLookFollowsProfile" => bool = true, any, true;
     page_scroll_bars: "pageScrollBars" => PageScrollBars = PageScrollBars::System, any, true;
     address_bar: "addressBar" => AddressBar = AddressBar::Toolbar, any, true;
     compact_toolbar: "compactToolbar" => bool = false, any, true;
@@ -507,9 +529,11 @@ settings! {
     page_frame_zero_in_full_screen: "pageFrameZeroInFullScreen" => bool = false, any, true;
     page_frame_zero_when_tabs_hidden: "pageFrameZeroWhenTabsHidden" => bool = false, any, true;
     drag_window_from_any_site: "dragWindowFromAnySite" => bool = false, any, true;
-    sliding_tab_highlight: "slidingTabHighlight" => bool = false, any, true;
+    sliding_tab_highlight: "slidingTabHighlight" => bool = true, any, true;
     command_bar_placement: "commandBarPlacement" => CommandBarPlacement = CommandBarPlacement::Field, any, true;
     command_bar_start: "commandBarStart" => Value = empty_object(), command_bar_start, false;
+    new_tab_command_bar: "newTabCommandBar" => NewTabCommandBar = NewTabCommandBar::Expanded, any, true;
+    command_bar_show_pinned: "commandBarShowPinned" => Option<bool> = None, any, true;
     press_motion: "pressMotion" => PressMotion = PressMotion::Still, any, false;
     folder_style: "folderStyle" => FolderStyle = FolderStyle::Profile, any, false;
     live_folder_icon: "liveFolderIcon" => LiveFolderIcon = LiveFolderIcon::Folder, any, false;
@@ -542,80 +566,23 @@ settings! {
     reader_font: "readerFont" => ReaderFont = ReaderFont::Serif, any, true;
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct SettingsMeta {
-    #[serde(default, deserialize_with = "crate::json::lenient")]
-    pub chosen: Vec<String>,
-    #[serde(default, deserialize_with = "crate::json::lenient")]
-    pub inferred: Vec<String>,
-    #[serde(
-        rename = "chosenAt",
-        default,
-        deserialize_with = "chosen_at",
-        serialize_with = "whole_stamps",
-        skip_serializing_if = "IndexMap::is_empty"
-    )]
-    pub chosen_at: IndexMap<String, f64>,
-}
-
-fn chosen_at<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<IndexMap<String, f64>, D::Error> {
-    Ok(stamps(Some(&Value::deserialize(deserializer)?)))
-}
-
-fn whole_stamps<S: serde::Serializer>(
-    stamps: &IndexMap<String, f64>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    stamps
-        .iter()
-        .map(|(key, at)| (key, crate::json::js_number(*at)))
-        .collect::<IndexMap<_, _>>()
-        .serialize(serializer)
-}
-
-fn stamps(value: Option<&Value>) -> IndexMap<String, f64> {
-    value
-        .and_then(Value::as_object)
-        .map(|fields| {
-            fields
-                .iter()
-                .filter_map(|(key, at)| {
-                    at.as_f64()
-                        .filter(|at| at.is_finite())
-                        .map(|at| (key.clone(), at))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-impl SettingsMeta {
-    pub fn from_value(value: Option<&Value>) -> Self {
-        let fields = value.and_then(Value::as_object);
-        SettingsMeta {
-            chosen: crate::json::strings(fields.and_then(|f| f.get("chosen"))),
-            inferred: crate::json::strings(fields.and_then(|f| f.get("inferred"))),
-            chosen_at: stamps(fields.and_then(|f| f.get("chosenAt"))),
-        }
-    }
-
-    pub fn stamp_chosen<'a>(&mut self, keys: impl IntoIterator<Item = &'a String>, now: f64) {
-        for key in keys {
-            self.chosen_at.insert(key.clone(), now);
-        }
-    }
-
-    pub fn chosen_here(&self, key: &str) -> bool {
-        self.chosen.iter().any(|k| k == key) && !self.inferred.iter().any(|k| k == key)
-    }
-}
+mod meta;
+pub use meta::SettingsMeta;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SettingsPatch(pub Vec<(String, Value)>);
 
 impl SettingsPatch {
+    pub fn reset_pip_captions() -> Self {
+        let defaults = Settings::default();
+        Self::new()
+            .set("pipCaptionSize", defaults.pip_caption_size)
+            .set("pipCaptionOpacity", defaults.pip_caption_opacity)
+            .set("pipCaptionWeight", defaults.pip_caption_weight)
+            .set("pipCaptionPosition", defaults.pip_caption_position)
+            .set("pipCaptionLines", defaults.pip_caption_lines)
+    }
+
     pub fn new() -> Self {
         SettingsPatch(Vec::new())
     }
@@ -794,6 +761,17 @@ impl Settings {
         }
     }
 
+    pub fn command_bar_shows_pinned(&self) -> bool {
+        self.command_bar_show_pinned
+            .or_else(|| {
+                self.command_bar_start
+                    .pointer("/openTabs/hidePinned")
+                    .and_then(Value::as_bool)
+                    .map(|hidden| !hidden)
+            })
+            .unwrap_or(self.new_tab_command_bar == NewTabCommandBar::Expanded)
+    }
+
     pub fn split_link_modifier(&self) -> SplitLinkModifier {
         if self.split_link_modifier == SplitLinkModifier::Alt
             && self.peek_modifier == PeekModifier::Alt
@@ -900,8 +878,63 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 160);
-        assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 18);
+        assert_eq!(SETTINGS.len(), 176);
+        assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 19);
+    }
+
+    #[test]
+    fn a_config_file_can_never_let_programs_into_private_windows() {
+        assert!(
+            !Settings::info("cliPrivateWindows")
+                .expect("a setting")
+                .config_file
+        );
+    }
+
+    #[test]
+    fn caption_preferences_validate_each_field_and_survive_session_restore() {
+        let mut settings = Settings::default();
+        for (key, value, invalid) in [
+            ("pipCaptionSize", json!(125), json!(141)),
+            ("pipCaptionOpacity", json!(0), json!(-1)),
+            ("pipCaptionWeight", json!("bold"), json!("large")),
+            ("pipCaptionPosition", json!("top"), json!("left")),
+            ("pipCaptionLines", json!(3), json!(0)),
+        ] {
+            settings.set(key, &value).unwrap();
+            assert!(settings.set(key, &invalid).is_err());
+            assert_eq!(settings.get(key), Some(value));
+        }
+        assert_eq!(Settings::from_value(Some(&settings.to_value())), settings);
+    }
+
+    #[test]
+    fn music_visualizer_defaults_are_opt_in_and_all_choices_parse() {
+        let defaults = Settings::default();
+        assert_eq!(defaults.get("musicVisualizer"), Some(json!("off")));
+        assert_eq!(defaults.get("musicVisualizerColors"), Some(json!("space")));
+        assert_eq!(defaults.get("playingTabEqualizer"), Some(json!(false)));
+        assert_eq!(defaults.get("playerTrackWave"), Some(json!(false)));
+        for style in ["off", "glow", "dots", "breathing", "sparks", "beam", "lava"] {
+            let settings = Settings::from_value(Some(
+                &json!({"musicVisualizer": style, "musicVisualizerColors": "cover", "playingTabEqualizer": true, "playerTrackWave": true}),
+            ));
+            assert_eq!(settings.music_visualizer.key(), style);
+            assert_eq!(
+                settings.music_visualizer_colors,
+                MusicVisualizerColors::Cover
+            );
+            assert!(settings.playing_tab_equalizer && settings.player_track_wave);
+        }
+        let bad = Settings::from_value(Some(
+            &json!({"musicVisualizer": "rainbow", "musicVisualizerColors": "unknown", "playingTabEqualizer": "yes", "playerTrackWave": 1}),
+        ));
+        assert_eq!(bad.music_visualizer, defaults.music_visualizer);
+        assert_eq!(
+            bad.music_visualizer_colors,
+            defaults.music_visualizer_colors
+        );
+        assert!(!bad.playing_tab_equalizer && !bad.player_track_wave);
     }
 
     #[test]
@@ -1388,11 +1421,8 @@ mod tests {
             .as_object()
             .unwrap()
             .clone();
-        let mut meta = SettingsMeta {
-            chosen: vec!["cmdClickCreatesTabGroup".into()],
-            inferred: vec![],
-            chosen_at: IndexMap::new(),
-        };
+        let mut meta = SettingsMeta::default();
+        meta.chosen.push("cmdClickCreatesTabGroup".into());
         assert!(with_retired_defaults(&mut saved, &mut meta, false));
         assert!(!saved.contains_key("hideToolbarWhileScrolling"));
         assert!(saved.contains_key("cmdClickCreatesTabGroup"));
@@ -1416,11 +1446,8 @@ mod tests {
         .as_object()
         .unwrap()
         .clone();
-        let mut memory_meta = SettingsMeta {
-            chosen: vec!["sleepUnusedTabsAfter".into()],
-            inferred: vec![],
-            chosen_at: IndexMap::new(),
-        };
+        let mut memory_meta = SettingsMeta::default();
+        memory_meta.chosen.push("sleepUnusedTabsAfter".into());
         assert!(with_retired_defaults(
             &mut memory_saved,
             &mut memory_meta,

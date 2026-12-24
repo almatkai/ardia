@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use ardia_state::boosts::{Boost, Boosts};
+use ardia_state::boosts::{Boost, Boosts, Paint};
 use ardia_state::{BrowserState, TabId};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -19,11 +19,12 @@ use crate::plugins::v3::url_match;
 pub const OWNER: &str = "ardia-site-boosts";
 pub const SETTLE: Duration = Duration::from_millis(600);
 const NAME: &str = "Boosts";
+const PAINTER: &str = include_str!("../assets/boosts/page_paint.js");
 
 #[derive(Default)]
 pub struct SiteBoosts {
     kept: Mutex<Option<Arc<Boosts>>>,
-    set: Mutex<ScriptSet>,
+    pub(crate) set: Mutex<ScriptSet>,
     pages: Mutex<Option<Arc<Pillars>>>,
     edits: Arc<AtomicU64>,
     unsaved: AtomicBool,
@@ -58,6 +59,14 @@ post("result", "null");"#,
         id_mark = json!(WEBKIT_STYLE_ID),
         owner = json!(crate::plugins::v3::host::owner_of(OWNER)),
     )
+}
+
+fn paint_js(paint: Option<Paint>) -> String {
+    format!("({})({});", PAINTER.trim(), json!(paint))
+}
+
+pub fn live_paint_js(paint: Option<Paint>) -> String {
+    format!("{}\npost(\"result\", \"null\");", paint_js(paint))
 }
 
 fn scoped(code: &str) -> String {
@@ -154,6 +163,46 @@ impl AppCoordinator {
         self.restyle_open_tabs(id, &matches, "");
     }
 
+    pub(crate) fn put_site_paint(&self, id: &str, matches: Vec<String>, paint: Paint) {
+        let script = LiveScript {
+            id: id.to_owned(),
+            rule: Rule {
+                matches: matches.clone(),
+                ..Rule::default()
+            },
+            run_at: RunAt::DocumentStart,
+            world: World::Main,
+            code: vec![paint_js(Some(paint))],
+            runtime: true,
+        };
+        if self.keep_script(script) {
+            self.site_assets_changed();
+            self.repaint_open_tabs(&matches, Some(paint));
+        }
+    }
+
+    pub(crate) fn drop_site_paint(&self, id: &str) {
+        let matches = {
+            let mut set = self.site_boosts.set.lock();
+            let Some(at) = set.scripts.iter().position(|known| known.id == id) else {
+                return;
+            };
+            set.scripts.remove(at).rule.matches
+        };
+        self.site_assets_changed();
+        self.repaint_open_tabs(&matches, None);
+    }
+
+    fn keep_script(&self, script: LiveScript) -> bool {
+        let mut set = self.site_boosts.set.lock();
+        match set.scripts.iter_mut().find(|known| known.id == script.id) {
+            Some(known) if *known == script => return false,
+            Some(known) => *known = script,
+            None => set.scripts.push(script),
+        }
+        true
+    }
+
     pub(crate) fn put_site_script(&self, id: &str, matches: Vec<String>, code: String) {
         let script = LiveScript {
             id: id.to_owned(),
@@ -166,15 +215,9 @@ impl AppCoordinator {
             code: vec![scoped(&code)],
             runtime: true,
         };
-        {
-            let mut set = self.site_boosts.set.lock();
-            match set.scripts.iter_mut().find(|known| known.id == id) {
-                Some(known) if *known == script => return,
-                Some(known) => *known = script,
-                None => set.scripts.push(script),
-            }
+        if self.keep_script(script) {
+            self.site_assets_changed();
         }
-        self.site_assets_changed();
     }
 
     pub(crate) fn drop_site_script(&self, id: &str) {
@@ -209,6 +252,16 @@ impl AppCoordinator {
                 pages.rearm();
             }
         });
+    }
+
+    fn repaint_open_tabs(&self, matches: &[String], paint: Option<Paint>) {
+        let js = live_paint_js(paint);
+        for tab in shown_tabs(&self.store().snapshot(), matches) {
+            let shown = self.evaluate_page(&tab, &js);
+            self.spawn(async move {
+                shown.await;
+            });
+        }
     }
 
     fn restyle_open_tabs(&self, id: &str, matches: &[String], css: &str) {

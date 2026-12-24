@@ -45,7 +45,19 @@ fn launch_stamped(doc: &Value, state: &ardia_state::state::BrowserState) -> Valu
             .or_insert_with(|| json!(false));
         settings
             .entry("spaceLookFollowsProfile")
-            .or_insert_with(|| json!(false));
+            .or_insert_with(|| json!(true));
+        settings
+            .entry("passkeySignInBrowser")
+            .or_insert_with(|| json!("auto"));
+        for (key, value) in [
+            ("pipCaptionSize", json!(100)),
+            ("pipCaptionOpacity", json!(76)),
+            ("pipCaptionWeight", json!("medium")),
+            ("pipCaptionPosition", json!("bottom")),
+            ("pipCaptionLines", json!(2)),
+        ] {
+            settings.entry(key).or_insert(value);
+        }
         settings
             .entry("tabStripMode")
             .or_insert_with(|| json!("classic"));

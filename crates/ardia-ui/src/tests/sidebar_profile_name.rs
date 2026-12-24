@@ -107,7 +107,7 @@ fn outside_full_screen_the_person_sits_at_the_right_of_the_space_row(cx: &mut Te
 }
 
 #[gpui::test]
-fn a_space_row_names_its_space_from_the_first_space(cx: &mut TestAppContext) {
+fn a_fresh_browser_shows_the_row_of_its_only_space(cx: &mut TestAppContext) {
     let browser = Browser::open_with(cx, |host| {
         host.dispatch(Action::UpdateSettings {
             patch: SettingsPatch::new()
@@ -118,27 +118,12 @@ fn a_space_row_names_its_space_from_the_first_space(cx: &mut TestAppContext) {
         });
     });
     assert_eq!(browser.state().profile_order.len(), 1);
-    resize_sidebar(&browser, cx, WIDTHS[1]);
-    for selector in ["sidebar-space-title", "sidebar-space-name"] {
-        assert!(
-            browser.bounds(cx, selector).is_some(),
-            "{selector} missing with one space"
-        );
-    }
-    assert_no_header_chip(&browser, cx, WIDTHS[1]);
-    let person = ardia_state::people::people(&browser.state())[0].key.clone();
-    browser.act(
-        cx,
-        Action::CreateSpace {
-            person,
-            name: "Work".into(),
-        },
-    );
     for width in WIDTHS {
         resize_sidebar(&browser, cx, width);
+        assert_no_header_chip(&browser, cx, width);
         for selector in [
             "sidebar-space-title",
-            "sidebar-space-person-name",
+            "sidebar-space-person",
             "sidebar-space-name",
         ] {
             let bounds = browser
@@ -146,5 +131,9 @@ fn a_space_row_names_its_space_from_the_first_space(cx: &mut TestAppContext) {
                 .unwrap_or_else(|| panic!("{selector} missing at {width} pt"));
             assert!(bounds.size.width > px(0.0));
         }
+        assert!(
+            browser.bounds(cx, "sidebar-space-person-name").is_none(),
+            "a single profile shows its badge without repeating its name at {width} pt"
+        );
     }
 }

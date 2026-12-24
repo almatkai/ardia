@@ -1,5 +1,11 @@
 #define Shell "gpui"
 #define ShellMarker "ArdiaApp.dll"
+#ifndef AppName
+#define AppName "Ardia"
+#endif
+#ifndef SupportUrl
+#define SupportUrl "https://github.com/ardia-browser/ardia/issues"
+#endif
 #define LoginItemName "Ardia"
 #define RetiredLoginItemName "Ardia WebUI"
 #ifndef CompressionLevel
@@ -11,12 +17,12 @@
 
 [Setup]
 AppId={{47A92F18-32B0-4548-A1EF-72C217FE1836}
-AppName=Ardia
+AppName={#AppName}
 AppVersion={#Version}
-AppVerName=Ardia {#Version}
-AppPublisher=Ardia
+AppVerName={#AppName} {#Version}
+AppPublisher={#AppName}
 AppPublisherURL=https://ardia.dev
-AppSupportURL=https://github.com/ardia-browser/ardia/issues
+AppSupportURL={#SupportUrl}
 DefaultDirName={localappdata}\Programs\Ardia
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -34,7 +40,7 @@ ArchitecturesAllowed={#Allowed}
 ArchitecturesInstallIn64BitMode={#Allowed}
 SetupIconFile={#Icon}
 UninstallDisplayIcon={app}\Ardia.ico
-UninstallDisplayName=Ardia
+UninstallDisplayName={#AppName}
 WizardStyle=modern
 CloseApplications=yes
 RestartApplications=no
@@ -61,17 +67,17 @@ Type: files; Name: "{app}\debug.log"
 Type: dirifempty; Name: "{app}"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Classes\ArdiaHTM"; ValueType: string; ValueName: ""; ValueData: "Ardia HTML Document"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\ArdiaHTM"; ValueType: string; ValueName: ""; ValueData: "{#AppName} HTML Document"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\ArdiaHTM"; ValueType: string; ValueName: "AppUserModelId"; ValueData: "Ardia.Browser"
-Root: HKCU; Subkey: "Software\Classes\ArdiaHTM\Application"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Ardia"
+Root: HKCU; Subkey: "Software\Classes\ArdiaHTM\Application"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"
 Root: HKCU; Subkey: "Software\Classes\ArdiaHTM\Application"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\Ardia.exe,0"
 Root: HKCU; Subkey: "Software\Classes\ArdiaHTM\Application"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Browse the web"
-Root: HKCU; Subkey: "Software\Classes\ArdiaHTM\Application"; ValueType: string; ValueName: "ApplicationCompany"; ValueData: "Ardia"
+Root: HKCU; Subkey: "Software\Classes\ArdiaHTM\Application"; ValueType: string; ValueName: "ApplicationCompany"; ValueData: "{#AppName}"
 Root: HKCU; Subkey: "Software\Classes\ArdiaHTM\Application"; ValueType: string; ValueName: "AppUserModelId"; ValueData: "Ardia.Browser"
 Root: HKCU; Subkey: "Software\Classes\ArdiaHTM\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Ardia.exe,0"
 Root: HKCU; Subkey: "Software\Classes\ArdiaHTM\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Ardia.exe"" --single-argument %1"
-Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Ardia"; ValueType: string; ValueName: ""; ValueData: "Ardia"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Ardia\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Ardia"
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Ardia"; ValueType: string; ValueName: ""; ValueData: "{#AppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Ardia\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#AppName}"
 Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Ardia\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\Ardia.exe,0"
 Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Ardia\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Browse the web"
 Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Ardia\Capabilities\FileAssociations"; ValueType: string; ValueName: ".htm"; ValueData: "ArdiaHTM"
@@ -96,11 +102,11 @@ Root: HKCU; Subkey: "Software\Classes\.xht\OpenWithProgids"; ValueType: string; 
 Root: HKCU; Subkey: "Software\Classes\.xhtml\OpenWithProgids"; ValueType: string; ValueName: "ArdiaHTM"; ValueData: ""; Flags: uninsdeletevalue
 
 [Icons]
-Name: "{autoprograms}\Ardia"; Filename: "{app}\Ardia.exe"; IconFilename: "{app}\Ardia.ico"; AppUserModelID: "Ardia.Browser"
-Name: "{autodesktop}\Ardia"; Filename: "{app}\Ardia.exe"; IconFilename: "{app}\Ardia.ico"; AppUserModelID: "Ardia.Browser"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\Ardia.exe"; IconFilename: "{app}\Ardia.ico"; AppUserModelID: "Ardia.Browser"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Ardia.exe"; IconFilename: "{app}\Ardia.ico"; AppUserModelID: "Ardia.Browser"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Ardia.exe"; Description: "Open Ardia"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Ardia.exe"; Description: "Open {#AppName}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\Ardia.exe"; Flags: nowait skipifnotsilent; Check: RelaunchAsked
 
 [Code]
@@ -147,7 +153,7 @@ begin
   if AppInUse then
   begin
     Log('Ardia was still running after 30 s, so the update stops without changing it');
-    Result := 'Ardia is still running, so this update was not installed. Quit Ardia and update again.';
+    Result := '{#AppName} is still running, so this update was not installed. Quit {#AppName} and update again.';
   end;
 end;
 
@@ -558,6 +564,8 @@ begin
     for I := 0 to GetArrayLength(PreviousOwn) - 1 do
     begin
       Entry := Trim(PreviousOwn[I]);
+      if I < Kept.Count then
+        if CompareText(Kept[I], Entry) = 0 then Continue;
       if ExactEntryValid(Entry) and not InList(Kept, Entry) then
         RemoveOwnedFile(Folder, Entry, Removed, Failed);
     end;

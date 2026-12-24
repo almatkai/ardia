@@ -163,7 +163,7 @@ fn pick_tab(browser: &Browser, cx: &mut TestAppContext, index: usize) {
     let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
     visual.simulate_click(
         point(
-            tabs.left() + tabs.size.width * ((index as f32 + 0.5) / 4.0),
+            tabs.left() + tabs.size.width * ((index as f32 + 0.5) / 5.0),
             tabs.center().y,
         ),
         Modifiers::none(),
@@ -458,4 +458,63 @@ fn a_still_window_shows_the_photo_and_every_later_edit_without_a_swipe(cx: &mut 
     browser.click(cx, "styler-pattern-3");
     let (patterned, _) = still_backdrop(&browser, cx);
     assert_ne!(patterned.unwrap().rgba, faded.rgba);
+}
+
+#[gpui::test]
+fn the_page_tab_turns_page_colours_on_for_this_space_and_cancel_takes_it_back(
+    cx: &mut TestAppContext,
+) {
+    let browser = Browser::open(cx);
+    let original = stored(&browser);
+    open(&browser, cx);
+    pick_tab(&browser, cx, 4);
+    assert!(browser.bounds(cx, "styler-page-focus").is_none());
+    browser.click(cx, "styler-page-colors");
+    let on = stored(&browser).expect("the space keeps a theme");
+    assert_eq!(
+        on.page_colors,
+        Some(ardia_theme::page_palette::PageColors::default())
+    );
+    assert_eq!(
+        on.look.art,
+        original.as_ref().and_then(|theme| theme.look.art.clone())
+    );
+    assert!(
+        browser
+            .state()
+            .page_colors(browser.window.as_str())
+            .is_some()
+    );
+    browser.redraw(cx);
+    for gone in [
+        "styler-page-Strength-row",
+        "styler-page-Vividness-row",
+        "styler-page-Brightness-row",
+    ] {
+        assert!(browser.bounds(cx, gone).is_none(), "{gone}");
+    }
+    let focus = browser
+        .bounds(cx, "styler-page-focus")
+        .expect("the focus choice");
+    let mut visual = VisualTestContext::from_window(browser.handle.into(), cx);
+    visual.simulate_click(
+        point(
+            focus.left() + focus.size.width * (1.5 / 4.0),
+            focus.center().y,
+        ),
+        Modifiers::none(),
+    );
+    visual.run_until_parked();
+    browser.redraw(cx);
+    assert_eq!(
+        stored(&browser).unwrap().page_colors.unwrap().focus,
+        ardia_theme::page_palette::Focus::Accent
+    );
+    browser.click(cx, "styler-page-defaults");
+    assert_eq!(
+        stored(&browser).unwrap().page_colors,
+        Some(ardia_theme::page_palette::PageColors::default())
+    );
+    browser.click(cx, "styler-cancel");
+    assert_eq!(stored(&browser), original);
 }

@@ -43,10 +43,14 @@ Issue #717. Config files and themes are `spec/config.md`; page scripting over CD
   for one of macOS's own, and path + cdhash for anything else. That cdhash is checked against the running process
   (a `cdhash H"…"` requirement on the dynamic code), so a file swapped on disk can't borrow an approval; a program whose
   running code doesn't validate has no cdhash and can only be allowed once. A program that acts for others (a shell,
-  interpreter, debugger, emulator or relay, the same names as on Linux below) is never remembered either: its
+  interpreter, debugger, emulator or relay, the same names as on Linux below) is never always remembered: its
   executable's file name or the last part of its signing identifier names one, so `/usr/bin/ssh` (`com.apple.ssh`), a
   renamed copy of `/bin/zsh` that still carries `com.apple.zsh`, a team-signed `node` or a Homebrew `socat` get Allow
-  Once and Don't Allow only, and an Always Allow saved for one before is no longer used (`ControlPeer::acts_for_others`).
+  Once, Allow for 1 Hour and Don't Allow, with a line saying that while it is allowed anything it runs can control
+  Ardia, and an Always Allow saved for one before is no longer used (`ControlPeer::acts_for_others`). Its hour is kept
+  under its usual key with a `for-others:` prefix, and an entry under that prefix counts only while it has an end at
+  most an hour after it was added (`StoredApproval::live`), so an agent's Python scripts get in without asking for that
+  hour and never for longer.
   They live in `<data dir>/ArdiaControlApprovals.json` (0600 with no access list, read only if it's a private regular
   file of the user's with no access list letting anyone else in, from a folder that passes the same check, and written
   by an `O_EXCL` temp file stripped of any inherited access list and flushed to disk (`F_FULLFSYNC`, `fsync` where
@@ -288,8 +292,8 @@ profile goes where the store puts moved tabs.
 
 | `op` | Fields | Does |
 |---|---|---|
-| `open` | `urls` (one or a list), `window`?, `profile`?, `group`?, `before`?/`after`?, `pin`? (`tile`/`row`), `activate`? | `newTab` in the background for each, in order, where new tabs go (or as placed); `window` defaults to the last focused one, or one showing `profile`. `activate` shows the first (never focuses the window) |
-| `tab.move` | `tabs`, `group`? (id, or null for the top level), `before`?/`after`?, `window`?, `profile`? | Moves without reloading: into another profile (`moveTabToProfile`), window (`moveTabsToWindow`), then placed (`placeTabs`), keeping the order given. A group or anchor in another window or profile takes the tabs there. `null` with no anchor puts them just below their old top group |
+| `open` | `urls` (one or a list), `window`?, `profile`?, `group`?, `before`?/`after`?, `pin`? (`tile`/`row`), `activate`?, `container`? | `newTab` in the background for each, in order, where new tabs go (or as placed); `window` defaults to the last focused one, or one showing `profile`. `activate` shows the first (never focuses the window). `container` opens them in one of that profile's containers, by id or by a name only one has (`profiles.containers`); an unknown or ambiguous one opens nothing |
+| `tab.move` | `tabs`, `group`? (id, or null for the top level), `before`?/`after`?, `window`?, `profile`? | Moves without reloading: into another profile (`moveTabToProfile`), window (`moveTabsToWindow`), then placed (`placeTabs`), keeping the order given. A group or anchor in another window or profile takes the tabs there. `null` with no anchor puts them just below their old outermost group in the same section. Members of a pinned group become pinned rows. A top-level tab keeps its section |
 | `tab.pin` / `tab.unpin` | `tabs`, `as`? (`tile`/`row`) | `pinTabs`; unpinning a tab of a pinned group takes it out (`placeTabs`), as Unpin does. A split's panes pin together, as rows: `as: "tile"` on one is `bad_request` |
 | `tab.activate` | `tab` | `activate` |
 | `tab.mute` / `tab.unmute` | `tabs` | `setMuted`; unmute also unmutes the site, as the menu does |

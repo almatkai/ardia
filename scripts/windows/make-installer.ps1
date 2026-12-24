@@ -3,6 +3,8 @@ param(
   [Parameter(Mandatory = $true)][string]$Out,
   [Parameter(Mandatory = $true)][ValidateSet("x64", "arm64")][string]$Cpu,
   [string]$Version = "",
+  [ValidatePattern("^[A-Za-z][A-Za-z0-9 ]{0,31}$")][string]$AppName = "Ardia",
+  [ValidatePattern("^https://[A-Za-z0-9./_-]+$")][string]$SupportUrl = "https://github.com/ardia-browser/ardia/issues",
   [switch]$FastCompression
 )
 
@@ -59,15 +61,15 @@ try {
   $manifest = Join-Path $scratch $GpuiLayout.Manifest
   Write-GpuiManifest $sourceRoot $manifest
   Write-Host "make-installer: GPUI ships $(@(Get-Content -LiteralPath $manifest | Where-Object { $_ }).Count) files of its own, listed in $($GpuiLayout.Manifest)"
-  $isccArgs = @("/Q", "/DSource=$sourceRoot", "/DOut=$outRoot", "/DCpu=$Cpu", "/DAllowed=$($allowed[$Cpu])", "/DVersion=$Version", "/DIcon=$icon", "/DRetiredList=$retired", "/DKeptList=$kept", "/DShellManifest=$manifest")
-  if ($FastCompression) { $isccArgs += @("/DCompressionLevel=zip/1", "/DSolidCompressionMode=no", "/DNoLzmaThreads") }
+  $isccArgs = @("/Q", "/DSource=$sourceRoot", "/DOut=$outRoot", "/DCpu=$Cpu", "/DAllowed=$($allowed[$Cpu])", "/DVersion=$Version", "/DIcon=$icon", "/DRetiredList=$retired", "/DKeptList=$kept", "/DShellManifest=$manifest", "/DAppName=$AppName", "/DSupportUrl=$SupportUrl")
+  if ($FastCompression) { $isccArgs += @("/DCompressionLevel=none", "/DSolidCompressionMode=no", "/DNoLzmaThreads") }
   $isccArgs += $script
   & $iscc @isccArgs
   if ($LASTEXITCODE -ne 0) { throw "ISCC exited with $LASTEXITCODE" }
   $setup = Join-Path $outRoot "Ardia-Setup-$Cpu.exe"
   if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "ISCC wrote no $setup" }
   $size = [Math]::Round((Get-Item -LiteralPath $setup).Length / 1MB)
-  Write-Host "make-installer: Ardia $Version for $Cpu (GPUI) is $setup ($size MB)"
+  Write-Host "make-installer: $AppName $Version for $Cpu (GPUI) is $setup ($size MB)"
 } finally {
   Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }

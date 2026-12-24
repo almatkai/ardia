@@ -128,6 +128,7 @@ string_enum!(Command {
     InstallPageAsApp = "installPageAsApp",
     OpenInApp = "openInApp",
     EmailPageLocation = "emailPageLocation",
+    SignInWithBrowser = "signInWithBrowser",
     PrintWithSystemDialog = "printWithSystemDialog",
     Stop = "stop",
     CaretBrowsing = "caretBrowsing",
@@ -762,6 +763,9 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec(Command::OpenInApp, "Open in App").page(),
     spec(Command::EmailPageLocation, "Email Page Location")
         .keys(&["⇧⌘I"])
+        .page(),
+    spec(Command::SignInWithBrowser, "Sign In with Another Browser…")
+        .symbol("person.badge.key")
         .page(),
     spec(Command::PrintWithSystemDialog, "Print Using System Dialog…")
         .keys(&["⌥⌘P"])

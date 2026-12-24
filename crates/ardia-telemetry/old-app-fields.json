@@ -871,6 +871,7 @@
    "cli_socket_doorbell_always",
    "cli_socket_doorbell_deny",
    "cli_socket_doorbell_half_hour",
+   "cli_socket_doorbell_hour",
    "cli_socket_doorbell_left",
    "cli_socket_doorbell_once",
    "cli_socket_doorbell_stopped",

@@ -29,6 +29,18 @@ pub fn set(scale: f32) -> bool {
     })
 }
 
+pub fn shrunk<R>(by: f32, f: impl FnOnce() -> R) -> R {
+    struct Restore(f32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            INTERFACE_SCALE.with(|cell| cell.set(self.0));
+        }
+    }
+    let _restore = Restore(current());
+    INTERFACE_SCALE.with(|cell| cell.set(cell.get() * by));
+    f()
+}
+
 pub fn sync(state: &BrowserState, cx: &mut App) -> bool {
     let scaled = set(sanitize(state.settings.interface_scale));
     let cornered = crate::sidebar::row_look::sync_chrome_radius(
@@ -42,7 +54,7 @@ pub fn sync(state: &BrowserState, cx: &mut App) -> bool {
         ),
     );
     crate::primitives::haptics::set_reorder_haptics(state.settings.tab_reorder_haptics);
-    let buttoned = crate::window::caption_buttons::set_style(state.settings.window_buttons);
+    let buttoned = crate::window::client_frame::sync_style(state.settings.window_buttons, cx);
     let arranged = crate::window::caption_buttons::set_desktop_layout(cx.button_layout());
     let localized = crate::i18n::sync(state.settings.language);
     let changed = scaled || cornered || metered || buttoned || arranged || localized;
@@ -76,6 +88,22 @@ pub fn logical_point(real: Point<Pixels>) -> (f32, f32) {
 }
 
 #[cfg(test)]
+pub(crate) fn for_each_test_scale(mut check: impl FnMut(f32)) {
+    struct Restore(f32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            INTERFACE_SCALE.with(|cell| cell.set(self.0));
+        }
+    }
+
+    let _restore = Restore(current());
+    for scale in [0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5] {
+        INTERFACE_SCALE.with(|cell| cell.set(scale));
+        check(scale);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -91,10 +119,21 @@ mod tests {
             logical_size(gpui::size(gpui::px(300.0), gpui::px(150.0))),
             (200.0, 100.0)
         );
+        assert_eq!(sanitize(0.75), 0.8);
         set(9.0);
         assert_eq!(current(), INTERFACE_SCALE_MAX as f32);
         set(f32::NAN);
         assert_eq!(current(), 1.0);
+        set(1.0);
+    }
+
+    #[test]
+    fn a_shrunk_scale_lasts_only_for_its_closure() {
+        set(1.5);
+        assert_eq!(shrunk(0.5, || px(10.0)), gpui::px(7.5));
+        assert_eq!(current(), 1.5);
+        assert!(std::panic::catch_unwind(|| shrunk(0.5, || panic!("inside"))).is_err());
+        assert_eq!(current(), 1.5);
         set(1.0);
     }
 

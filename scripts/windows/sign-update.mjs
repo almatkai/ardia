@@ -7,7 +7,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const USAGE = `usage: node scripts/windows/sign-update.mjs --manifest FILE (--key PEM | --ephemeral-key-out PUB_PEM) [--public-key PEM] [--verify-bin BIN] [--published-under PREFIX] [--package-dir DIR]
-       node scripts/windows/sign-update.mjs --release-dir DIR --version V (--key PEM | --ephemeral-key-out PUB_PEM) [--public-key PEM] [--verify-bin BIN]
+       node scripts/windows/sign-update.mjs --release-dir DIR --version V (--key PEM | --ephemeral-key-out PUB_PEM) [--public-key PEM] [--verify-bin BIN] [--published-under PREFIX] [--tag-prefix P]
 
 Signs windows-update.json into windows-update.json.sig (raw 64-byte Ed25519
 signature over the exact manifest bytes). --key is a PKCS#8 Ed25519 private key
@@ -20,8 +20,8 @@ When --verify-bin is given, self-verifies the manifest (and installers in
 --release-dir first writes DIR/windows-update.json for release V from the
 Release workflow's Windows files in DIR: Ardia.build.json (whose version must
 be V) and each Ardia-V-windows-<cpu>-setup.exe, listed at
-<prefix>vV/Ardia-V-windows-<cpu>-setup.exe with its SHA-256 and size. It then
-signs it as above, checking those installers with --verify-bin, and writes
+<prefix><P>V/Ardia-V-windows-<cpu>-setup.exe (P is --tag-prefix, "v" by default)
+with its SHA-256 and size. It then signs it as above, checking those installers with --verify-bin, and writes
 DIR/windows-update.feed: the one file installed apps read, "ardia-windows-update 1"
 and a newline, the 64-byte signature, then the manifest bytes.`;
 
@@ -138,7 +138,8 @@ async function sha256Of(path) {
   return hash.digest("hex");
 }
 
-export async function writeWindowsManifest({ releaseDir, version, publishedUnder = DEFAULT_PUBLISHED_UNDER }) {
+export async function writeWindowsManifest({ releaseDir, version, publishedUnder = DEFAULT_PUBLISHED_UNDER, tagPrefix = "v" }) {
+  if (!/^[A-Za-z0-9._-]*$/.test(tagPrefix)) throw new Error(`${tagPrefix} isn't a release tag prefix`);
   if (!/^[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]+)?$/.test(version ?? "")) throw new Error(`${version} is not an Ardia version`);
   const identityPath = join(releaseDir, "Ardia.build.json");
   await regularFile(identityPath, "Ardia.build.json");
@@ -151,7 +152,7 @@ export async function writeWindowsManifest({ releaseDir, version, publishedUnder
     const path = join(releaseDir, name);
     if (!existsSync(path)) continue;
     const info = await regularFile(path, name);
-    manifest[cpu] = { url: `${publishedUnder}v${version}/${name}`, sha256: await sha256Of(path), bytes: info.size };
+    manifest[cpu] = { url: `${publishedUnder}${tagPrefix}${version}/${name}`, sha256: await sha256Of(path), bytes: info.size };
   }
   if (!CPUS.some((cpu) => manifest[cpu])) throw new Error(`${releaseDir} has no ${windowsInstallerName(version, "<cpu>")}`);
   const manifestPath = join(releaseDir, "windows-update.json");
@@ -193,6 +194,7 @@ export function parseArguments(argv) {
     else if (flag === "--ephemeral-key-out") options.ephemeralKeyOut = resolve(value());
     else if (flag === "--verify-bin") options.verifyBin = resolve(value());
     else if (flag === "--published-under") options.publishedUnder = value();
+    else if (flag === "--tag-prefix") options.tagPrefix = value();
     else if (flag === "--package-dir") options.packageDir = resolve(value());
     else if (flag === "--release-dir") options.releaseDir = resolve(value());
     else if (flag === "--version") options.version = value();

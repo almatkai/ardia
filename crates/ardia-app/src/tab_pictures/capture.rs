@@ -17,7 +17,7 @@ fn only_tab_in_window(state: &BrowserState, tab: &TabId) -> bool {
         .is_some_and(|window| matches!(window.tab_ids.as_slice(), [only] if only == tab))
 }
 
-async fn capture(engine: Arc<dyn BrowserEngine>, tab: EngineTabId) -> Option<Vec<u8>> {
+pub(crate) async fn capture(engine: Arc<dyn BrowserEngine>, tab: EngineTabId) -> Option<Vec<u8>> {
     let reply = engine
         .devtools_call(
             tab,
