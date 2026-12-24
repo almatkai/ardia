@@ -853,6 +853,7 @@
   "unloadProfilesAfter": "never",
   "unreadHiddenSites": [],
   "videoUpscaling": true,
+  "warnBeforeClosingEasel": true,
   "warnBeforeClosingLastTab": true,
   "warnBeforeClosingTabGroup": false,
   "warnBeforeClosingWindow": true,

@@ -11,7 +11,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder,
 };
 
-use super::{row_look, scroll_edge, sidebar_top_gap, space_title, tab_row};
+use super::{GLOW_ROOM, row_look, scroll_edge, sidebar_top_gap, space_title, tab_row};
 use crate::msg::Msg;
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::TabControl;
@@ -19,6 +19,8 @@ use crate::primitives::icons::{Icon, icon};
 use crate::scale::px;
 use crate::sidebar::pager::{paging, with_pager};
 use crate::window::chrome::Chrome;
+
+const LIST_TOP_ROOM: f32 = 4.0;
 
 #[derive(Default)]
 struct Place {
@@ -332,6 +334,10 @@ pub(super) fn page(c: &Chrome) -> AnyElement {
                 .debug_selector(|| "sidebar-easels-list".into())
                 .flex_1()
                 .min_h_0()
+                .mx(px(-sidebar::INSET - GLOW_ROOM))
+                .px(px(sidebar::INSET + GLOW_ROOM))
+                .mt(px(-LIST_TOP_ROOM))
+                .pt(px(LIST_TOP_ROOM))
                 .flex()
                 .flex_col()
                 .overflow_y_scroll()
