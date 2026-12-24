@@ -170,6 +170,10 @@ impl Default for Boost {
     }
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
 fn is_solid(opacity: &u16) -> bool {
     *opacity == 100
 }
