@@ -14,43 +14,83 @@ fn boost_without_changes_has_no_css() {
 }
 
 #[test]
-fn boost_tint_is_a_fixed_colour_overlay() {
-    let text = css(|b| b.tint = Tint::new(210.0, 0.4));
+fn boost_colour_and_dark_repaint_the_page_instead_of_covering_it() {
+    let boost = Boost {
+        tint: Tint::new(210.0, 0.4),
+        dark: true,
+        ..Boost::default()
+    };
+    assert_eq!(boost.css_text(), "", "nothing is laid over the page");
+    assert!(boost.is_active());
+    let paint = serde_json::to_value(boost.paint().unwrap()).unwrap();
     assert_eq!(
-        text,
-        "html::after{content:\"\";position:fixed;inset:0;pointer-events:none;z-index:2147483647;background:hsl(210.0 100% 50%);mix-blend-mode:color;opacity:0.40}"
+        paint,
+        json!({
+            "tint": { "hue": 210.0, "strength": 0.4 },
+            "dark": true,
+            "background": null,
+            "text": null,
+            "accents": null,
+            "photos": null,
+        })
     );
+    assert_eq!(Boost::default().paint(), None);
     assert_eq!(Tint::new(10.0, 0.0), None, "the centre is no tint");
     assert_eq!(Tint::new(f64::NAN, 0.5), None);
     assert_eq!(Tint::new(-90.0, 4.0).unwrap().hue, 270.0);
 }
 
 #[test]
-fn boost_dark_inverts_the_page_and_keeps_media_upright() {
-    let text = css(|b| b.dark = true);
-    assert!(text.starts_with("html{filter:invert(1) hue-rotate(180deg) !important}\n"));
-    assert!(text.contains(&format!(
-        "{MEDIA}{{filter:invert(1) hue-rotate(180deg) !important}}"
-    )));
+fn boost_parts_are_painted_apart_and_kept_only_when_changed() {
+    let boost = Boost {
+        text: Shade {
+            tint: Tint::new(120.0, 0.5),
+            ..Shade::default()
+        },
+        photos: Shade {
+            light: 900,
+            saturation: 900,
+            ..Shade::default()
+        },
+        ..Boost::default()
+    };
+    let paint = boost.paint().expect("paint");
+    assert_eq!(
+        (paint.tint, paint.background, paint.accents),
+        (None, None, None)
+    );
+    assert_eq!(paint.text.unwrap().tint, Tint::new(120.0, 0.5));
+    let photos = paint.photos.unwrap();
+    assert_eq!(
+        (photos.light, photos.saturation),
+        (ADJUST_MAX, SATURATION_MAX)
+    );
+    let kept = serde_json::to_value(boost.clone().sanitized()).unwrap();
+    assert!(kept.get("text").is_some() && kept.get("background").is_none());
+    assert_eq!(
+        serde_json::from_value::<Boost>(kept).unwrap(),
+        boost.sanitized()
+    );
+    let old = json!({ "enabled": true, "tint": { "hue": 1.0, "strength": 0.5 } });
     assert!(
-        text.contains(":is(picture,[style*=\"background-image\"]) :is("),
-        "media inside inverted media isn't inverted twice"
+        serde_json::from_value::<Boost>(old)
+            .unwrap()
+            .text
+            .is_plain()
     );
 }
 
 #[test]
-fn boost_adjust_and_dark_share_one_filter() {
+fn boost_adjustments_share_one_filter() {
     let text = css(|b| {
-        b.dark = true;
         b.brightness = 90;
         b.contrast = 120;
         b.saturation = 50;
     });
     assert_eq!(
-        text.lines().next().unwrap(),
-        "html{filter:invert(1) hue-rotate(180deg) brightness(90%) contrast(120%) saturate(50%) !important}"
+        text,
+        "html{filter:brightness(90%) contrast(120%) saturate(50%) !important}"
     );
-    assert_eq!(text.matches("html{filter:").count(), 1);
     assert_eq!(
         css(|b| b.contrast = 110),
         "html{filter:contrast(110%) !important}"
@@ -123,8 +163,7 @@ fn boost_rules_keep_their_order_with_user_code_last() {
         b.case = TextCase::Lowercase;
         b.size = 130;
         b.font = Some("Futura".into());
-        b.tint = Tint::new(0.0, 1.0);
-        b.dark = true;
+        b.contrast = 110;
     });
     let at = |part: &str| {
         text.find(part)
@@ -132,7 +171,6 @@ fn boost_rules_keep_their_order_with_user_code_last() {
     };
     let order = [
         at("html{filter"),
-        at("html::after"),
         at("font-family"),
         at("font-size"),
         at("text-transform"),
@@ -153,6 +191,7 @@ fn boost_turned_off_is_kept_but_has_no_css_or_script() {
         ..Boost::default()
     };
     assert_eq!(boost.css_text(), "");
+    assert_eq!(boost.paint(), None);
     assert_eq!(boost.script_text(), None);
     let mut boosts = Boosts::default();
     assert!(boosts.set("github.com", Some(boost)));
@@ -243,7 +282,7 @@ fn boost_on_a_parent_site_is_the_one_a_subdomain_edits() {
 fn boost_ids_fit_the_engine_rules_and_stay_distinct() {
     let long = format!("{}.example", "a".repeat(60));
     for site in ["github.com", "localhost:3000", long.as_str()] {
-        for id in [style_id(site), script_id(site)] {
+        for id in [style_id(site), paint_id(site), script_id(site)] {
             assert!(id.len() <= 64, "{id}");
             assert!(id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
         }

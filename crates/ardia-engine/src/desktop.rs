@@ -36,6 +36,10 @@ use crate::engine_api::{
     ARDIA_ENGINE_SURFACE_X11, ArdiaEngineWindowSurface, resolve_wayland_shell,
 };
 
+#[cfg(windows)]
+use crate::windows as hidden_windows;
+#[cfg(not(windows))]
+mod hidden_windows;
 mod host_info;
 #[path = "desktop_ops.rs"]
 mod ops;
@@ -163,27 +167,6 @@ fn hidden_parent_of(answer: &Value) -> EngineResult<u64> {
         .ok_or_else(|| {
             EngineError::BadReply(format!("window.hidden answered no hidden parent: {answer}"))
         })
-}
-
-#[cfg(target_os = "windows")]
-use crate::windows::{
-    close_hidden_window_later as unmake_hidden_later, create_hidden_window as make_hidden,
-    destroy_hidden_window as unmake_hidden,
-};
-
-#[cfg(not(target_os = "windows"))]
-fn make_hidden(_frame: Rect) -> EngineResult<u64> {
-    Err(EngineError::Unsupported(NO_HIDDEN_WINDOWS))
-}
-
-#[cfg(not(target_os = "windows"))]
-fn unmake_hidden(_window_handle: u64) -> EngineResult<()> {
-    Ok(())
-}
-
-#[cfg(not(target_os = "windows"))]
-fn unmake_hidden_later(_window_handle: u64) -> EngineResult<()> {
-    Ok(())
 }
 
 pub fn surface_status(status: i32) -> EngineResult<()> {
@@ -649,7 +632,7 @@ impl DesktopTransport for ApiTransport {
     fn create_hidden_window(&self, frame: Rect) -> EngineResult<u64> {
         self.usable()?;
         match self.backend {
-            EngineBackend::Windows => make_hidden(frame),
+            EngineBackend::Windows => hidden_windows::create_hidden_window(frame),
             EngineBackend::Linux => self.make_hidden_parent(),
             _ => Err(EngineError::Unsupported(NO_HIDDEN_WINDOWS)),
         }
@@ -657,7 +640,7 @@ impl DesktopTransport for ApiTransport {
 
     fn destroy_hidden_window(&self, window_handle: u64) -> EngineResult<()> {
         match self.backend {
-            EngineBackend::Windows => unmake_hidden(window_handle),
+            EngineBackend::Windows => hidden_windows::destroy_hidden_window(window_handle),
             EngineBackend::Linux => self.release_hidden_parent(window_handle),
             _ => Ok(()),
         }
@@ -665,7 +648,7 @@ impl DesktopTransport for ApiTransport {
 
     fn close_hidden_window_later(&self, window_handle: u64) -> EngineResult<()> {
         match self.backend {
-            EngineBackend::Windows => unmake_hidden_later(window_handle),
+            EngineBackend::Windows => hidden_windows::close_hidden_window_later(window_handle),
             _ => Ok(()),
         }
     }
@@ -758,6 +741,7 @@ struct DesktopTab {
     pending_frame: Option<Rect>,
     slot_frame: Option<Rect>,
     slot_holes: Vec<PageHole>,
+    slot_radius: f64,
     app_places: bool,
     slot_shown: bool,
     slot_generation: u64,
@@ -1224,6 +1208,10 @@ impl DesktopShared {
                 };
                 event.insert("window".into(), json!(window.get()));
                 named_window = Some(window);
+            } else if event.get("event").and_then(Value::as_str) == Some("devToolsChanged")
+                && let Some(window) = named_tab.and_then(|tab| tab.window)
+            {
+                event.insert("window".into(), json!(window.get()));
             }
             let mut named_profile = None;
             if let Some(profile) = event.remove("profile") {
@@ -1773,10 +1761,13 @@ fn show_args(key: &str, frame: Option<Rect>) -> Value {
     args
 }
 
-fn slot_args(key: &str, frame: Option<Rect>, holes: &[PageHole]) -> Value {
+fn slot_args(key: &str, frame: Option<Rect>, holes: &[PageHole], radius: f64) -> Value {
     let mut args = show_args(key, frame);
     if frame.is_some() {
         args["unit"] = json!("px");
+        if radius.is_finite() && radius > 0.0 {
+            args["radius"] = json!(radius);
+        }
         let cut: Vec<Value> = holes
             .iter()
             .filter(|hole| hole.is_valid())
@@ -2306,7 +2297,7 @@ impl<T: DesktopTransport> DesktopEngine<T> {
             state.tabs.get(&tab).and_then(|entry| {
                 entry
                     .slot_frame
-                    .map(|frame| slot_args(key, Some(frame), &entry.slot_holes))
+                    .map(|frame| slot_args(key, Some(frame), &entry.slot_holes, entry.slot_radius))
                     .or_else(|| entry.frame.map(|frame| show_args(key, Some(frame))))
             })
         };
@@ -2498,11 +2489,12 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
     fn open_extension_view(
         &self,
         window: EngineWindowId,
+        source: EngineTabId,
         url: &str,
         profile: EngineProfileId,
         kind: ExtensionViewKind,
     ) -> EngineResult<Option<EngineTabId>> {
-        self.open_extension_view_op(window, url, profile, kind)
+        self.open_extension_view_op(window, source, url, profile, kind)
     }
 
     fn restore_tab(
@@ -2597,6 +2589,7 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
                 entry.window = Some(window);
                 entry.slot_frame = None;
                 entry.slot_holes.clear();
+                entry.slot_radius = 0.0;
                 entry.app_places = false;
                 entry.invalidate_slot_shown();
             }
@@ -3312,7 +3305,23 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
         frame: Option<Rect>,
         holes: &[PageHole],
     ) -> EngineResult<()> {
+        self.set_rounded_tab_slot(window, tab, frame, holes, 0.0)
+    }
+
+    fn set_rounded_tab_slot(
+        &self,
+        window: EngineWindowId,
+        tab: EngineTabId,
+        frame: Option<Rect>,
+        holes: &[PageHole],
+        radius: f64,
+    ) -> EngineResult<()> {
         self.on_owner()?;
+        let radius = if radius.is_finite() {
+            radius.max(0.0)
+        } else {
+            0.0
+        };
         if frame.is_some_and(|frame| !frame.is_valid() || frame.width <= 0.0 || frame.height <= 0.0)
         {
             return Err(EngineError::bad_argument(
@@ -3330,7 +3339,9 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
                 && entry.slot_shown
                 && entry.slot_frame.is_some()
                 && holes.is_empty()
-                && entry.slot_holes.is_empty();
+                && entry.slot_holes.is_empty()
+                && radius == 0.0
+                && entry.slot_radius == 0.0;
             let key = entry.key.clone();
             let generation = entry.slot_generation;
             let native = state.window(window)?.native;
@@ -3342,7 +3353,7 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
             }
             (key, native, generation)
         };
-        let answer = self.sync("tab.show", slot_args(&key, frame, holes), native)?;
+        let answer = self.sync("tab.show", slot_args(&key, frame, holes, radius), native)?;
         acknowledged("tab.show", &answer)?;
         let mut state = self.shared.state.lock();
         if let Some(entry) = state
@@ -3356,9 +3367,11 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
                     entry.slot_shown = true;
                 }
                 entry.slot_holes = holes.to_vec();
+                entry.slot_radius = radius;
             } else {
                 entry.invalidate_slot_shown();
                 entry.slot_holes = Vec::new();
+                entry.slot_radius = 0.0;
             }
         }
         if frame.is_none()
@@ -4082,7 +4095,7 @@ mod tests {
         };
         assert_eq!(
             shows(),
-            frames.map(|(tab, frame)| slot_args(&key_of(&engine, tab), Some(frame), &[]))
+            frames.map(|(tab, frame)| slot_args(&key_of(&engine, tab), Some(frame), &[], 0.0))
         );
         assert_eq!(shows()[0]["unit"], json!("px"));
         assert!(shows()[0].get("holes").is_none());
@@ -4237,6 +4250,73 @@ mod tests {
             before + 2,
             "without holes the app moves the page itself again"
         );
+    }
+
+    #[test]
+    fn a_rounded_page_slot_sends_its_corner_radius_and_keeps_it_when_moved() {
+        let (engine, host, window, profile) = desktop();
+        *host.linux.lock() = true;
+        *host.v2.lock() = true;
+        host.replies
+            .lock()
+            .insert("tab.op:".into(), json!({ "handle": "4660" }));
+        let tab = open(&engine, window, profile, true);
+        let shows = || {
+            host.calls
+                .lock()
+                .iter()
+                .filter(|(verb, _, _)| verb == "tab.show")
+                .map(|(_, args, _)| args.clone())
+                .collect::<Vec<_>>()
+        };
+        engine
+            .set_rounded_tab_slot(
+                window,
+                tab,
+                Some(Rect::new(0.0, 0.0, 800.0, 600.0)),
+                &[],
+                15.0,
+            )
+            .unwrap();
+        assert_eq!(shows().last().unwrap()["radius"], json!(15.0));
+        engine.native_view_handle(tab).unwrap();
+        let before = shows().len();
+        engine
+            .set_rounded_tab_slot(
+                window,
+                tab,
+                Some(Rect::new(8.0, 0.0, 792.0, 600.0)),
+                &[],
+                15.0,
+            )
+            .unwrap();
+        assert_eq!(
+            shows().len(),
+            before + 1,
+            "the corners are cut relative to the page, so a moved page needs them again"
+        );
+        engine
+            .set_rounded_tab_slot(
+                window,
+                tab,
+                Some(Rect::new(8.0, 0.0, 792.0, 600.0)),
+                &[],
+                0.0,
+            )
+            .unwrap();
+        let squared = shows();
+        assert_eq!(squared.len(), before + 2, "squaring the corners is sent");
+        assert!(squared.last().unwrap().get("radius").is_none());
+        engine
+            .set_rounded_tab_slot(
+                window,
+                tab,
+                Some(Rect::new(8.0, 0.0, 792.0, 600.0)),
+                &[],
+                f64::NAN,
+            )
+            .unwrap();
+        assert!(shows().last().unwrap().get("radius").is_none());
     }
 
     #[test]
@@ -4738,6 +4818,7 @@ mod tests {
         assert_eq!(
             events.drain(),
             [EngineEvent::OpenUrls {
+                activation: Default::default(),
                 urls: vec![
                     "https://ardia.dev/".to_owned(),
                     "file:///C:/Users/a/page.html".to_owned()
@@ -4758,6 +4839,7 @@ mod tests {
             [
                 EngineEvent::WindowRequested,
                 EngineEvent::OpenUrls {
+                    activation: Default::default(),
                     urls: vec!["https://ardia.dev/".to_owned()],
                     sender: None,
                 },

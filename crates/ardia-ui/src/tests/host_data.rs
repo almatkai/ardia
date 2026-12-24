@@ -6,7 +6,7 @@ use ardia_state::windows::{Popover, WindowKind};
 use gpui::{TestAppContext, VisualTestContext};
 
 use super::support::settings_window;
-use super::support::{AnyWindow, Browser, OpenWindow};
+use super::support::{AnyWindow, Browser, InWindow, OpenWindow};
 use crate::host_data::{
     CastDevice, CastDeviceKind, CastDeviceState, CastPanel, ExtensionItem, ExtensionPopupView,
     StageState, SyncFolderState, SyncStatus,
@@ -243,6 +243,34 @@ fn an_extension_popup_cuts_no_page_hole_until_it_is_sized_and_shown(cx: &mut Tes
 }
 
 #[gpui::test]
+fn a_placed_page_tells_the_host_the_card_corners_it_sits_in(cx: &mut TestAppContext) {
+    let browser = Browser::open_with(cx, |host| host.enable_page_slots());
+    browser.redraw(cx);
+    cx.run_until_parked();
+    let (radius, toolbar) = browser.view(cx, |view| {
+        let layout = view.layout.unwrap();
+        (layout.frame.radius, layout.toolbar)
+    });
+    let scale = cx.in_window(browser.handle.into(), |_, window, _| window.scale_factor());
+    let radii = browser.host.measured_page_radii();
+    let slots = browser.host.measured_page_slots();
+    assert!(!slots.is_empty(), "the page takes a slot");
+    if radius > 0.0 && toolbar <= 0.0 {
+        let wanted = f64::from(radius * scale).round();
+        assert_eq!(
+            radii,
+            slots
+                .iter()
+                .map(|(tab, _)| (tab.clone(), wanted))
+                .collect::<Vec<_>>(),
+            "every placed page is rounded like the card it sits in"
+        );
+    } else {
+        assert!(radii.is_empty(), "a square card keeps its page square");
+    }
+}
+
+#[gpui::test]
 fn an_extension_popup_waits_for_its_size_and_closes_on_escape(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     let popup = |sized| ExtensionPopupView {
@@ -319,6 +347,42 @@ fn the_cast_picker_matches_the_old_one(cx: &mut TestAppContext) {
     cx.run_until_parked();
     browser.redraw(cx);
     assert!(browser.bounds(cx, "cast-network-settings").is_some());
+}
+
+#[gpui::test]
+fn the_cast_search_message_wraps_between_the_spinner_and_the_panel_inset(cx: &mut TestAppContext) {
+    use ardia_theme::layout::panel;
+    use ardia_theme::tokens::{TypeSize, space};
+    use gpui::px;
+
+    let browser = Browser::open(cx);
+    let tab = browser.active();
+    let mut panel = cast_panel(&tab, vec![]);
+    panel.header = "Cast www.youtube.com".into();
+    browser.host.set_cast_panel(tab.clone(), Some(panel));
+    show(&browser, cx, Some(Popover::Cast(tab, 7)));
+    let card = browser.drawn(cx, "cast-popover");
+    let row = browser.drawn(cx, "cast-looking");
+    let spinner = browser.drawn(cx, "cast-looking-spinner");
+    let message = browser.drawn(cx, "cast-looking-message");
+    let hint = browser.drawn(cx, "cast-looking-hint");
+    let done = browser.drawn(cx, "cast-done");
+    assert!((message.left() - card.left() - px(panel::TEXT_COLUMN)).abs() <= px(1.));
+    assert!((spinner.center().y - message.center().y).abs() <= px(0.5));
+    assert!(spinner.right() + px(panel::ICON_GAP) <= message.left() + px(0.5));
+    assert_eq!(message.left(), hint.left());
+    for line in [message, hint] {
+        assert!(line.right() <= card.right() - px(panel::INSET) + px(0.5));
+    }
+    assert!(hint.top() >= message.bottom() + px(space::XS) - px(0.5));
+    let line = px(TypeSize::Small.line_height());
+    assert!(
+        [line, line * 2.]
+            .iter()
+            .any(|h| (hint.size.height - *h).abs() <= px(1.)),
+        "the network hint needs one or two full lines: {hint:?}"
+    );
+    assert!(hint.bottom() <= row.bottom() && row.bottom() < done.top());
 }
 
 #[gpui::test]
@@ -927,6 +991,7 @@ fn an_open_tab_menu_follows_new_send_targets(cx: &mut TestAppContext) {
             id: "P".into(),
             name: "Phone".into(),
             kind: DeviceKind::Phone,
+            os: None,
         }],
     );
     browser.host.set_sync_status(status);
@@ -961,6 +1026,7 @@ fn a_recent_device_tab_opens_through_the_checked_sync_action(cx: &mut TestAppCon
             device_id: "D".into(),
             name: "Phone".into(),
             kind: DeviceKind::Phone,
+            os: None,
             tabs: vec![RemoteTab {
                 url: "file:///etc/hosts".into(),
                 title: "Hosts".into(),
@@ -1020,6 +1086,7 @@ fn a_recent_device_tab_asks_for_the_profile_its_menu_showed(cx: &mut TestAppCont
         device_id: "D".into(),
         name: "Phone".into(),
         kind: DeviceKind::Phone,
+        os: None,
         tabs: vec![RemoteTab {
             url: "https://example.com/synced".into(),
             title: "Synced".into(),
@@ -1091,4 +1158,37 @@ fn a_recent_device_tab_asks_for_the_profile_its_menu_showed(cx: &mut TestAppCont
         )],
         "the click asks for the profile whose devices the menu listed, not the one the window shows now"
     );
+}
+
+#[gpui::test]
+fn the_cast_sources_menu_hangs_below_its_button(cx: &mut TestAppContext) {
+    for (width, layout) in [(1280.0, "sidebar"), (700.0, "sidebar"), (1280.0, "top")] {
+        let browser = Browser::open(cx);
+        browser.patch(cx, SettingsPatch::new().set("tabLayout", layout));
+        cx.simulate_window_resize(
+            browser.handle.into(),
+            gpui::size(gpui::px(width), gpui::px(800.0)),
+        );
+        let tab = browser.active();
+        browser
+            .host
+            .set_cast_panel(tab.clone(), Some(cast_panel(&tab, vec![sink("tv", 2 | 4)])));
+        show(&browser, cx, Some(Popover::Cast(tab, 7)));
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(400));
+        browser.redraw(cx);
+        let button = browser.drawn(cx, "cast-sources");
+        browser.click(cx, "cast-sources");
+        browser.redraw(cx);
+        let menu = browser.drawn(cx, "context-menu");
+        let case = format!("{width} pt window, {layout} tabs");
+        assert!(
+            menu.top() >= button.bottom() && menu.top() <= button.bottom() + gpui::px(8.),
+            "{case}: the Sources menu {menu:?} hangs below its button {button:?}"
+        );
+        assert!(
+            menu.left() < button.right() && menu.right() > button.left(),
+            "{case}: the Sources menu {menu:?} sits under its button {button:?}"
+        );
+    }
 }

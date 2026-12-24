@@ -1,13 +1,11 @@
 use std::time::Duration;
 
-use gpui::{
-    Animation, AnimationExt, AnyElement, Hsla, IntoElement, ParentElement, Styled, div, relative,
-};
+use gpui::{AnyElement, Hsla, IntoElement, ParentElement, Styled, div, relative};
 
 use crate::look::Palette;
+use crate::primitives::ambient;
 use crate::scale::px;
 use crate::settings::mini_window::{CARD_INNER_RADIUS, Look};
-use crate::settings::strip_mode_previews::{still, still_probe};
 
 pub const LOOP: Duration = Duration::from_millis(4000);
 pub const SWITCH_AT: [f32; 2] = [0.2, 0.7];
@@ -26,7 +24,7 @@ const RADIUS: f32 = 5.;
 const PAGE_LINES: [f32; 4] = [0.85, 0.6, 0.75, 0.5];
 const LINE: f32 = 4.;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Colors {
     first_theme: Hsla,
     second_theme: Hsla,
@@ -160,20 +158,38 @@ fn scene(c: Colors, shared: bool, mix: f32) -> gpui::Div {
         )
 }
 
-pub fn preview(p: &Palette, shared: bool) -> AnyElement {
-    let c = colors(p);
-    let body = div().relative().size_full().child(still_probe());
-    if still() {
-        return body.child(scene(c, shared, 1.)).into_any_element();
+#[derive(Clone, Copy, PartialEq)]
+struct Playing {
+    colors: Colors,
+    shared: bool,
+}
+
+fn loop_id(shared: bool) -> &'static str {
+    if shared {
+        "space-look-shared"
+    } else {
+        "space-look-own"
     }
-    body.with_animation(
-        if shared {
-            "space-look-shared"
-        } else {
-            "space-look-own"
-        },
-        Animation::new(LOOP).repeat(),
-        move |this, t| this.child(scene(c, shared, second_profile(t))),
+}
+
+fn draw_playing(playing: &Playing, window: &mut gpui::Window, cx: &mut gpui::App) -> AnyElement {
+    let mix = if cx.reduce_motion() {
+        1.
+    } else {
+        let elapsed = ambient::looping(loop_id(playing.shared), None, window, cx);
+        second_profile(ambient::phase(elapsed, LOOP))
+    };
+    scene(playing.colors, playing.shared, mix).into_any_element()
+}
+
+pub fn preview(p: &Palette, shared: bool) -> AnyElement {
+    let colors = colors(p);
+    let style = gpui::StyleRefinement::default().relative().size_full();
+    ambient::isolated(
+        loop_id(shared),
+        style,
+        Playing { colors, shared },
+        draw_playing,
     )
     .into_any_element()
 }

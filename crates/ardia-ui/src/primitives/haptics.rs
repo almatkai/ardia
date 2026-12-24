@@ -11,6 +11,7 @@ thread_local! {
     static REORDER_ON: Cell<bool> = const { Cell::new(true) };
     static PERFORMER: Cell<Option<fn()>> = const { Cell::new(None) };
     static TICKS: Cell<usize> = const { Cell::new(0) };
+    static SPACE_SWITCHES: Cell<usize> = const { Cell::new(0) };
     static WALL_PERFORMER: Cell<Option<fn(Wall)>> = const { Cell::new(None) };
     static WALLS: std::cell::RefCell<Vec<Wall>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -57,6 +58,17 @@ pub fn reorder_tick() {
         return;
     }
     TICKS.with(|cell| cell.set(cell.get() + 1));
+    if let Some(perform) = PERFORMER.with(Cell::get) {
+        perform();
+    }
+}
+
+pub fn space_switch_ticks() -> usize {
+    SPACE_SWITCHES.with(Cell::get)
+}
+
+pub fn space_switch_tick() {
+    SPACE_SWITCHES.with(|cell| cell.set(cell.get() + 1));
     if let Some(perform) = PERFORMER.with(Cell::get) {
         perform();
     }

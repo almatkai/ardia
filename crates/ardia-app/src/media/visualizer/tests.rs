@@ -316,9 +316,9 @@ fn spectrum_hands_over_players_the_page_keeps_out_of_its_document() {
             assert!(params["executionContextId"].is_i64());
             Ok(json!({"object": {"objectId": "ours"}}))
         });
-    let found = report.clone();
+    let found = report;
     let adopts = Arc::new(AtomicUsize::new(0));
-    let adopted = adopts.clone();
+    let adopted = adopts;
     world
         .engine
         .set_devtools_handler("Runtime.callFunctionOn", move |_, params| {

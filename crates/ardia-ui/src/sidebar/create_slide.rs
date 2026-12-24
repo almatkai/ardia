@@ -3,8 +3,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{
-    GLOW_ROOM, PAGE_SNAPSHOTS, TILES_TO_LIST, drag, folders, grid_height, model, page, page_active,
-    pinned_shown, sidebar_inner_width, sidebar_top_gap, tile_grid, top_apps_fit,
+    GLOW_ROOM, TILES_TO_LIST, drag, folders, grid_height, model, page, page_active, pinned_shown,
+    sidebar_inner_width, sidebar_top_gap, tile_grid, top_apps_fit,
 };
 use crate::scale::px;
 use crate::window::chrome::Chrome;
@@ -424,6 +424,7 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
     let look = c.look.of_profile(c.state, &draft.original);
     let c = &Chrome {
         drag_source: Default::default(),
+        memo: Default::default(),
         sections: &sections,
         look: look.ink(),
         p: &look.ink().p,
@@ -435,13 +436,14 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
         let look = c.look.of_profile(c.state, profile);
         let chrome = Chrome {
             drag_source: Default::default(),
+            memo: Default::default(),
             sections: &sections,
             look: look.ink(),
             p: &look.ink().p,
             active: page_active(c, profile),
             ..*c
         };
-        page(&chrome, profile, page_height, !draft.person)
+        page(&chrome, profile, page_height, !draft.person, None)
     } else {
         draft.view.clone().into_any_element()
     };
@@ -460,8 +462,6 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
     } else {
         0.0
     };
-    PAGE_SNAPSHOTS
-        .with(|m| crate::window::forget::forget_in(&mut *m.borrow_mut(), c.window.id.as_str()));
     div()
         .id("sidebar-pages")
         .debug_selector(|| "sidebar-pages".into())
@@ -481,7 +481,7 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
                 .left(px(-draft.progress * width))
                 .w(px(width))
                 .px(px(sidebar::INSET))
-                .child(page(c, &draft.original, page_height, anchored)),
+                .child(page(c, &draft.original, page_height, anchored, None)),
         )
         .child(
             div()
