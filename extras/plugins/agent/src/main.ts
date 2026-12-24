@@ -1,5 +1,6 @@
 import { command, notify, toggleDock } from "ardia/chrome";
 import { fired } from "ardia/shortcuts";
+import { wireCommands } from "./commands.ts";
 import { agent, maker, startRuntime } from "./runtime.ts";
 
 startRuntime();
@@ -22,5 +23,4 @@ export function runCommand(id: string): void {
   }
 }
 
-command.on((event: { command: string }) => runCommand(event.command));
-fired.on((event: { command: string }) => runCommand(event.command));
+wireCommands({ command, fired }, runCommand);

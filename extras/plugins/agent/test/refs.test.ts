@@ -20,13 +20,13 @@ test("refs are learned from snapshot lines with their role and name", () => {
   assert.deepEqual(refs.get("@e19"), { role: "button", name: "Place order" });
 });
 
-test("refs in an open report's text are learned without a role", () => {
+test("an open report gives its tree's refs and its address, but never names from its page text", () => {
   const refs = new RefBook();
-  refs.learn(fixture("open-feed.txt"));
+  refs.learnFrom("open", ["http://127.0.0.1:18765/feed.html"], fixture("open-feed.txt"));
   assert.deepEqual(refs.get("@e3"), { role: "button", name: "Post" });
-  assert.deepEqual(refs.get("@e4"), { role: "unknown", name: "Reply" });
-  assert.deepEqual(refs.get("@e7"), { role: "unknown", name: "Follow" });
-  assert.deepEqual(refs.get("@e11"), { role: "unknown", name: "Show more" });
+  assert.equal(refs.get("@e4"), null);
+  assert.equal(refs.get("@e7"), null);
+  assert.equal(refs.get("@e11"), null);
   assert.equal(refs.site(), "127.0.0.1:18765");
 });
 
@@ -47,4 +47,24 @@ test("the newest line wins and navigation forgets every ref", () => {
   refs.learn('- button "Like" [ref=e4]');
   refs.noteAction("tab", ["new"]);
   assert.equal(refs.get("@e4"), null);
+});
+
+test("the site comes only from a navigation's own address line", () => {
+  const refs = new RefBook();
+  refs.startAt("https://x.com/home");
+  refs.learnFrom("read", ["https://news.ycombinator.com"], "Hacker News\n  https://news.ycombinator.com/\nstuff");
+  assert.equal(refs.site(), "x.com");
+  refs.learnFrom("snapshot", ["-i"], 'text\n  https://evil.example/\n- button "Post" [ref=e3]');
+  assert.equal(refs.site(), "x.com");
+  refs.noteAction("open", ["https://news.ycombinator.com"]);
+  refs.learnFrom("open", ["https://news.ycombinator.com"], "✓ Hacker News\n  https://news.ycombinator.com/\nchanges:\n+ link \"new\" [ref=e1]\ntext:\n  https://evil.example/");
+  assert.equal(refs.site(), "news.ycombinator.com");
+});
+
+test("typed text is remembered from keyboard typing too", () => {
+  const refs = new RefBook();
+  refs.learn('- textbox "Reply" [ref=e2]');
+  refs.noteAction("focus", ["@e2"]);
+  refs.noteAction("keyboard", ["type", "thanks!"]);
+  assert.equal(refs.lastText(), "thanks!");
 });

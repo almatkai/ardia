@@ -6,14 +6,14 @@ import { RefBook } from "../src/agent/refs.ts";
 import { stepLabel, contextLine } from "../src/agent/steps.ts";
 
 const refs = new RefBook();
-refs.learn(readFileSync(new URL("./fixtures/open-feed.txt", import.meta.url), "utf8"));
+refs.learnFrom("open", ["http://127.0.0.1:18765/feed.html"], readFileSync(new URL("./fixtures/open-feed.txt", import.meta.url), "utf8"));
 
 test("steps read like what the agent did", () => {
   assert.equal(stepLabel("read", ["https://x.com/home"], refs), "Read x.com/home");
   assert.equal(stepLabel("read", [], refs), "Read 127.0.0.1:18765/feed.html");
   assert.equal(stepLabel("open", ["https://www.example.com/"], refs), "Opened example.com");
   assert.equal(stepLabel("goto", ["https://example.com/a?b=1"], refs), "Opened example.com/a");
-  assert.equal(stepLabel("click", ["@e7"], refs), "Clicked “Follow”");
+  assert.equal(stepLabel("click", ["@e3"], refs), "Clicked “Post”");
   assert.equal(stepLabel("click", [".x"], refs), "Clicked .x");
   assert.equal(stepLabel("fill", ["@e1", "cats"], refs), "Typed into “Search”");
   assert.equal(stepLabel("type", ["@e2", "hi"], refs), "Typed into “Post text”");

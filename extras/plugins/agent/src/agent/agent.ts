@@ -379,7 +379,7 @@ export class Agent {
       this.updateStep(call.step, (step) => ({ ...step, state: event.isError ? "failed" : "done", detail: stepDetail(call.command, call.args, event.text) }));
       if (!event.isError) {
         this.refs.noteAction(call.command, call.args);
-        this.refs.learn(event.text);
+        this.refs.learnFrom(call.command, call.args, event.text);
       }
     }
   }

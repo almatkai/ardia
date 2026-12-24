@@ -26,6 +26,17 @@ const CLICKS = new Set(["click", "dblclick"]);
 const KEYS = new Set(["press", "keyboard", "keydown", "keyup"]);
 const PRESSABLE_ROLES = new Set(["button", "link", "menuitem", "menuitemcheckbox", "menuitemradio", "tab", "option", "unknown"]);
 const SEARCH_ROLES = new Set(["searchbox", "combobox"]);
+const TEXT_ROLES = new Set(["textbox", "searchbox", "combobox", "textarea"]);
+const READ_FLAGS = new Set([
+  "-i", "-d", "--interactive", "--compact", "--depth", "--json", "--full", "--max-chars", "--max-output", "--timeout", "--wait-until",
+  "--links", "--read", "--no-text", "--text", "--limit", "--within", "--count", "--all", "--fields", "--field", "--format", "--full-urls",
+  "--urls", "--nth", "--exact", "--role", "--name", "--selector", "-s", "--scroll", "--with-snapshot", "--no-changes", "--quiet", "--value",
+  "--new-tab", "--collapsed", "--deep", "--flat", "--top", "--label", "--delay", "--button", "--region", "--index", "--item", "--row",
+  "--column", "--match", "--regex", "--raw",
+]);
+const ACT_FLAGS = new Set(["-i", "-d", "--interactive", "--compact", "--depth", "--json", "--full", "--max-chars", "--max-output", "--timeout", "--with-snapshot", "--no-changes", "--quiet", "--delay", "--button"]);
+const ASK_FLAGS = new Set(["--here", "--position"]);
+const SPACE = /^(?:space|spacebar| )$/i;
 
 const ALWAYS_ASK: Record<string, string> = {
   download: "Downloads a file to this computer.",
@@ -42,8 +53,10 @@ const ALWAYS_ASK: Record<string, string> = {
 
 const IRREVERSIBLE_STEMS = [
   "send", "post", "publish", "reply", "tweet", "repost", "retweet", "share", "comment", "buy", "purchase", "pay", "order", "checkout",
-  "subscribe", "unsubscribe", "delete", "remove", "archive", "transfer", "confirm", "submit",
+  "subscri", "unsubscri", "delet", "remove", "archive", "transfer", "confirm", "submit", "merge", "authori", "allow", "grant", "unfollow",
+  "block", "leave", "accept", "approve",
   "отправ", "опубликов", "ответ", "поделит", "купи", "покуп", "оплат", "заказ", "оформ", "подпис", "отпис", "удал", "архив", "перев", "подтверд",
+  "разреш", "принять", "прими", "заблок", "покину", "одобр",
 ];
 
 const SEARCH_NAME = /search|find|поиск|найти/i;
@@ -80,21 +93,57 @@ function positional(args: string[]): string[] {
   return args.filter((arg) => !arg.startsWith("-"));
 }
 
+function flagName(arg: string): string | null {
+  if (!arg.startsWith("-") || /^-\d/.test(arg)) return null;
+  const at = arg.indexOf("=");
+  return at > 0 ? arg.slice(0, at) : arg;
+}
+
+function flagsOf(args: string[]): string[] {
+  return args.map(flagName).filter((name): name is string => name !== null);
+}
+
 function enterVerdict(refs: RefBook, site: string, field: string | null): Verdict {
   const ref = field ? refs.get(field) : null;
   if (isSearchField(ref)) return allow;
   return ask(site, describe(ref, field ?? "the focused field"), refs.lastText(), "Pressing Enter here may send what was typed.");
 }
 
+function spaceVerdict(refs: RefBook, site: string, field: string | null): Verdict {
+  const ref = field ? refs.get(field) : null;
+  if (ref && TEXT_ROLES.has(ref.role)) return allow;
+  return ask(site, describe(ref, field ?? "the focused element"), null, "Pressing Space here may click it.");
+}
+
+function judgeKeys(verb: string, args: string[], refs: RefBook, site: string): Verdict {
+  const words = positional(args);
+  if (verb === "keyboard") {
+    const [sub = "", ...rest] = words;
+    if (sub === "type" || sub === "inserttext") return ENTER.test(rest.join(" ")) ? enterVerdict(refs, site, refs.lastField()) : allow;
+    return keyVerdict(rest, null, refs, site);
+  }
+  const target = words.length >= 2 ? words[0]! : null;
+  return keyVerdict(target ? words.slice(1) : words, target, refs, site);
+}
+
+function keyVerdict(keys: string[], target: string | null, refs: RefBook, site: string): Verdict {
+  if (target) {
+    const clicked = judgeTargeted("click", [target], refs, site);
+    if (clicked.kind !== "allow") return clicked;
+  }
+  const field = target ?? refs.lastField();
+  if (keys.some((key) => ENTER.test(key))) return enterVerdict(refs, site, field);
+  if (keys.some((key) => SPACE.test(key))) return spaceVerdict(refs, site, field);
+  return allow;
+}
+
 function judgeReading(verb: string, args: string[], site: string): Verdict {
   if (verb === "open") {
-    if (args.includes("--init-script")) return deny("open --init-script runs code in the page, which the Agent may not do.");
-    if (args.includes("--here")) {
+    if (flagsOf(args).includes("--here")) {
       const url = positional(args)[0] ?? "a new page";
       return ask(site, `your tab → ${url}`, null, "Opens a page in the tab you're using, replacing what's there.");
     }
   }
-  if (verb === "wait" && args.includes("--fn")) return deny("wait --fn runs code in the page, which the Agent may not do.");
   if (verb === "screenshot" && positional(args).some((arg) => !refOf(arg) && IMAGE_PATH.test(arg))) {
     return deny("screenshot may not save to a file; leave the path out and the image comes back to you.");
   }
@@ -102,13 +151,18 @@ function judgeReading(verb: string, args: string[], site: string): Verdict {
 }
 
 function judgeTargeted(verb: string, args: string[], refs: RefBook, site: string): Verdict {
-  if (args.includes("--position")) return ask(site, "a spot on the page", null, "Clicks a spot Ardios can't name.");
+  const flags = flagsOf(args);
+  if (flags.includes("--position")) return ask(site, "a spot on the page", null, "Clicks a spot Ardios can't name.");
   const raw = positional(args)[0];
+  if (flags.some((flag) => !ACT_FLAGS.has(flag))) return ask(site, describe(null, raw ?? "the focused element"), refs.lastText(), "It finds its target by a flag Ardios can't check, so it asks first.");
   const target = refOf(raw);
   const ref = target ? refs.get(target) : null;
   if (!ref) return ask(site, describe(null, raw ?? "the focused element"), refs.lastText(), "Ardios can't tell what this is, so it asks first.");
-  if (CLICKS.has(verb) && PRESSABLE_ROLES.has(ref.role) && looksIrreversible(ref.name)) {
+  if (CLICKS.has(verb) && looksIrreversible(ref.name)) {
     return ask(site, describe(ref, raw!), refs.lastText(), "Clicking it may post, send, buy or delete something.");
+  }
+  if (CLICKS.has(verb) && PRESSABLE_ROLES.has(ref.role) && !ref.name.trim()) {
+    return ask(site, describe(ref, raw!), refs.lastText(), "It has no name, so Ardios can't tell what clicking it does.");
   }
   if (verb === "type" && ENTER.test(args.slice(1).join(" ")) && !isSearchField(ref)) {
     return ask(site, describe(ref, raw!), args.slice(1).join(" ").trim() || null, "Pressing Enter here may send what was typed.");
@@ -127,6 +181,8 @@ export function judge(call: Call, refs: RefBook, site: string): Verdict {
   const verb = ALIASES[first] ?? first;
   const args = [...lead, ...call.args];
   if (!verb) return deny("An empty command isn't allowed.");
+  const refused = flagsOf(args).find((flag) => !READ_FLAGS.has(flag) && !ASK_FLAGS.has(flag));
+  if (refused) return deny(`${refused} isn't allowed for the Agent.`);
   if (READING.has(verb)) return judgeReading(verb, args, site);
   if (verb === "tab") {
     const sub = args[0];
@@ -142,7 +198,7 @@ export function judge(call: Call, refs: RefBook, site: string): Verdict {
     return deny(`dialog ${args[0] ?? ""} isn't allowed for the Agent.`);
   }
   if (verb in ALWAYS_ASK) return ask(site, `${verb} ${positional(args).join(" ")}`.trim(), null, ALWAYS_ASK[verb]!);
-  if (KEYS.has(verb)) return ENTER.test(args.join(" ")) ? enterVerdict(refs, site, refs.lastField()) : allow;
+  if (KEYS.has(verb)) return judgeKeys(verb, args, refs, site);
   if (TARGETED.has(verb)) return judgeTargeted(verb, args, refs, site);
   return deny(`${first} isn't allowed for the Agent.`);
 }
