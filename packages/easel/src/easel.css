@@ -97,7 +97,7 @@ body {
 
 .card .thumbnail {
   display: grid;
-  place-items: center;
+  grid-template: 100% / 100%;
   aspect-ratio: 16 / 10;
   margin-bottom: 8px;
   overflow: hidden;
