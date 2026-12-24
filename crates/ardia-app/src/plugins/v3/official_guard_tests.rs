@@ -262,6 +262,7 @@ fn shown(name: &str) -> OfficialPlugin {
         version: None,
         update: None,
         example: None,
+        installs_off: false,
     }
 }
 

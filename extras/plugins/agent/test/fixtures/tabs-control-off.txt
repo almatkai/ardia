@@ -1,0 +1,1 @@
+ardia: Ardia isn't running, or Command Line isn't installed (Settings › Plugins). (hello failed: Control is off.)

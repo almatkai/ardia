@@ -16,6 +16,7 @@ fn plugins_host(host: &MockUiHost) {
             version: Some("0.9.0".into()),
             update: None,
             example: Some("ardia tabs".into()),
+            installs_off: false,
         }]),
         None,
     );
@@ -210,6 +211,7 @@ pub(super) fn shoot_plugin_chrome_slots_and_docks() {
                     title: name.into(),
                     owner: "shots".into(),
                     view: view.into(),
+                    starts_hidden: false,
                 },
                 cx,
             )

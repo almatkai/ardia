@@ -62,7 +62,14 @@ pub const PERSON_ICONS: [&str; 15] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageKind {
     Space,
+    FirstSpace,
     Person,
+}
+
+impl PageKind {
+    pub fn cancellable(self) -> bool {
+        self != PageKind::FirstSpace
+    }
 }
 
 pub struct Copy {
@@ -80,6 +87,12 @@ pub fn copy(kind: PageKind) -> Copy {
             placeholder: "Space name",
             confirm: "Create Space",
         },
+        PageKind::FirstSpace => Copy {
+            title: "Create Your First Space",
+            subtitle: "Spaces keep your tabs apart. Name the one you start in, and add more anytime.",
+            placeholder: "Space name",
+            confirm: "Create Space",
+        },
         PageKind::Person => Copy {
             title: "Create a Profile",
             subtitle: "A separate person, with their own logins and Favorites.",
@@ -91,7 +104,7 @@ pub fn copy(kind: PageKind) -> Copy {
 
 pub fn icons(kind: PageKind) -> &'static [&'static str] {
     match kind {
-        PageKind::Space => &SPACE_ICONS,
+        PageKind::Space | PageKind::FirstSpace => &SPACE_ICONS,
         PageKind::Person => &PERSON_ICONS,
     }
 }
@@ -168,7 +181,7 @@ pub fn render(
     let name_row = div()
         .flex_none()
         .h(px(ardia_theme::layout::sidebar::row_height()))
-        .rounded(px(radius::tile()))
+        .rounded(px(radius::control()))
         .bg(p.field)
         .border(px(1.))
         .border_color(p.field_border)
@@ -200,7 +213,7 @@ pub fn render(
                 .a11y_raw(Role::Button, SharedString::from(emoji))
                 .w(px(cell))
                 .h(px(CHOICE_SIZE))
-                .rounded(px(radius::tile()))
+                .rounded(px(radius::control()))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -233,7 +246,7 @@ pub fn render(
                 .a11y_raw(Role::Button, crate::i18n::t("More Icons"))
                 .w(px(cell))
                 .h(px(CHOICE_SIZE))
-                .rounded(px(radius::tile()))
+                .rounded(px(radius::control()))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -272,7 +285,7 @@ pub fn render(
                 .flex_none()
                 .h(px(PERSON_ROW))
                 .px(px(space::S))
-                .rounded(px(radius::tile()))
+                .rounded(px(radius::control()))
                 .flex()
                 .items_center()
                 .gap(px(space::S))
@@ -443,7 +456,7 @@ pub fn render(
                     PushButton::new("create-customize-theme", "Customize Theme…", p)
                         .icon(crate::primitives::icons::Icon::Sliders)
                         .height(ardia_theme::layout::sidebar::row_height())
-                        .corner(radius::tile())
+                        .corner(radius::control())
                         .on_click(
                             cx.listener(|layer, _, window, cx| layer.customize_theme(window, cx)),
                         ),
@@ -465,7 +478,7 @@ pub fn render(
                     PushButton::new("create-confirm", words.confirm, p)
                         .kind(ButtonKind::Primary)
                         .height(ardia_theme::layout::sidebar::row_height())
-                        .corner(radius::tile())
+                        .corner(radius::control())
                         .disabled(
                             typed.trim().is_empty()
                                 || (kind == PageKind::Space && selected.is_none()),
@@ -475,19 +488,21 @@ pub fn render(
                         ),
                 ),
         )
-        .child(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .debug_selector(|| "create-cancel".into())
-                .child(
-                    PushButton::new("create-cancel", "Cancel", p)
-                        .height(ardia_theme::layout::sidebar::row_height())
-                        .corner(radius::tile())
-                        .on_click(cx.listener(|layer, _, _, cx| layer.close(cx))),
-                ),
-        );
+        .when(kind.cancellable(), |this| {
+            this.child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .debug_selector(|| "create-cancel".into())
+                    .child(
+                        PushButton::new("create-cancel", "Cancel", p)
+                            .height(ardia_theme::layout::sidebar::row_height())
+                            .corner(radius::control())
+                            .on_click(cx.listener(|layer, _, _, cx| layer.close(cx))),
+                    ),
+            )
+        });
 
     let page = div()
         .id("create-page")
@@ -589,5 +604,8 @@ mod tests {
         assert_ne!(icons(PageKind::Space), icons(PageKind::Person));
         assert_eq!(copy(PageKind::Space).confirm, "Create Space");
         assert_eq!(copy(PageKind::Person).confirm, "Create Profile");
+        assert_eq!(icons(PageKind::FirstSpace), icons(PageKind::Space));
+        assert!(!PageKind::FirstSpace.cancellable());
+        assert!(PageKind::Space.cancellable() && PageKind::Person.cancellable());
     }
 }

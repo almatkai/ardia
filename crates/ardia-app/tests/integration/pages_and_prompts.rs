@@ -707,6 +707,30 @@ fn history_and_bookmarks_open_from_the_menu_without_duplicates() {
 }
 
 #[test]
+fn easels_open_a_new_board_each_time_and_one_list() {
+    let h = Harness::new("pages");
+    let window = h.window();
+    h.open(&window, "https://a.example/");
+    let active = || {
+        h.pump();
+        let state = h.state();
+        let tab = state.active_tab(window.as_str()).unwrap();
+        (tab.id.clone(), tab.url.clone())
+    };
+    h.app.run_command("newEasel", None).unwrap();
+    let first = active();
+    assert_eq!(first.1, ardia_state::easels::NEW);
+    h.app.run_command("newEasel", None).unwrap();
+    assert_ne!(active().0, first.0);
+    h.app.run_command("showEasels", None).unwrap();
+    let list = active();
+    assert_eq!(list.1, ardia_state::easels::HOME);
+    h.open(&window, "https://b.example/");
+    h.app.run_command("showEasels", None).unwrap();
+    assert_eq!(active(), list, "the open list comes forward");
+}
+
+#[test]
 #[cfg(unix)]
 fn open_file_print_and_save_go_through_the_engine() {
     let h = Harness::new("pages");

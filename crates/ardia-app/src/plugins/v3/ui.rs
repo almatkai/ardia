@@ -1,3 +1,6 @@
+mod file_dialog;
+
+pub use file_dialog::FileDialog;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -5,7 +8,9 @@ use std::sync::Arc;
 
 use ardia_shell::{MountSpec, Responder, ShellRuntime, ShellView};
 use ardia_state::docks::DockEdge;
-use ardia_ui::chrome_slots::{self, Composition, DockPanel, SlotHandle, SlotId, SlotPolicy};
+use ardia_ui::chrome_slots::{
+    self, Composition, DockPanel, DockPanelInfo, SlotHandle, SlotId, SlotPolicy,
+};
 use ardia_ui::keybindings::plugins::{KeymapHandle, PluginBinding, PluginKeymapRegistry};
 use ardia_ui::plugins::commands::PluginCommandRegistry;
 use futures::StreamExt as _;
@@ -35,7 +40,10 @@ pub struct DockMount {
     pub id: String,
     pub title: String,
     pub edge: DockEdge,
+    pub hidden: bool,
 }
+
+pub type DockInfoReply = Box<dyn FnOnce(Option<DockPanelInfo>) + Send>;
 
 pub struct SlotMount {
     pub key: Option<String>,
@@ -55,6 +63,7 @@ pub struct ShortcutBind {
 }
 
 pub enum UiOp {
+    FileDialog(FileDialog, Live, Responder),
     ActionHook {
         owner: String,
         event: String,
@@ -63,6 +72,10 @@ pub enum UiOp {
         reply: Responder,
     },
     Dock(Box<DockMount>, Option<Responder>),
+    DockPanelInfo {
+        id: String,
+        reply: DockInfoReply,
+    },
     Slot(Box<SlotMount>, Option<Responder>),
     Unmount {
         owner: String,
@@ -151,6 +164,7 @@ struct Owned {
 #[derive(Default)]
 pub struct UiState {
     owners: HashMap<String, Owned>,
+    dialog_open: Rc<std::cell::Cell<bool>>,
     clipboard: Option<String>,
     isolated_clipboard: bool,
 }
@@ -159,6 +173,7 @@ impl UiState {
     pub fn new(isolated_clipboard: bool) -> Self {
         UiState {
             owners: HashMap::new(),
+            dialog_open: Rc::default(),
             clipboard: None,
             isolated_clipboard,
         }
@@ -222,6 +237,9 @@ impl UiState {
             UiOp::Bind(bind, reply) if !alive(&bind.live) => {
                 answer(reply, Err(super::host::STOPPED.into()));
             }
+            UiOp::DockPanelInfo { id, reply } => {
+                reply(chrome_slots::dock_panel_info(&id));
+            }
             UiOp::Commands { live, .. } if !alive(&live) => {}
             UiOp::Commands {
                 owner, commands, ..
@@ -236,6 +254,7 @@ impl UiState {
                     id,
                     title,
                     edge,
+                    hidden,
                 } = *mount;
                 let (owner, shown) = mount_view(view, cx);
                 let panel = DockPanel {
@@ -243,6 +262,7 @@ impl UiState {
                     title: title.into(),
                     owner: owner.clone().into(),
                     view: shown.clone().into(),
+                    starts_hidden: hidden,
                 };
                 let outcome = chrome_slots::register_dock_panel_checked(edge, panel, cx)
                     .map(|handle| self.keep(owner, handle, Some(shown), Some(id)));
@@ -367,6 +387,32 @@ impl UiState {
                 if chrome_slots::allow_private_windows(&owner, allowed, cx) {
                     self.owners.entry(owner).or_default().private = allowed;
                 }
+            }
+            UiOp::FileDialog(request, live, reply) => {
+                if !alive(&live) {
+                    return reply.reject(super::host::STOPPED);
+                }
+                if self.isolated_clipboard || cfg!(test) {
+                    return reply.resolve(request.cancel());
+                }
+                if self.dialog_open.replace(true) {
+                    return reply.reject("a file dialog is already open");
+                }
+                let open = Rc::clone(&self.dialog_open);
+                let picked = request.show(cx);
+                crate::counted::spawn_in_app(cx, async move |_| {
+                    let result = picked.await;
+                    open.set(false);
+                    if alive(&live) {
+                        answer(
+                            Some(reply),
+                            result.and_then(|paths| request.selected(paths)),
+                        );
+                    } else {
+                        reply.reject(super::host::STOPPED);
+                    }
+                })
+                .detach();
             }
             UiOp::ReadClipboard(reply) => {
                 if self.isolated_clipboard {

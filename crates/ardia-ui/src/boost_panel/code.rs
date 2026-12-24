@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use ardia_state::boosts::{Boost, MAX_CODE_BYTES};
@@ -7,10 +6,10 @@ use gpui::{
     prelude::*,
 };
 
-use super::{BoostPanel, Surface};
+use super::{BoostPanel, MenuPlace, Surface};
 use crate::primitives::controls::{Toggle, keyboard_focus, presses_focused_button};
 use crate::primitives::icons::{Icon, icon};
-use crate::primitives::pop_up_menu::{PopUpChoice, show_native};
+use crate::primitives::pop_up_menu::PopUpChoice;
 use crate::primitives::text_editing::Substitutions;
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput, multiline_text_field};
 use crate::primitives::tokens::{radius, type_size};
@@ -174,14 +173,16 @@ impl BoostPanel {
     fn show_code_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_code(cx);
         let boost = self.boost();
-        let choices = [
+        let choices = vec![
             PopUpChoice::new("Clear CSS", false, Vec::new()).enabled(!boost.css.is_empty()),
             PopUpChoice::new("Clear JavaScript", false, Vec::new()).enabled(!boost.js.is_empty()),
         ];
-        let panel = cx.entity().downgrade();
-        let host = Arc::clone(&self.host);
-        show_native(&host, &choices, window, cx, move |index, _, cx| {
-            let _ = panel.update(cx, |this, cx| {
+        self.offer(
+            MenuPlace::Code,
+            choices,
+            window,
+            cx,
+            |this, index, _, cx| {
                 this.save_code(cx);
                 let mut boost = this.boost();
                 if index == 0 {
@@ -191,8 +192,8 @@ impl BoostPanel {
                     boost.js_enabled = false;
                 }
                 this.store(Some(boost), cx);
-            });
-        });
+            },
+        );
     }
 
     pub(super) fn code_section(
@@ -251,7 +252,11 @@ impl BoostPanel {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .child(self.resettable(button, reset).flex_none())
+            .child(
+                self.resettable(button, reset)
+                    .flex_none()
+                    .child(self.menu.anchor(MenuPlace::Code)),
+            )
             .children(css)
             .when_some(script, |this, (heading, body)| {
                 this.child(heading).children(body.into_iter().flatten())
@@ -327,6 +332,7 @@ impl BoostPanel {
                 div().debug_selector(|| "boost-js-switch".into()).child(
                     Toggle::new("boost-js-toggle", boost.js_enabled, &self.p)
                         .panel()
+                        .tab_stop(false)
                         .label("Run JavaScript")
                         .on_toggle(move |_, _, cx| {
                             let _ = panel.update(cx, |this, cx| this.toggle_script(cx));

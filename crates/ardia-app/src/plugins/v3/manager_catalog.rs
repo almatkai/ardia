@@ -202,10 +202,7 @@ impl Manager {
             .into_iter()
             .filter(|entry| entry.v3)
             .map(|entry| entry.name)
-            .filter(|name| {
-                self.awaiting_v3_upgrade(name)
-                    && migrate::legacy_enabled(&self.config.data_dir, name)
-            })
+            .filter(|name| self.awaiting_v3_upgrade(name))
             .collect()
     }
 
@@ -325,6 +322,7 @@ impl Manager {
                     version: Some(entry.version.clone()).filter(|version| !version.is_empty()),
                     update: None,
                     example: entry.example.clone().filter(|_| offered),
+                    installs_off: entry.installs_off,
                 }
             })
             .collect();
@@ -343,6 +341,7 @@ impl Manager {
                 version: None,
                 update: None,
                 example: None,
+                installs_off: false,
             });
         }
         self.show_officials_with_catalog(&catalog, &mut shown);
@@ -383,6 +382,12 @@ impl Manager {
 
     pub fn official_receipt(&self, name: &str) -> Option<Receipt> {
         official::read_receipts(&self.config.data_dir).remove(name)
+    }
+
+    pub fn turns_on_after_install(&self, name: &str, fresh: bool) -> bool {
+        fresh
+            && official::entry(&self.official_catalog(), name)
+                .is_some_and(|entry| !entry.installs_off)
     }
 
     pub fn serves_official(&self, name: &str) -> bool {

@@ -135,7 +135,7 @@ fn bar_colour(p: &Palette, pull: f32, tuning: CreateTuning) -> Hsla {
     if pull >= tuning.pull {
         p.success
     } else if pull >= ALIGN_PULL {
-        p.warning
+        p.panel_text.warning_glyph
     } else {
         p.text_tertiary
     }
@@ -223,7 +223,7 @@ fn pull_chart(p: &Palette, trace: &PullTrace, tuning: CreateTuning) -> impl Into
         values,
         move |pull| bar_colour(p, pull, tuning),
         vec![
-            (ALIGN_PULL, p.warning, "tap"),
+            (ALIGN_PULL, p.panel_text.warning_glyph, "tap"),
             (tuning.pull, p.success, "create"),
         ],
         p,

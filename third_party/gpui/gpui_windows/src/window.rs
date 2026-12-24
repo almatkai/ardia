@@ -306,6 +306,7 @@ impl WindowsWindowInner {
             context.invalidate_devices.clone(),
             context.draw_coordinator.clone(),
         )?;
+        crate::fast::frame_schedule::watch_idle(&context.directx_devices, &context.executor);
 
         Ok(Rc::new(Self {
             hwnd,
@@ -670,6 +671,7 @@ impl rwh::HasDisplayHandle for WindowsWindow {
 
 impl Drop for WindowsWindow {
     fn drop(&mut self) {
+        crate::fast::teardown::clear_bounds_callbacks(&self.0.state.callbacks);
         self.0.dialog_owner.close();
         self.0.native_views.detach_all(self.0.hwnd);
         self.0.foreign_shades.clear();
@@ -1131,6 +1133,16 @@ impl PlatformWindow for WindowsWindow {
 
     fn is_fullscreen(&self) -> bool {
         self.state.is_fullscreen()
+    }
+
+    fn set_keep_on_top(&self, on: bool) -> bool {
+        crate::window_frame::set_kept_on_top(self.0.hwnd, on)
+            .log_err()
+            .is_some()
+    }
+
+    fn is_kept_on_top(&self) -> bool {
+        crate::window_frame::is_kept_on_top(self.0.hwnd)
     }
 
     fn frame_waker(&self) -> Option<Rc<dyn Fn()>> {
@@ -1962,7 +1974,11 @@ fn set_non_rude_hwnd(hwnd: HWND, non_rude: bool) {
 /// minimized, and not cloaked by DWM, which hides windows on other virtual
 /// desktops without changing their visible state.
 pub(crate) fn is_window_presentable(hwnd: HWND) -> bool {
-    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() && !is_cloaked(hwnd) }
+    is_shown_and_not_minimized(hwnd) && !is_cloaked(hwnd)
+}
+
+pub(crate) fn is_shown_and_not_minimized(hwnd: HWND) -> bool {
+    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() }
 }
 
 fn is_cloaked(hwnd: HWND) -> bool {

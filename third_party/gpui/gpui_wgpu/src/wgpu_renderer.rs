@@ -257,7 +257,7 @@ pub struct WgpuRenderer {
     #[allow(dead_code)]
     pub(crate) compositor_gpu: Option<CompositorGpuHint>,
     state: RendererState,
-    surface_config: wgpu::SurfaceConfiguration,
+    pub(crate) surface_config: wgpu::SurfaceConfiguration,
     pub(crate) atlas: Arc<WgpuAtlas>,
     transparent_alpha_mode: wgpu::CompositeAlphaMode,
     opaque_alpha_mode: wgpu::CompositeAlphaMode,
@@ -1166,6 +1166,7 @@ impl WgpuRenderer {
             self.device_errors
                 .observe_error(&mut self.observed_error_generation)
         }) {
+            crate::fast::frame::FrameState::invalidate_layer_caches(&mut core.fast_frame);
             self.failed_frame_count += 1;
             log::error!(
                 "GPU error during frame (failure {} of 10): {error}",
@@ -1402,7 +1403,7 @@ impl WgpuRendererCore {
         target_view: &wgpu::TextureView,
         size: Size<DevicePixels>,
         clear_color: wgpu::Color,
-    ) -> Result<wgpu::SubmissionIndex> {
+    ) -> Result<()> {
         anyhow::ensure!(
             size.width.0 > 0 && size.height.0 > 0,
             "invalid render target size: {size:?}"
@@ -1443,11 +1444,9 @@ impl WgpuRendererCore {
         frame_view: &wgpu::TextureView,
         size: Size<DevicePixels>,
         clear_color: wgpu::Color,
-    ) -> Result<wgpu::SubmissionIndex> {
-        if let Some(submission) =
-            crate::fast::frame::record_frame(self, scene, frame_view, size, clear_color)?
-        {
-            return Ok(submission);
+    ) -> Result<()> {
+        if crate::fast::frame::record_frame(self, scene, frame_view, size, clear_color)? {
+            return Ok(());
         }
         let mut instance_offset = 0;
         let instance_bindings = self
@@ -1627,11 +1626,10 @@ impl WgpuRendererCore {
             }
         }
 
-        let submission = self
-            .resources()
+        self.resources()
             .queue
             .submit(std::iter::once(encoder.finish()));
-        Ok(submission)
+        Ok(())
     }
 
     fn ensure_depth_texture(&mut self, size: Size<DevicePixels>) {
@@ -2201,6 +2199,7 @@ impl WgpuRenderer {
         if let Some(mode) = config.preferred_present_mode {
             self.surface_config.present_mode = mode;
         }
+        crate::fast::composition::clamp_present_mode(self, &surface);
 
         let mut core = match std::mem::replace(&mut self.state, RendererState::Released) {
             RendererState::Ready {
@@ -2436,15 +2435,13 @@ impl WgpuHeadlessRenderer {
     }
 
     fn check_gpu_errors(&mut self) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            !self.context.device_lost(),
-            "GPU device was lost during headless rendering"
-        );
+        crate::fast::frame::check_headless_device(&self.context, &mut self.core.fast_frame)?;
         if let Some(error) = self
             .context
             .errors()
             .observe_error(&mut self.observed_error_generation)
         {
+            crate::fast::frame::FrameState::invalidate_layer_caches(&mut self.core.fast_frame);
             anyhow::bail!("GPU error during headless rendering: {error}");
         }
         Ok(())

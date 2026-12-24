@@ -311,6 +311,27 @@ fn v3_discovery_skips_a_manifest_2_folder_in_the_user_folder() {
 }
 
 #[test]
+fn a_reload_tells_settings_once_the_plugin_is_back() {
+    let world = World::new();
+    world.plugin(
+        "keeper",
+        manifest("keeper", json!({})),
+        &[(
+            "main.ts",
+            r#"import { set } from "ardia/storage"; set("started", true);"#,
+        )],
+    );
+    world.approve("keeper");
+    let before = world.env.changed.load(Ordering::Acquire);
+    world.manager.reload("keeper").unwrap();
+    assert!(world.manager.is_running("keeper"));
+    assert!(
+        world.env.changed.load(Ordering::Acquire) > before,
+        "Settings › Plugins redraws after a reload, so a relink never stays on Installing…"
+    );
+}
+
+#[test]
 fn a_plugin_runs_only_once_approved_and_stops_cleanly() {
     let world = World::new();
     world.plugin(
@@ -1413,6 +1434,7 @@ fn replacing_a_dock_panel_keeps_one_view_mounted(cx: &mut TestAppContext) {
                 id: "dock.panel".into(),
                 title: title.into(),
                 edge: ardia_state::docks::DockEdge::Right,
+                hidden: false,
             }),
             None,
         )
@@ -1439,6 +1461,326 @@ fn replacing_a_dock_panel_keeps_one_view_mounted(cx: &mut TestAppContext) {
         );
     });
     assert!(runtime.shutdown(WAIT));
+}
+
+fn agent_source() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/plugins/agent")
+}
+
+fn agent_shown() -> ardia_state::docks::Docks {
+    let mut docks = ardia_state::docks::Docks::default();
+    docks.apply(ardia_state::docks::DockOp::SetVisible {
+        edge: ardia_state::docks::DockEdge::Right,
+        panel: "agent.panel".into(),
+        visible: true,
+    });
+    docks
+}
+
+#[gpui::test]
+fn agent_installs_starts_and_draws_its_panel_in_the_real_runtime(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let world = World::new();
+    let id = world
+        .manager
+        .install_from(&agent_source())
+        .expect("Agent installs");
+    assert_eq!(id, "agent");
+    assert_eq!(
+        world.manager.set_grant(&id, AccessToggle::Enabled, true),
+        Ok(true)
+    );
+    world.manager.enable(&id).expect("Agent starts");
+    let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
+    cx.update(|cx| {
+        for op in world.sink.take() {
+            state.borrow_mut().apply(op, cx);
+        }
+    });
+    let hidden = cx.update(|_| {
+        ardia_ui::chrome_slots::shown_dock_panels(&ardia_state::docks::Docks::default())
+    });
+    assert!(hidden.is_empty(), "the Agent starts hidden");
+    let shown = cx.update(|_| ardia_ui::chrome_slots::shown_dock_panels(&agent_shown()));
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0, ardia_state::docks::DockEdge::Right);
+    let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
+        panic!("the dock holds the plugin's shell view");
+    };
+    settle_until(cx, &panel, "the chat panel", |texts| {
+        ["Agent", "New", "Send"]
+            .iter()
+            .all(|label| texts.iter().any(|text| text == label))
+    });
+    cx.update(|cx| {
+        let mounted = state.borrow().mounts("plugin:agent");
+        assert_eq!(mounted.len(), 2, "the panel and the toolbar button");
+        for handle in mounted {
+            state.borrow_mut().apply(
+                UiOp::Unmount {
+                    owner: "plugin:agent".into(),
+                    handle,
+                    reply: None,
+                },
+                cx,
+            );
+        }
+    });
+}
+
+#[gpui::test]
+fn agent_context_line_follows_the_active_tab_to_a_new_page(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let world = World::new();
+    let id = world
+        .manager
+        .install_from(&agent_source())
+        .expect("Agent installs");
+    assert_eq!(
+        world.manager.set_grant(&id, AccessToggle::Enabled, true),
+        Ok(true)
+    );
+    world.manager.enable(&id).expect("Agent starts");
+    let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
+    cx.update(|cx| {
+        for op in world.sink.take() {
+            state.borrow_mut().apply(op, cx);
+        }
+    });
+    let shown = cx.update(|_| ardia_ui::chrome_slots::shown_dock_panels(&agent_shown()));
+    let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
+        panic!("the dock holds the plugin's shell view");
+    };
+    settle_until(cx, &panel, "the chat panel", |texts| {
+        texts.iter().any(|text| text == "Send")
+    });
+    world
+        .host
+        .store()
+        .dispatch(Action::UpdatePage {
+            tab: world.active(),
+            update: PageUpdate {
+                url: Some("https://bücher.example.org/home".to_owned()),
+                title: Some("Home feed".to_owned()),
+                ..PageUpdate::default()
+            },
+        })
+        .expect("the page loads");
+    settle_until(cx, &panel, "the new page in the context line", |texts| {
+        texts
+            .iter()
+            .any(|text| text == "On xn--bcher-kva.example.org · Home feed")
+    });
+    cx.update(|cx| {
+        let mounted = state.borrow().mounts("plugin:agent");
+        for handle in mounted {
+            state.borrow_mut().apply(
+                UiOp::Unmount {
+                    owner: "plugin:agent".into(),
+                    handle,
+                    reply: None,
+                },
+                cx,
+            );
+        }
+    });
+}
+
+fn press(cx: &mut TestAppContext, panel: &gpui::Entity<ShellView>, label: &str) {
+    let snapshot = cx.update(|cx| panel.read(cx).snapshot().cloned()).unwrap();
+    let handler = snapshot
+        .nodes
+        .iter()
+        .find_map(|node| {
+            let labelled = node.children.iter().any(|child| {
+                matches!(&snapshot.nodes[*child as usize].kind, NodeKind::Text(text) if text == label)
+            });
+            labelled.then_some(node.handlers.click).flatten()
+        })
+        .unwrap_or_else(|| panic!("nothing to press named {label}"));
+    let (runtime, view_id) = cx.update(|cx| {
+        let view = panel.read(cx);
+        (view.runtime().clone(), view.view_id())
+    });
+    assert!(runtime.dispatch(view_id, snapshot.generation, handler, &Value::Null));
+}
+
+fn type_into(cx: &mut TestAppContext, panel: &gpui::Entity<ShellView>, text: &str) {
+    let snapshot = cx.update(|cx| panel.read(cx).snapshot().cloned()).unwrap();
+    let change = snapshot
+        .nodes
+        .iter()
+        .find_map(|node| match &node.kind {
+            NodeKind::Widget(widget) if named(&widget.name, "TextInput") => widget
+                .events
+                .iter()
+                .find(|(event, _)| named(event, "change"))
+                .map(|(_, handler)| *handler),
+            _ => None,
+        })
+        .expect("the description field listens for changes");
+    let (runtime, view_id) = cx.update(|cx| {
+        let view = panel.read(cx);
+        (view.runtime().clone(), view.view_id())
+    });
+    assert!(runtime.dispatch(view_id, snapshot.generation, change, &json!(text)));
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn agent_asks_before_an_irreversible_click_in_the_real_runtime(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let world = World::new();
+    let id = world
+        .manager
+        .install_from(&agent_source())
+        .expect("Agent installs");
+    let installed = world.data.path().join("Plugins").join(&id);
+    let storage = world.data.path().join("PluginStorage").join(&id);
+    std::fs::create_dir_all(&storage).unwrap();
+    let scenario = world.data.path().join("post-scenario.json");
+    std::fs::write(
+        &scenario,
+        json!({
+            "steps": [
+                { "call": { "command": "snapshot", "args": ["-i"] }, "result": "- textbox \"Post text\" [ref=e6]\n- button \"Post\" [ref=e7]" },
+                { "call": { "command": "click", "args": ["@e7"] }, "result": "clicked" },
+                { "say": "Posted." }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let agent_mock = installed.join("mock").join("agent-mock.mjs");
+    let ardia_mock = installed.join("mock").join("ardia-mock.sh");
+    std::fs::write(
+        storage.join("kv.json"),
+        json!({
+            "providers": [{
+                "id": "claude",
+                "kind": "claude",
+                "name": "Claude Code",
+                "model": "",
+                "baseUrl": "",
+                "command": ["/usr/bin/env", "node", agent_mock.to_string_lossy(), scenario.to_string_lossy()],
+            }],
+            "selected": "claude",
+            "ardiaCommand": ["/bin/sh", ardia_mock.to_string_lossy(), "ok"],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        world.manager.set_grant(&id, AccessToggle::Enabled, true),
+        Ok(true)
+    );
+    world.manager.enable(&id).expect("Agent starts");
+    let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
+    cx.update(|cx| {
+        for op in world.sink.take() {
+            state.borrow_mut().apply(op, cx);
+        }
+    });
+    let hidden = cx.update(|_| {
+        ardia_ui::chrome_slots::shown_dock_panels(&ardia_state::docks::Docks::default())
+    });
+    assert!(
+        !hidden
+            .iter()
+            .any(|(_, panel)| panel.id.as_ref() == "agent.panel"),
+        "the Agent starts hidden"
+    );
+    let shown = cx.update(|_| ardia_ui::chrome_slots::shown_dock_panels(&agent_shown()));
+    let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
+        panic!("the dock holds the plugin's shell view");
+    };
+    settle_until(cx, &panel, "the chat", |texts| {
+        texts.iter().any(|text| text == "Send")
+    });
+    type_into(cx, &panel, "Post thanks");
+    settle_until(cx, &panel, "the typed request", |_| true);
+    press(cx, &panel, "Send");
+    settle_until(cx, &panel, "the confirmation card", |texts| {
+        texts
+            .iter()
+            .any(|text| text == "button \u{201c}Post\u{201d}")
+            && texts.iter().any(|text| text == "No")
+            && texts.iter().any(|text| text == "Yes")
+    });
+    press(cx, &panel, "Yes");
+    let log = scenario.with_extension("json.log");
+    let deadline = Instant::now() + WAIT;
+    let allowed = || {
+        std::fs::read_to_string(&log)
+            .map(|text| text.lines().filter(|line| *line == "allow").count())
+            .unwrap_or(0)
+    };
+    assert_eq!(
+        allowed(),
+        1,
+        "only the snapshot ran before the owner said yes"
+    );
+    while allowed() < 2 {
+        cx.update(|cx| panel.update(cx, |view, cx| view.flush(Duration::from_millis(50), cx)));
+        cx.run_until_parked();
+        assert!(
+            Instant::now() < deadline,
+            "the mock never heard the owner's yes"
+        );
+    }
+    settle_until(cx, &panel, "the answer", |texts| {
+        texts.iter().any(|text| text == "Posted.")
+    });
+}
+
+#[test]
+fn pdf_viewer_manifest_registers_its_page_and_entry_points() {
+    let text = r#"{
+        "manifest": 3,
+        "id": "pdf-viewer",
+        "name": "Darkline PDF",
+        "version": "1.0.0",
+        "main": "src/main.ts",
+        "capabilities": {
+            "process": true,
+            "fs": true,
+            "net": true,
+            "tabs": true,
+            "chrome": true,
+            "uiOverrides": true,
+            "shortcuts": true,
+            "clipboard": true,
+            "privateWindows": true
+        },
+        "contributes": {
+            "slots": [
+                {
+                    "slot": "page.root",
+                    "key": "pdf-viewer/open",
+                    "mode": "replace",
+                    "view": "src/viewer.tsx"
+                }
+            ],
+            "commands": [
+                { "id": "pdf-viewer.openFile", "title": "Open PDF…" }
+            ],
+            "shortcuts": [
+                { "command": "pdf-viewer.openFile", "keys": "mod-alt-o" }
+            ]
+        }
+    }"#;
+    let manifest = super::manifest::parse(text).unwrap();
+    assert_eq!(manifest.id, "pdf-viewer");
+    assert_eq!(manifest.main.as_deref(), Some("src/main.ts"));
+    let page = manifest
+        .slots
+        .iter()
+        .find(|slot| {
+            slot.slot == ardia_ui::chrome_slots::SlotId::PageRoot
+                && slot.key.as_deref() == Some("pdf-viewer/open")
+        })
+        .unwrap();
+    assert_eq!(page.view, "src/viewer.tsx");
 }
 
 fn sidechat_source() -> PathBuf {
@@ -1507,12 +1849,16 @@ fn settle_until(
             })
         });
         cx.run_until_parked();
-        if let Some(snapshot) = snapshot
-            && done(&texts(&snapshot))
+        if let Some(snapshot) = &snapshot
+            && done(&texts(snapshot))
         {
-            return snapshot;
+            return snapshot.clone();
         }
-        assert!(Instant::now() < deadline, "the panel never showed {what}");
+        assert!(
+            Instant::now() < deadline,
+            "the panel never showed {what}: {:?}",
+            snapshot.as_deref().map(texts)
+        );
     }
 }
 
@@ -2331,5 +2677,477 @@ bindAction("drop.group","reader.missing","replace").catch(()=>set("discovered",a
             "drop.group".into(),
             Some(("reader.refresh".into(), true))
         )]
+    );
+}
+
+#[test]
+fn document_files_and_dialogs_validate_inputs_and_respect_private_windows() {
+    let world = World::new();
+    let file = world.data.path().join("my report.PDF");
+    std::fs::write(&file, b"%PDF-1.7\xff").unwrap();
+    let url = url::Url::from_file_path(&file).unwrap();
+    let private = world
+        .host
+        .open_window(WindowKind::Incognito, Some(url.as_str()))
+        .unwrap();
+    let private_id = world
+        .host
+        .store()
+        .snapshot()
+        .active_tab(private.as_str())
+        .unwrap()
+        .id
+        .to_string();
+    let tab = super::test_support::open_tab(world.host.store(), world.window.clone(), url.as_str());
+    let code = r#"
+import { pickFile, saveFile, printFile, paths } from "ardia/fs";
+import { contentType, saveDocument } from "ardia/tabs";
+import { set } from "ardia/storage";
+(async () => {
+    const id = TAB_ID;
+    const source = await saveDocument(id, "");
+    const same = await saveDocument(id, source.path);
+    const copy = await saveDocument(id, "copy.pdf");
+    const type = await contentType(id);
+    const picked = await pickFile({ extensions: ["pdf"], multiple: true });
+    const saved = await saveFile({ defaultName: "report.pdf" });
+    const printed = await printFile(copy.path);
+    let refused = 0;
+    for (const call of [
+        () => pickFile({ multiple: "yes" }),
+        () => pickFile({ extensions: ["../pdf"] }),
+        () => saveFile({ defaultName: "../escape.pdf" }),
+        () => saveFile({ title: "x".repeat(257) }),
+        () => printFile(paths().storageDir),
+        () => printFile("missing"),
+        () => contentType("missing-tab"),
+        () => saveDocument("missing-tab", "missing.pdf"),
+    ]) {
+        try { await call(); } catch { refused++; }
+    }
+    const granted = await contentType(PRIVATE_ID);
+    const original = await saveDocument(PRIVATE_ID, "");
+    await set("result", { source, same, copy, type, picked, saved, printed, refused, granted, original });
+})().catch(e => set("result", { error: String(e) }));
+"#
+    .replace("TAB_ID", &json!(tab.as_str()).to_string())
+    .replace("PRIVATE_ID", &json!(private_id).to_string());
+    world.plugin(
+        "reader",
+        manifest("reader", json!({})),
+        &[("main.ts", &code)],
+    );
+    world.approve("reader");
+    let result = world.wait_for_storage("reader", "result");
+    assert_eq!(
+        result["source"],
+        json!({"source":"file","path":file,"bytes":9,"mimeType":"application/pdf"}),
+        "{result}"
+    );
+    assert_eq!(result["same"], result["source"]);
+    assert_eq!(result["granted"], result["type"]);
+    assert_eq!(result["original"], result["source"]);
+    assert_eq!(
+        result["type"],
+        json!({"url":url.as_str(),"mimeType":"application/pdf"})
+    );
+    assert_eq!(
+        std::fs::read(result["copy"]["path"].as_str().unwrap()).unwrap(),
+        b"%PDF-1.7\xff"
+    );
+    assert_eq!(result["picked"], json!([]));
+    assert_eq!(result["saved"], Value::Null);
+    assert_eq!(result["printed"], json!({"ok":false}));
+    assert_eq!(result["refused"], 8);
+}
+
+#[test]
+fn document_downloads_preserve_binary_data_probe_head_and_replace_atomically() {
+    use base64::Engine as _;
+    use std::io::{BufRead as _, Write as _};
+    const PDF: &[u8] = b"%PDF-1.7\r\n%\xff\x80\x00\xfe";
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/download", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        for expected in ["HEAD", "GET", "GET", "GET", "GET"] {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(WAIT)).unwrap();
+            let mut lines = std::io::BufReader::new(&stream).lines();
+            let request = lines.next().unwrap().unwrap();
+            assert!(request.starts_with(expected), "{request}");
+            for line in lines {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/pdf; charset=binary\r\nConnection: close\r\n\r\n").unwrap();
+            if expected != "HEAD" {
+                stream.write_all(PDF).unwrap();
+            }
+        }
+    });
+    let world = World::new();
+    let tab = super::test_support::open_tab(world.host.store(), world.window.clone(), &url);
+    let code = r#"
+import { contentType, saveDocument } from "ardia/tabs";
+import { fetch, fetchToFile } from "ardia/net";
+import { readText, writeText } from "ardia/fs";
+import { set } from "ardia/storage";
+(async () => {
+    const id = TAB_ID;
+    const type = await contentType(id);
+    const saved = await saveDocument(id, "tab.pdf");
+    const file = await fetchToFile(type.url, "direct.pdf", { headers: { Accept: "application/pdf" } });
+    const memory = await fetch(type.url, { encoding: "base64" });
+    await writeText("existing", "original");
+    let refused = 0;
+    for (const call of [
+        () => fetchToFile(type.url, "existing", { maxBytes: 4 }),
+        () => fetchToFile("file:///tmp/no", "existing"),
+        () => fetchToFile(type.url, "existing", { headers: { x: "bad\nvalue" } }),
+        () => fetchToFile(type.url, "existing", { maxBytes: -1 }),
+    ]) {
+        try { await call(); } catch { refused++; }
+    }
+    await set("result", { type, saved, file, body: memory.body, refused, existing: await readText("existing") });
+})().catch(e => set("result", { error: String(e) }));
+"#.replace("TAB_ID", &json!(tab.as_str()).to_string());
+    world.plugin(
+        "binary",
+        manifest("binary", json!({})),
+        &[("main.ts", &code)],
+    );
+    world.approve("binary");
+    let result = world.wait_for_storage("binary", "result");
+    assert_eq!(
+        result["type"],
+        json!({"url":url,"mimeType":"application/pdf"}),
+        "{result}"
+    );
+    server.join().unwrap();
+    assert_eq!(result["saved"]["source"], "network");
+    assert_eq!(result["saved"]["mimeType"], "application/pdf");
+    assert_eq!(result["file"]["status"], 200);
+    assert_eq!(
+        result["file"]["contentType"],
+        "application/pdf; charset=binary"
+    );
+    assert_eq!(result["file"]["finalUrl"], url);
+    for key in ["file", "saved"] {
+        let path = Path::new(result[key]["path"].as_str().unwrap());
+        assert_eq!(std::fs::read(path).unwrap(), PDF);
+        assert_eq!(result[key]["bytes"], PDF.len());
+        assert!(
+            !std::fs::read_dir(path.parent().unwrap())
+                .unwrap()
+                .flatten()
+                .any(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+        );
+    }
+    assert_eq!(
+        result["body"],
+        base64::engine::general_purpose::STANDARD.encode(PDF)
+    );
+    assert_eq!(result["refused"], 4);
+    assert_eq!(result["existing"], "original");
+}
+
+struct DockDesk {
+    stop: Arc<AtomicBool>,
+    worker: Option<std::thread::JoinHandle<()>>,
+}
+
+impl DockDesk {
+    fn serve(sink: &Arc<Recorded>) -> DockDesk {
+        let stop = Arc::new(AtomicBool::new(false));
+        let sink = Arc::clone(sink);
+        let stopped = Arc::clone(&stop);
+        let worker = std::thread::spawn(move || {
+            let mut docks: Vec<(String, ardia_ui::chrome_slots::DockPanelInfo)> = Vec::new();
+            while !stopped.load(Ordering::Acquire) {
+                for op in sink.take() {
+                    match op {
+                        UiOp::Dock(mount, _) => {
+                            let taken = docks.iter().any(|(id, info)| {
+                                *id == mount.id && info.owner.as_ref() != mount.view.owner
+                            });
+                            if taken {
+                                continue;
+                            }
+                            docks.retain(|(id, _)| *id != mount.id);
+                            docks.push((
+                                mount.id.clone(),
+                                ardia_ui::chrome_slots::DockPanelInfo {
+                                    edge: mount.edge,
+                                    owner: mount.view.owner.clone().into(),
+                                    starts_hidden: mount.hidden,
+                                },
+                            ));
+                        }
+                        UiOp::DockPanelInfo { id, reply } => {
+                            let info = docks
+                                .iter()
+                                .find(|(known, _)| *known == id)
+                                .map(|(_, info)| info.clone());
+                            reply(info);
+                        }
+                        _ => {}
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        });
+        DockDesk {
+            stop,
+            worker: Some(worker),
+        }
+    }
+}
+
+impl Drop for DockDesk {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn dock_plugin(world: &World, id: &str, hidden: bool, main: &str) {
+    world.plugin(
+        id,
+        json!({
+            "manifest": 3, "id": id, "name": id, "main": "main.ts",
+            "capabilities": { "chrome": true },
+            "contributes": { "docks": [{
+                "id": format!("{id}.panel"), "title": id, "edge": "right",
+                "view": "panel.tsx", "hidden": hidden
+            }] }
+        }),
+        &[
+            ("panel.tsx", "export default () => null;"),
+            ("main.ts", main),
+        ],
+    );
+}
+
+const DOCK_OUTCOME: &str = r#"
+import { dockShown, hideDock, showDock, toggleDock } from "ardia/chrome";
+import { get, set } from "ardia/storage";
+const outcome = async (run: () => Promise<unknown>) => {
+  try { return await run(); } catch (error) { return String((error as Error).message ?? error); }
+};
+"#;
+
+#[test]
+fn a_plugin_toggles_only_its_own_dock_and_a_hidden_start_opens_on_first_toggle() {
+    let world = World::new();
+    let _desk = DockDesk::serve(&world.sink);
+    dock_plugin(&world, "b", false, "export {};");
+    world.approve("b");
+    dock_plugin(
+        &world,
+        "a",
+        true,
+        &format!(
+            r#"{DOCK_OUTCOME}
+(async () => {{
+  const before = await outcome(() => dockShown("a.panel"));
+  const toggled = await outcome(() => toggleDock("a.panel"));
+  const after = await outcome(() => dockShown("a.panel"));
+  const foreign = await outcome(() => hideDock("b.panel"));
+  const missing = await outcome(() => showDock("nope"));
+  await set("result", {{ before, toggled, after, foreign, missing }});
+}})();
+"#
+        ),
+    );
+    world.approve("a");
+    let result = world.wait_for_storage("a", "result");
+    assert_eq!(
+        result,
+        json!({
+            "before": false,
+            "toggled": true,
+            "after": true,
+            "foreign": "that dock panel belongs to another plugin",
+            "missing": "there's no dock panel nope",
+        })
+    );
+    let state = world.host.store().snapshot();
+    let window = state.window(world.window.as_str()).expect("the window");
+    assert!(window.docks.is_visible("a.panel", true));
+    assert!(window.docks.is_visible("b.panel", false));
+}
+
+#[test]
+fn a_hidden_choice_survives_the_plugin_restarting() {
+    let world = World::new();
+    let _desk = DockDesk::serve(&world.sink);
+    dock_plugin(
+        &world,
+        "b",
+        false,
+        &format!(
+            r#"{DOCK_OUTCOME}
+(async () => {{
+  if ((await get("hid")) === undefined || (await get("hid")) === null) {{
+    await set("hid", await outcome(() => hideDock("b.panel")));
+  }} else {{
+    await set("after", await outcome(() => dockShown("b.panel")));
+  }}
+}})();
+"#
+        ),
+    );
+    world.approve("b");
+    assert_eq!(world.wait_for_storage("b", "hid"), json!(false));
+    assert!(world.manager.disable("b"));
+    world.manager.enable("b").expect("the plugin starts again");
+    assert_eq!(world.wait_for_storage("b", "after"), json!(false));
+}
+
+type DockAnswer = Option<(String, String, bool)>;
+
+#[gpui::test]
+fn the_ui_answers_dock_panel_info_from_the_live_slot_table(cx: &mut TestAppContext) {
+    let runtime = ardia_shell::ShellRuntime::spawn(ardia_shell::RuntimeConfig::memory(
+        ardia_shell::MemorySource::new().with("panel.js", "export default () => null;"),
+    ))
+    .unwrap();
+    let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
+    let answers: Arc<Mutex<Vec<DockAnswer>>> = Arc::default();
+    let ask = |id: &str| {
+        let answers = Arc::clone(&answers);
+        UiOp::DockPanelInfo {
+            id: id.into(),
+            reply: Box::new(move |found| {
+                answers.lock().push(found.map(|info| {
+                    (
+                        info.edge.as_str().to_owned(),
+                        info.owner.to_string(),
+                        info.starts_hidden,
+                    )
+                }));
+            }),
+        }
+    };
+    cx.update(|cx| {
+        state.borrow_mut().apply(
+            UiOp::Dock(
+                Box::new(super::ui::DockMount {
+                    view: super::ui::ViewMount {
+                        owner: "plugin:agent".into(),
+                        runtime: runtime.clone(),
+                        spec: ardia_shell::MountSpec::new("panel.js"),
+                        live: None,
+                    },
+                    id: "agent.panel".into(),
+                    title: "Agent".into(),
+                    edge: ardia_state::docks::DockEdge::Right,
+                    hidden: true,
+                }),
+                None,
+            ),
+            cx,
+        );
+        state.borrow_mut().apply(ask("agent.panel"), cx);
+        state.borrow_mut().apply(ask("nope"), cx);
+        assert_eq!(state.borrow_mut().release("plugin:agent", cx), 2);
+    });
+    assert_eq!(
+        *answers.lock(),
+        vec![
+            Some(("right".to_owned(), "plugin:agent".to_owned(), true)),
+            None,
+        ]
+    );
+    assert!(runtime.shutdown(WAIT));
+}
+
+#[test]
+fn a_plugin_that_declares_another_plugins_dock_id_still_cant_change_it() {
+    let world = World::new();
+    let _desk = DockDesk::serve(&world.sink);
+    dock_plugin(&world, "b", false, "export {};");
+    world.approve("b");
+    world.plugin(
+        "c",
+        json!({
+            "manifest": 3, "id": "c", "name": "c", "main": "main.ts",
+            "capabilities": { "chrome": true },
+            "contributes": { "docks": [{
+                "id": "b.panel", "title": "c", "edge": "left", "view": "panel.tsx"
+            }] }
+        }),
+        &[
+            ("panel.tsx", "export default () => null;"),
+            (
+                "main.ts",
+                &format!(
+                    r#"{DOCK_OUTCOME}
+(async () => {{
+  await new Promise((done) => setTimeout(done, 50));
+  await set("hide", await outcome(() => hideDock("b.panel")));
+}})();
+"#
+                ),
+            ),
+        ],
+    );
+    world.approve("c");
+    assert_eq!(
+        world.wait_for_storage("c", "hide"),
+        json!("that dock panel belongs to another plugin")
+    );
+    let state = world.host.store().snapshot();
+    let window = state.window(world.window.as_str()).expect("the window");
+    assert!(window.docks.is_visible("b.panel", false));
+}
+
+#[test]
+fn a_toggle_brings_a_shown_panel_forward_before_it_hides_it() {
+    use ardia_state::docks::{DockEdge, DockOp};
+    let world = World::new();
+    let _desk = DockDesk::serve(&world.sink);
+    let dock = |op: DockOp| {
+        world
+            .host
+            .store()
+            .dispatch(Action::Dock {
+                window: world.window.clone(),
+                op,
+            })
+            .expect("the dock op applies");
+    };
+    dock(DockOp::SetVisible {
+        edge: DockEdge::Right,
+        panel: "a.panel".into(),
+        visible: true,
+    });
+    dock(DockOp::Activate {
+        edge: DockEdge::Right,
+        panel: "b.panel".into(),
+    });
+    dock_plugin(
+        &world,
+        "a",
+        true,
+        &format!(
+            r#"{DOCK_OUTCOME}
+(async () => {{
+  const behind = await outcome(() => dockShown("a.panel"));
+  const forward = await outcome(() => toggleDock("a.panel"));
+  const front = await outcome(() => dockShown("a.panel"));
+  const away = await outcome(() => toggleDock("a.panel"));
+  await set("result", {{ behind, forward, front, away }});
+}})();
+"#
+        ),
+    );
+    world.approve("a");
+    assert_eq!(
+        world.wait_for_storage("a", "result"),
+        json!({ "behind": false, "forward": true, "front": true, "away": false })
     );
 }

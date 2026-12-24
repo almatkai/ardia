@@ -489,6 +489,88 @@ fn create_slide_asking_again_keeps_the_typed_name(cx: &mut TestAppContext) {
     assert_eq!(browser.state().profile(made.as_str()).unwrap().name, "Half");
 }
 
+fn open_first_space(browser: &Browser, cx: &mut TestAppContext) {
+    send_and_park(
+        browser,
+        cx,
+        Msg::People(PeopleMsg::CreateFirstSpace { then_tour: None }),
+    );
+}
+
+#[gpui::test]
+fn first_space_names_the_starter_instead_of_adding_a_space(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    let starter = profile_of(&browser);
+    assert_eq!(
+        crate::profiles::layer::first_space_starter(&browser.state()),
+        Some(starter.clone())
+    );
+    open_first_space(&browser, cx);
+    tick(&browser, cx, 800);
+    assert!(browser.bounds(cx, "create-profile").is_some());
+    assert!(browser.bounds(cx, "create-cancel").is_none());
+    browser.typed(cx, "Home");
+    browser.click(cx, "create-icon:🏠");
+    browser.keys(cx, "enter");
+    tick(&browser, cx, 800);
+    let state = browser.state();
+    assert_eq!(state.profile_order.len(), 1);
+    assert_eq!(profile_of(&browser), starter);
+    let named = state.profile(starter.as_str()).unwrap();
+    assert_eq!(named.name, "Home");
+    assert_eq!(named.icon.as_deref(), Some("🏠"));
+    assert!(!create_slide::active(browser.window.as_str()));
+    assert!(crate::profiles::layer::first_space_starter(&state).is_none());
+    assert!(browser.bounds(cx, "sidebar-space-name").is_some());
+}
+
+#[gpui::test]
+fn first_space_cannot_be_dismissed_without_a_name(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    open_first_space(&browser, cx);
+    tick(&browser, cx, 800);
+    browser.keys(cx, "escape");
+    tick(&browser, cx, 800);
+    assert!(create_slide::active(browser.window.as_str()));
+    swipe(&browser, cx, &[3.0; 100], true);
+    tick(&browser, cx, 800);
+    assert!(create_slide::active(browser.window.as_str()));
+    browser.keys(cx, "enter");
+    tick(&browser, cx, 800);
+    assert!(browser.bounds(cx, "create-profile").is_some());
+    assert_eq!(
+        browser
+            .state()
+            .profile(profile_of(&browser).as_str())
+            .unwrap()
+            .name,
+        "Personal"
+    );
+}
+
+#[gpui::test]
+fn first_space_is_not_offered_once_the_starter_is_named(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    let starter = profile_of(&browser);
+    browser.act(
+        cx,
+        Action::UpdateProfile {
+            profile: starter,
+            patch: ardia_state::ProfilePatch {
+                name: Some("Work".into()),
+                ..Default::default()
+            },
+        },
+    );
+    open_first_space(&browser, cx);
+    tick(&browser, cx, 800);
+    assert!(!create_slide::active(browser.window.as_str()));
+    assert!(browser.bounds(cx, "create-profile").is_none());
+}
+
 #[gpui::test]
 fn create_slide_reopening_mid_cancel_continues_from_where_it_is(cx: &mut TestAppContext) {
     let _clock = SteppedClock::start();

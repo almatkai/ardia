@@ -265,7 +265,7 @@ else
     echo
     echo "## Changes"
     if [ -n "$previous" ]; then
-      git -C "$root" log --no-merges --format='- %s' "$previous..$commit" | head -60
+      git -C "$root" log --no-merges --format='- %s' -60 "$previous..$commit"
     else
       git -C "$root" log --no-merges --format='- %s' -20 "$commit"
     fi

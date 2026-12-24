@@ -63,6 +63,29 @@ Never ship a version twice, and never reuse its number.
 
 Run `scripts/ardios-release-branch.sh current`. If it says no branch is open, run `start` with the owner's OK. If it says more than one is open, stop and tell the owner which ones, oldest first. The older one ships and finishes before anything else.
 
+## First-party Ardios plugins
+
+Ardios builds offer the plugins pinned in `apps/browser/ardios-plugins.json` in Settings › Plugins, beside upstream's official ones. That file has the same schema as `official-plugins.json`. Upstream's file stays untouched, and an upstream entry always wins a name. A plugin with no programs ships one archive for every computer, under the `any` artifact key.
+
+1. **Add the entry** to `apps/browser/ardios-plugins.json`. Give it:
+   - `"release": "https://github.com/almatkai/ardia/releases/download/<id>-v<version>"`;
+   - `"artifacts": {"any": {"file": "<id>-plugin-<version>-any.tar.gz", "sha256": null}}`;
+   - `"installsOff": true` for anything with AI, so it installs off until the owner turns it on.
+
+   An entry without a SHA-256 isn't offered yet.
+2. **Pack** with `scripts/release/ardios-plugin-pack.py extras/plugins/<id> <out>`. It prints the archive and its SHA-256, and every run gives the same bytes.
+3. **Publish, only when the owner asks:**
+   ```sh
+   gh release create <id>-v<version> -R almatkai/ardia --latest=false --title "<Title> <version>" <archive>
+   ```
+   Keep `--latest=false`, so the plugin release never becomes the repository's latest release.
+4. **Pin:**
+   ```sh
+   scripts/release/official-plugins.py --pin apps/browser/ardios-plugins.json pin-artifact <id> any <version> <release url>
+   ```
+   It downloads the uploaded archive and checks its layout and SHA-256.
+5. **Commit the pin** to the open release branch through the usual task PR. The next Ardios build offers Install.
+
 ## Version arithmetic
 
 `scripts/ardios-release-train.py` holds the arithmetic both scripts use:

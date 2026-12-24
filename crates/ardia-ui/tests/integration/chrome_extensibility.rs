@@ -416,6 +416,15 @@ fn panel(
     edge: DockEdge,
     name: &'static str,
 ) -> (Entity<Panel>, chrome_slots::SlotHandle) {
+    panel_starting(cx, edge, name, false)
+}
+
+fn panel_starting(
+    cx: &mut TestAppContext,
+    edge: DockEdge,
+    name: &'static str,
+    starts_hidden: bool,
+) -> (Entity<Panel>, chrome_slots::SlotHandle) {
     cx.update(|cx| {
         let view = cx.new(|_| Panel { name, kept: 0 });
         let handle = chrome_slots::register_dock_panel(
@@ -425,6 +434,7 @@ fn panel(
                 title: name.into(),
                 owner: "dock-test".into(),
                 view: view.clone().into(),
+                starts_hidden,
             },
             cx,
         );
@@ -675,6 +685,74 @@ fn ardia_widgets_render_inside_a_shell_view_that_replaces_window_root(cx: &mut T
     });
     opened.settle(cx);
     assert_eq!(owner_of(cx, PAGE_B), None);
+    assert!(runtime.shutdown(SHELL_TIMEOUT));
+}
+
+const MARKDOWN_LIST_SHELL: &str = r##"
+import { Markdown } from "ardia/widgets";
+export default function Notes(_props: any, _cx: any) {
+  return (
+    <div class="flex flex-row size-full">
+      <div class="w-64 h-full flex flex-col">
+        <Markdown source={"- Post box with a text field and a Post button for writing a new post to everyone who follows you"} />
+      </div>
+    </div>
+  );
+}
+"##;
+
+#[gpui::test]
+fn a_long_markdown_list_item_wraps_inside_its_column(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let source = MemorySource::new();
+    source.insert("notes.tsx", MARKDOWN_LIST_SHELL);
+    let runtime =
+        ShellRuntime::spawn(RuntimeConfig::memory(source).widgets(Arc::new(ardia_widgets())))
+            .expect("the shell runtime starts");
+    let shell = cx.update(|cx| {
+        cx.new(|cx| ShellView::manual(runtime.clone(), MountSpec::new("notes.tsx"), cx))
+    });
+    let root = cx.update(|cx| {
+        chrome_slots::register(
+            view_contribution(
+                "notes",
+                SlotId::WindowRoot,
+                Composition::Replace,
+                shell.clone().into(),
+            ),
+            cx,
+        )
+    });
+    let deadline = Instant::now() + SHELL_TIMEOUT;
+    loop {
+        let live = cx.update(|cx| {
+            shell.update(cx, |view, cx| {
+                view.flush(SHELL_TIMEOUT, cx);
+                view.snapshot().is_some() || view.failure().is_some()
+            })
+        });
+        opened.settle(cx);
+        if live {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the shell view never rendered");
+    }
+    let column = opened
+        .bounds(cx, "shell-markdown")
+        .expect("the markdown renders");
+    let item = opened
+        .bounds(cx, "shell-markdown-item")
+        .expect("the list item renders");
+    assert!(
+        item.right() <= column.right(),
+        "the item {item:?} runs past its column {column:?}"
+    );
+    assert!(
+        item.size.height > px(30.0),
+        "the item wraps onto more lines: {item:?}"
+    );
+    cx.update(|cx| assert!(root.dispose(cx)));
+    opened.settle(cx);
     assert!(runtime.shutdown(SHELL_TIMEOUT));
 }
 
@@ -995,6 +1073,153 @@ fn two_shell_runtimes_keep_separate_list_memory_and_closing_a_shell_forgets_its_
     assert!(second_runtime.shutdown(SHELL_TIMEOUT));
 }
 
+const DOCUMENT_SHELL: &str = r##"
+import { ScrollView, Icon, Canvas } from "ardia/widgets";
+const log = (name: string) => (event: any) => console.log({name, event});
+export default function Document() {
+  return <div class="size-full" onKeyDown={log("key")} onScroll={log("scroll")} onPinch={log("outerPinch")}>
+    <ScrollView direction="both" scrollNonce={1} scrollLeft={12} scrollTop={20}
+      onViewport={log("viewport")} onWheel={log("wheel")} onPinch={log("pinch")}>
+      <div class="w-[3000px] h-[4000px]">
+        <Canvas class="w-[200px] h-[200px]" onClick={log("click")} onPointerDown={log("down")}
+          onPointerMove={log("move")} onPointerUp={log("up")} />
+        <Icon name="Search" size={100} color="accent" />
+      </div>
+    </ScrollView>
+  </div>;
+}
+"##;
+
+#[gpui::test]
+fn document_shell_routes_viewport_gestures_drag_and_keyboard_input(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let page = opened.drawn(cx, "page");
+    let source = MemorySource::new();
+    source.insert("document.tsx", DOCUMENT_SHELL);
+    let runtime =
+        ShellRuntime::spawn(RuntimeConfig::memory(source).widgets(Arc::new(ardia_widgets())))
+            .unwrap();
+    let shell = cx.update(|cx| {
+        cx.new(|cx| ShellView::manual(runtime.clone(), MountSpec::new("document.tsx"), cx))
+    });
+    let root = cx.update(|cx| {
+        chrome_slots::register(
+            view_contribution(
+                "document",
+                SlotId::ContentRoot,
+                Composition::Replace,
+                shell.clone().into(),
+            ),
+            cx,
+        )
+    });
+    cx.update(|cx| {
+        shell.update(cx, |view, cx| {
+            assert!(view.flush(SHELL_TIMEOUT, cx));
+            assert!(view.snapshot().is_some(), "{:?}", view.failure());
+        })
+    });
+    opened.settle(cx);
+    let events = |name: &str| {
+        assert!(runtime.barrier(SHELL_TIMEOUT));
+        runtime
+            .diagnostics()
+            .console()
+            .into_iter()
+            .map(|line| serde_json::from_str::<serde_json::Value>(&line.message).unwrap())
+            .filter(|line| line["name"] == name)
+            .map(|mut line| line["event"].take())
+            .collect::<Vec<_>>()
+    };
+    let last = |name: &str| {
+        events(name)
+            .pop()
+            .unwrap_or_else(|| panic!("missing {name}: {:?}", runtime.diagnostics().console()))
+    };
+    let viewport = opened.drawn(cx, "shell-scroll-view");
+    assert_eq!(viewport, page);
+    assert_eq!(opened.drawn(cx, "shell-icon").size.height, px(64.0));
+    assert_eq!(events("viewport").len(), 1);
+    let initial = last("viewport");
+    assert_eq!(initial["scrollLeft"], 12.0);
+    assert_eq!(initial["scrollTop"], 20.0);
+    assert_eq!(initial["contentHeight"], 4000.0);
+    assert_eq!(initial["contentWidth"], 3000.0);
+    assert_eq!(initial["viewportWidth"], f32::from(page.size.width));
+    assert_eq!(initial["viewportHeight"], f32::from(page.size.height));
+    assert!(initial["scaleFactor"].as_f64().unwrap() > 0.0);
+
+    let position = viewport.origin + point(px(60.0), px(70.0));
+    let shift = Modifiers {
+        shift: true,
+        ..Default::default()
+    };
+    let mut visual = opened.visual(cx);
+    visual.simulate_click(position, shift);
+    visual.simulate_keystrokes("j");
+    assert_eq!(last("key")["key"], "j");
+    assert_eq!(last("click")["x"], 72.0);
+    assert_eq!(last("click")["y"], 90.0);
+    assert_eq!(last("click")["pressed"], false);
+    assert_eq!(last("click")["modifiers"]["shift"], true);
+    visual.simulate_mouse_down(position, gpui::MouseButton::Left, shift);
+    opened.redraw(cx);
+    let outside = position + point(px(220.0), px(0.0));
+    visual.simulate_mouse_move(outside, gpui::MouseButton::Left, shift);
+    visual.simulate_mouse_up(outside, gpui::MouseButton::Left, shift);
+    for name in ["down", "move", "up"] {
+        let event = last(name);
+        assert_eq!(event["modifiers"]["shift"], true);
+        assert_eq!(event["button"], "left");
+        assert_eq!(event["clickCount"], 1);
+        assert_eq!(event["pressed"], name != "up");
+        assert_eq!(event["x"], if name == "down" { 72.0 } else { 292.0 });
+    }
+    visual.simulate_event(gpui::PinchEvent {
+        position,
+        delta: 0.25,
+        modifiers: shift,
+        phase: gpui::TouchPhase::Started,
+        ..Default::default()
+    });
+    for name in ["pinch", "outerPinch"] {
+        let event = last(name);
+        assert_eq!(event["phase"], "started");
+        assert_eq!(event["delta"], 0.25);
+        assert_eq!(event["modifiers"]["shift"], true);
+    }
+    assert_eq!(last("pinch")["localX"], 60.0);
+    let wheel = |modifiers| gpui::ScrollEvent {
+        position,
+        modifiers,
+        delta: gpui::ScrollDelta::Pixels(point(px(-4.0), px(-8.0))),
+        ..Default::default()
+    };
+    for modifiers in [
+        Modifiers {
+            control: true,
+            ..Default::default()
+        },
+        Modifiers {
+            platform: true,
+            ..Default::default()
+        },
+    ] {
+        visual.simulate_event(wheel(modifiers));
+        opened.redraw(cx);
+        assert_eq!(last("wheel")["localY"], 70.0);
+        assert_eq!(events("viewport").len(), 1);
+        assert!(events("scroll").is_empty());
+    }
+    visual.simulate_event(wheel(shift));
+    opened.redraw(cx);
+    assert_eq!(last("scroll")["modifiers"]["shift"], true);
+    assert_eq!(last("viewport")["scrollTop"], 28.0);
+    assert_eq!(last("viewport")["scrollLeft"], 16.0);
+    cx.update(|cx| assert!(root.dispose(cx)));
+    assert!(runtime.shutdown(SHELL_TIMEOUT));
+}
+
 #[test]
 fn generated_types_declare_every_ardia_widget() {
     let dts = ardia_shell::generate_dts(&[], &ardia_widgets(), &ThemePalette::default());
@@ -1004,6 +1229,11 @@ fn generated_types_declare_every_ardia_widget() {
             "{widget} is missing from ardia-shell.d.ts"
         );
     }
+    assert!(dts.contains("scrollNonce?: number"));
+    assert!(dts.contains("onViewport?: Handler<{ scrollTop: number;"));
+    assert!(dts.contains("onPinch?: Handler<PinchPayload>"));
+    assert!(dts.contains("onWheel?: Handler<ScrollPayload &"));
+    assert!(dts.contains("onClick?: Handler<CanvasPointerPayload>"));
     assert!(dts.contains("tabId: string"));
     assert!(dts.contains("onChange?: Handler<string>"));
     assert!(dts.contains("edge: \"left\" | \"right\" | \"top\" | \"bottom\""));
@@ -1199,12 +1429,7 @@ fn a_plugin_chord_reaches_its_plugin_while_a_native_page_holds_keyboard_focus(
     cx.simulate_native_view_focused(window, page);
     cx.run_until_parked();
 
-    let mod_alt_y = if cfg!(target_os = "macos") {
-        "cmd-alt-y"
-    } else {
-        "ctrl-alt-y"
-    };
-    for keys in [mod_alt_y, "ctrl-alt-s"] {
+    for keys in [crate::common::primary_keys::ALT_Y, "ctrl-alt-s"] {
         assert!(
             cx.simulate_key_down_before_native_view(window, key_down(keys)),
             "{keys} is taken before the focused page sees it"
@@ -1796,6 +2021,59 @@ fn a_full_size_overlay_wrapper_cuts_holes_only_under_its_badges(cx: &mut TestApp
     assert!(opened.host.measured_page_holes_for(&first).is_empty());
 }
 
+fn set_visible(opened: &Opened, cx: &mut TestAppContext, panel: &str, visible: bool) {
+    opened.act(
+        cx,
+        Action::Dock {
+            window: opened.window.clone(),
+            op: DockOp::SetVisible {
+                edge: DockEdge::Right,
+                panel: panel.into(),
+                visible,
+            },
+        },
+    );
+    opened.settle(cx);
+}
+
+#[gpui::test]
+fn hiding_one_dock_panel_keeps_its_neighbour_and_an_empty_rail_draws_nothing(
+    cx: &mut TestAppContext,
+) {
+    let opened = Opened::open(cx, |_| {});
+    let (_, chat) = panel(cx, DockEdge::Right, "chat");
+    let (_, notes) = panel(cx, DockEdge::Right, "notes");
+    opened.settle(cx);
+    set_visible(&opened, cx, "notes", false);
+    assert!(opened.bounds(cx, "dock-tab-right-notes").is_none());
+    assert!(
+        opened.bounds(cx, "panel:chat").is_some(),
+        "the neighbour becomes the active panel"
+    );
+    set_visible(&opened, cx, "chat", false);
+    assert!(opened.bounds(cx, "dock-rail-right").is_none());
+    set_visible(&opened, cx, "notes", true);
+    assert!(opened.bounds(cx, "panel:notes").is_some());
+    assert!(opened.bounds(cx, "dock-tab-right-chat").is_none());
+    cx.update(|cx| {
+        assert!(chat.dispose(cx));
+        assert!(notes.dispose(cx));
+    });
+}
+
+#[gpui::test]
+fn a_dock_panel_that_starts_hidden_draws_only_once_shown(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let (_, agent) = panel_starting(cx, DockEdge::Right, "agent", true);
+    opened.settle(cx);
+    assert!(opened.bounds(cx, "dock-rail-right").is_none());
+    set_visible(&opened, cx, "agent", true);
+    assert!(opened.bounds(cx, "panel:agent").is_some());
+    set_visible(&opened, cx, "agent", false);
+    assert!(opened.bounds(cx, "dock-rail-right").is_none());
+    cx.update(|cx| assert!(agent.dispose(cx)));
+}
+
 #[gpui::test]
 fn a_dock_panel_moved_from_right_to_bottom_renders_in_the_bottom_rail(cx: &mut TestAppContext) {
     let opened = Opened::open(cx, |_| {});
@@ -1829,6 +2107,26 @@ fn a_dock_panel_moved_from_right_to_bottom_renders_in_the_bottom_rail(cx: &mut T
         assert!(chat.dispose(cx));
         assert!(notes.dispose(cx));
     });
+}
+
+#[gpui::test]
+fn a_dock_tab_sits_as_far_from_the_rail_top_as_from_its_side(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let (_, chat) = panel(cx, DockEdge::Right, "chat");
+    opened.settle(cx);
+    let rail = opened.drawn(cx, "dock-rail-right");
+    let tab = opened.drawn(cx, "dock-tab-right-chat");
+    let top = tab.top() - rail.top();
+    let side = tab.left() - rail.left();
+    assert!(
+        (top - side).abs() < gpui::px(0.5),
+        "the tab is inset evenly: top={top:?} side={side:?} rail={rail:?} tab={tab:?}"
+    );
+    assert!(
+        top >= gpui::px(4.),
+        "the tab clears the rail's top edge: {top:?}"
+    );
+    cx.update(|cx| assert!(chat.dispose(cx)));
 }
 
 #[gpui::test]
@@ -2198,6 +2496,70 @@ export default function Input(_props: any, cx: any) {{
         pump(cx);
         assert!(texts(cx).contains(&format!("submitted:{}", json!("c"))));
     }
+    cx.update(|cx| assert!(root.dispose(cx)));
+    assert!(runtime.shutdown(SHELL_TIMEOUT));
+}
+
+#[gpui::test]
+fn text_input_widget_grows_with_wrapped_lines_up_to_max_lines(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let source = MemorySource::new();
+    source.insert(
+        "grow.tsx",
+        r##"
+import { TextInput } from "ardia/widgets";
+export default function Grow(_props: any, cx: any) {
+  const [text, setText] = cx.useState("");
+  return <div class="flex flex-col w-40">
+    <TextInput multiline minLines={2} maxLines={5} value={text} onChange={(value: string) => setText(value)} />
+  </div>;
+}
+"##,
+    );
+    let runtime =
+        ShellRuntime::spawn(RuntimeConfig::memory(source).widgets(Arc::new(ardia_widgets())))
+            .expect("the runtime starts");
+    let shell = cx.update(|cx| {
+        cx.new(|cx| ShellView::manual(runtime.clone(), MountSpec::new("grow.tsx"), cx))
+    });
+    let root = cx.update(|cx| {
+        chrome_slots::register(
+            view_contribution(
+                "input-grow",
+                SlotId::WindowRoot,
+                Composition::Replace,
+                shell.clone().into(),
+            ),
+            cx,
+        )
+    });
+    let pump = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update(|cx| shell.update(cx, |view, cx| view.flush(SHELL_TIMEOUT, cx)));
+            opened.settle(cx);
+        }
+    };
+    pump(cx);
+    let empty = opened.drawn(cx, "shell-text-input").size.height;
+    click(&opened, cx, "shell-text-input");
+    opened
+        .visual(cx)
+        .simulate_input("one two three four five six seven eight nine ten eleven twelve");
+    pump(cx);
+    let wrapped = opened.drawn(cx, "shell-text-input").size.height;
+    assert!(
+        wrapped > empty,
+        "a line that wraps past two rows grows the field: empty={empty:?} wrapped={wrapped:?}"
+    );
+    let row = (empty - gpui::px(16.)) / 2.;
+    opened.visual(cx).simulate_input(&" more words".repeat(40));
+    pump(cx);
+    let capped = opened.drawn(cx, "shell-text-input").size.height;
+    assert_eq!(
+        capped,
+        row * 5. + gpui::px(16.),
+        "the field stops growing at maxLines"
+    );
     cx.update(|cx| assert!(root.dispose(cx)));
     assert!(runtime.shutdown(SHELL_TIMEOUT));
 }
@@ -2607,6 +2969,7 @@ fn a_background_tab_in_a_dock_viewport_shows_its_site_prompt_under_stock_chrome(
                 title: "Viewer".into(),
                 owner: "dock-test".into(),
                 view: view.into(),
+                starts_hidden: false,
             },
             cx,
         )

@@ -2,22 +2,14 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+mod platform;
+pub use platform::{PLATFORM_ARTIFACT, account_home, folder_id};
+
 pub const OFFICIAL_FOLDER: &str = "OfficialPlugins";
 pub const OFFICIAL_PREFIX: &str = "official-";
 pub const BUNDLED_FOLDER_ID: &str = "bundled";
 const PIN_TEXT: &str = include_str!("../../../../apps/browser/official-plugins.json");
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-pub const PLATFORM_ARTIFACT: &str = "macos-arm64";
-#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-pub const PLATFORM_ARTIFACT: &str = "macos-x64";
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub const PLATFORM_ARTIFACT: &str = "linux-x64";
-#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-pub const PLATFORM_ARTIFACT: &str = "linux-arm64";
-#[cfg(all(windows, target_arch = "x86_64"))]
-pub const PLATFORM_ARTIFACT: &str = "windows-x64";
-#[cfg(all(windows, target_arch = "aarch64"))]
-pub const PLATFORM_ARTIFACT: &str = "windows-arm64";
+pub const ARDIOS_PIN_TEXT: &str = include_str!("../../../../apps/browser/ardios-plugins.json");
 const TRUSTED_HISTORY: [&str; 8] = [
     "076c2139d35b59acc826ea4db8dbce4526f6406bc8e3b2ef5de440d0d28be022",
     "5f6442242c0a7d42d9ec592c599a167faa3675dbbc18999ef2cf34fc2336339e",
@@ -45,6 +37,7 @@ pub struct PinEntry {
     pub example: Option<String>,
     pub legacy_install: Option<super::legacy_install::LegacySpec>,
     pub v3: bool,
+    pub installs_off: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -140,15 +133,21 @@ fn parse_pin_for(text: &str, platform: &str) -> Vec<PinEntry> {
         .iter()
         .filter_map(|plugin| {
             let name = plugin.get("name")?.as_str().filter(|n| is_name(n))?;
-            let artifact = plugin.get("artifacts")?.get(platform)?;
-            let sha = artifact.get("sha256")?.as_str().filter(|s| is_sha(s))?;
+            let artifacts = plugin.get("artifacts")?;
+            let published = |key: &str| {
+                let artifact = artifacts.get(key)?;
+                let sha = artifact.get("sha256")?.as_str().filter(|s| is_sha(s))?;
+                Some((artifact, sha))
+            };
+            let (artifact, sha) = published(platform).or_else(|| published("any"))?;
             let file = artifact
                 .get("file")
                 .and_then(Value::as_str)
                 .filter(|f| is_component(f))
                 .map(str::to_owned);
-            let url = plugin
+            let url = artifact
                 .get("release")
+                .or_else(|| plugin.get("release"))
                 .and_then(Value::as_str)
                 .zip(file.as_deref())
                 .map(|(release, file)| format!("{}/{file}", release.trim_end_matches('/')))
@@ -196,8 +195,9 @@ fn parse_pin_for(text: &str, platform: &str) -> Vec<PinEntry> {
                     .and_then(Value::as_str)
                     .unwrap_or("puzzlepiece")
                     .to_owned(),
-                version: plugin
+                version: artifact
                     .get("version")
+                    .or_else(|| plugin.get("version"))
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned(),
@@ -215,6 +215,7 @@ fn parse_pin_for(text: &str, platform: &str) -> Vec<PinEntry> {
                 reserved_programs,
                 legacy_install,
                 v3: plugin.get("manifest").and_then(Value::as_i64) == Some(3),
+                installs_off: plugin.get("installsOff") == Some(&Value::Bool(true)),
             })
         })
         .collect()
@@ -230,7 +231,17 @@ fn is_component(text: &str) -> bool {
 }
 
 pub fn bundled_pin() -> Vec<PinEntry> {
-    parse_pin(PIN_TEXT)
+    merge_pins(parse_pin(PIN_TEXT), parse_pin(ARDIOS_PIN_TEXT))
+}
+
+pub fn merge_pins(upstream: Vec<PinEntry>, ardios: Vec<PinEntry>) -> Vec<PinEntry> {
+    let mut merged = upstream;
+    for entry in ardios {
+        if !merged.iter().any(|known| known.name == entry.name) {
+            merged.push(entry);
+        }
+    }
+    merged
 }
 
 pub fn is_name(text: &str) -> bool {
@@ -243,93 +254,27 @@ pub fn is_name(text: &str) -> bool {
 }
 
 pub fn home_dir() -> Option<PathBuf> {
-    #[cfg(windows)]
-    let named = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
-    #[cfg(not(windows))]
-    let named = std::env::var_os("HOME");
-    named
+    platform::named_home()
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .or_else(account_home)
 }
 
-#[cfg(unix)]
-pub fn account_home() -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStrExt;
-    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
-    let mut found: *mut libc::passwd = std::ptr::null_mut();
-    let mut buffer = vec![0u8; 16 << 10];
-    let status = unsafe {
-        libc::getpwuid_r(
-            libc::geteuid(),
-            &mut entry,
-            buffer.as_mut_ptr().cast(),
-            buffer.len(),
-            &mut found,
-        )
-    };
-    if status != 0 || found.is_null() || entry.pw_dir.is_null() {
-        return None;
-    }
-    let dir = unsafe { std::ffi::CStr::from_ptr(entry.pw_dir) };
-    let path = PathBuf::from(std::ffi::OsStr::from_bytes(dir.to_bytes()));
-    path.is_absolute().then_some(path)
-}
-
-#[cfg(windows)]
-pub fn account_home() -> Option<PathBuf> {
-    use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::Security::TOKEN_QUERY;
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-    use windows_sys::Win32::UI::Shell::GetUserProfileDirectoryW;
-    let mut token = std::ptr::null_mut();
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-        return None;
-    }
-    let mut length = 0u32;
-    unsafe { GetUserProfileDirectoryW(token, std::ptr::null_mut(), &mut length) };
-    let mut buffer = vec![0u16; length as usize];
-    let read = length > 0
-        && unsafe { GetUserProfileDirectoryW(token, buffer.as_mut_ptr(), &mut length) } != 0;
-    unsafe { CloseHandle(token) };
-    if !read {
-        return None;
-    }
-    let end = buffer
-        .iter()
-        .position(|&unit| unit == 0)
-        .unwrap_or(buffer.len());
-    let path = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..end]));
-    path.is_absolute().then_some(path)
-}
-
-#[cfg(not(any(unix, windows)))]
-pub fn account_home() -> Option<PathBuf> {
-    None
-}
-
-pub fn config_dir_for(data_dir: &Path, scratch: bool, home: Option<&Path>) -> PathBuf {
+pub fn config_dir_for(data_dir: &Path, scratch: bool) -> PathBuf {
     if scratch {
         return data_dir.join("config");
     }
-    home.map_or_else(
-        || data_dir.join("config"),
-        |home| home.join(".config/ardia"),
-    )
+    let config_home = platform::config_home();
+    user_config_dir(config_home.as_deref(), home_dir().as_deref())
+        .unwrap_or_else(|| data_dir.join("config"))
 }
 
-#[cfg(unix)]
-pub fn folder_id(path: &Path) -> Option<String> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(path).ok()?;
-    meta.is_dir()
-        .then(|| format!("{}:{}", meta.dev(), meta.ino()))
-}
-
-#[cfg(windows)]
-pub fn folder_id(path: &Path) -> Option<String> {
-    super::beneath::Folder::open_chosen(path).ok()?.id().ok()
+fn user_config_dir(config_home: Option<&std::ffi::OsStr>, home: Option<&Path>) -> Option<PathBuf> {
+    config_home
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| home.map(|home| home.join(".config")))
+        .map(|config| config.join("ardia"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -378,135 +323,75 @@ pub fn config_file_settings(config_dir: &Path) -> serde_json::Map<String, Value>
         .unwrap_or_default()
 }
 
-#[cfg(all(test, unix))]
-mod tests {
+#[cfg(test)]
+mod own_release_tests {
     use super::*;
 
-    #[test]
-    fn the_account_home_comes_from_the_system_when_home_is_unset() {
-        let home = account_home().expect("the test account has a home folder");
-        assert!(home.is_absolute());
-        assert!(home.is_dir(), "{}", home.display());
-    }
-
-    #[test]
-    fn the_bundled_pin_reads_and_trusts_older_cli_builds() {
-        let pin = bundled_pin();
-        let text: serde_json::Value = serde_json::from_str(PIN_TEXT).unwrap();
-        let built_here = text["plugins"]
-            .as_array()
+    fn pin_with(artifact: Value) -> String {
+        let mut doc: Value = serde_json::from_str(PIN_TEXT).unwrap();
+        let cli = doc["plugins"]
+            .as_array_mut()
             .unwrap()
-            .iter()
+            .iter_mut()
             .find(|plugin| plugin["name"] == "cli")
-            .is_some_and(|plugin| plugin["artifacts"].get(PLATFORM_ARTIFACT).is_some());
-        let Some(cli) = pin.iter().find(|e| e.name == "cli") else {
-            assert!(
-                !built_here,
-                "the CLI has a {PLATFORM_ARTIFACT} build but isn't pinned"
-            );
-            return;
-        };
-        assert!(
-            built_here,
-            "the CLI is pinned without a {PLATFORM_ARTIFACT} build"
-        );
-        assert!(cli.trusts(&cli.sha256));
-        assert!(cli.trusts(TRUSTED_HISTORY[2]));
-        assert!(!cli.trusts(&"0".repeat(64)));
-    }
-
-    #[test]
-    fn an_intact_earlier_cli_install_stays_trusted_after_the_pin_moves_past_it() {
-        use std::collections::BTreeMap;
-
-        use crate::plugins::official::tree_pinned;
-        use crate::plugins::v3::official::{Receipt, trusted_copy};
-
-        let installed_previous = [
-            (
-                "0.8.0",
-                "macos-arm64",
-                "3d7b5617e192eca50149a556abf106514527e73e53bc870b24ee6df20faf6282",
-            ),
-            (
-                "0.8.0",
-                "linux-x64",
-                "2b67d8785feb7237a85811007dc511fa5135f24c8eb377c28dad081345ae24c7",
-            ),
-            (
-                "0.9.0",
-                "macos-arm64",
-                "7128c3a0b29a2d4171636ef99dd342a317301b7fd6ad949b7a95b3c02fe3beee",
-            ),
-            (
-                "0.9.0",
-                "linux-x64",
-                "fafc2f9d3430a539963936c0358e26b03dfdfdbf4442523fa872139d81cdb75d",
-            ),
-        ];
-        for (version, platform, artifact) in installed_previous {
-            let catalog = parse_pin_for(PIN_TEXT, platform);
-            let home = tempfile::tempdir().unwrap();
-            let dir = home.path().join("cli");
-            std::fs::create_dir(&dir).unwrap();
-            std::fs::write(
-                dir.join("plugin.json"),
-                format!(r#"{{"manifest":3,"id":"cli","version":"{version}"}}"#),
-            )
             .unwrap();
-            let digest = tree_pinned(&dir).unwrap().payload().to_owned();
-            let receipts = BTreeMap::from([(
-                "cli".to_owned(),
-                Receipt {
-                    sha256: artifact.to_owned(),
-                    version: version.to_owned(),
-                    digest,
-                },
-            )]);
-            assert!(
-                trusted_copy(&catalog, &receipts, "cli", &dir).is_some(),
-                "an intact {platform} Command Line {version} install is refused as tampered under the pinned {}",
-                catalog
-                    .iter()
-                    .find(|entry| entry.name == "cli")
-                    .map_or("nothing", |entry| entry.version.as_str())
-            );
-        }
+        cli["artifacts"]["windows-x64"] = artifact;
+        doc.to_string()
+    }
+
+    fn cli_for(text: &str, platform: &str) -> Option<PinEntry> {
+        parse_pin_for(text, platform)
+            .into_iter()
+            .find(|entry| entry.name == "cli")
     }
 
     #[test]
-    fn every_platform_installs_a_plugin_folder_never_the_standalone_command() {
-        let platforms = [
-            "macos-arm64",
-            "macos-x64",
-            "linux-x64",
-            "linux-arm64",
-            "windows-x64",
-            "windows-arm64",
-        ];
-        assert!(platforms.contains(&PLATFORM_ARTIFACT));
-        let linux = parse_pin_for(PIN_TEXT, "linux-x64");
-        assert!(
-            linux.iter().any(|entry| entry.name == "cli"),
-            "Command Line has a Linux x86_64 build to install"
+    fn an_artifact_from_its_own_release_downloads_there_and_expects_that_version() {
+        let text = pin_with(serde_json::json!({
+            "file": "cli-plugin-9.8.7-windows-x64.tar.gz",
+            "sha256": "a".repeat(64),
+            "version": "9.8.7",
+            "release": "https://github.com/example/plugins/releases/download/cli-v9.8.7",
+        }));
+        let windows = cli_for(&text, "windows-x64").unwrap();
+        assert_eq!(windows.version, "9.8.7");
+        assert_eq!(
+            windows.url.as_deref(),
+            Some(
+                "https://github.com/example/plugins/releases/download/cli-v9.8.7/cli-plugin-9.8.7-windows-x64.tar.gz"
+            )
         );
-        let linux_arm64 = parse_pin_for(PIN_TEXT, "linux-arm64");
-        assert!(
-            linux_arm64.iter().any(|entry| entry.name == "cli"),
-            "Command Line has a Linux arm64 build to install"
+        let linux = cli_for(&text, "linux-x64").unwrap();
+        let before = cli_for(PIN_TEXT, "linux-x64").unwrap();
+        assert_eq!((linux.version, linux.url), (before.version, before.url));
+    }
+
+    #[test]
+    fn a_windows_artifact_without_its_own_release_uses_the_plugins() {
+        let text = pin_with(serde_json::json!({
+            "file": "cli-plugin-1.2.3-windows-x64.tar.gz",
+            "sha256": "a".repeat(64),
+        }));
+        let windows = cli_for(&text, "windows-x64").unwrap();
+        let linux = cli_for(&text, "linux-x64").unwrap();
+        assert_eq!(windows.version, linux.version);
+        let release = linux.url.unwrap();
+        let release = release.rsplit_once('/').unwrap().0.to_owned();
+        assert_eq!(
+            windows.url,
+            Some(format!("{release}/cli-plugin-1.2.3-windows-x64.tar.gz"))
         );
-        for platform in platforms {
-            for entry in parse_pin_for(PIN_TEXT, platform) {
-                let expected = format!("{}-plugin-{}-{platform}.tar.gz", entry.name, entry.version);
-                assert_eq!(
-                    entry.file.as_deref(),
-                    Some(expected.as_str()),
-                    "{} pins {platform} to an archive that isn't its {}/ plugin folder",
-                    entry.name,
-                    entry.name
-                );
-                assert!(entry.v3, "{} {platform} is a manifest 3 plugin", entry.name);
-            }
-        }
+    }
+
+    #[test]
+    fn a_windows_artifact_that_is_not_published_is_not_offered() {
+        let text = pin_with(serde_json::json!({
+            "file": "cli-plugin-1.2.3-windows-x64.tar.gz",
+            "sha256": null,
+        }));
+        assert!(cli_for(&text, "windows-x64").is_none());
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests;

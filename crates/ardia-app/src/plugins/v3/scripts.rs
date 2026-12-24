@@ -459,7 +459,8 @@ impl ScriptSet {
             let css = serde_json::to_string(&style.css).unwrap_or_default();
             let id = serde_json::to_string(&style.id).unwrap_or_default();
             let body = format!(
-                "const style = document.createElement(\"style\");\nstyle.setAttribute(\"{WEBKIT_STYLE_MARK}\", {owner});\nstyle.setAttribute(\"{WEBKIT_STYLE_ID}\", {id});\nstyle.textContent = {css};\n(document.head || document.documentElement).appendChild(style);"
+                "const style = document.createElement(\"style\");\nstyle.setAttribute(\"{WEBKIT_STYLE_MARK}\", {owner});\nstyle.setAttribute(\"{WEBKIT_STYLE_ID}\", {id});\nstyle.textContent = {css};\n({})(style);",
+                style_shim::PLACE_LAST_JS
             );
             out.push(WebKitScript {
                 source: guarded(&style.rule, &body),

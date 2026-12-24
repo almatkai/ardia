@@ -373,3 +373,89 @@ fn a_plugin_script_that_declares_global_this_runs_beside_the_bridge_registration
         json!({ "posted": [style_shim::BRIDGE_SIGNAL], "told": ["number"] })
     );
 }
+
+const PLACE_RUN: &str = r#"
+const vm = require("node:vm");
+const fs = require("node:fs");
+const plan = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const load = (sources) => {
+  const watchers = new Set();
+  let moves = 0;
+  const root = { children: [], isConnected: true };
+  const element = (name) => {
+    const made = {
+      name,
+      setAttribute(key, value) { if (key === plan.idMark) made.name = value; },
+      remove() { root.children = root.children.filter((child) => child !== made); told(); },
+      get isConnected() { return root.children.includes(made); },
+      get nextElementSibling() { return root.children[root.children.indexOf(made) + 1] || null; },
+    };
+    return made;
+  };
+  const told = () => { for (const watcher of [...watchers]) watcher(); };
+  root.appendChild = (child) => {
+    if (++moves > 50) throw new Error("the styles never settle");
+    root.children = root.children.filter((known) => known !== child);
+    root.children.push(child);
+    told();
+  };
+  const document = {
+    documentElement: root,
+    createElement: () => element("style"),
+    get head() { return root.children.find((child) => child.name === "head") || null; },
+    get body() { return root.children.find((child) => child.name === "body") || null; },
+  };
+  class MutationObserver {
+    constructor(callback) { this.callback = callback; }
+    observe() { watchers.add(this.callback); }
+    disconnect() { watchers.delete(this.callback); }
+  }
+  const port = { onMessage: { addListener() {} }, onDisconnect: { addListener() {} } };
+  const chrome = { runtime: { id: "x", connect: () => port } };
+  const page = vm.createContext({ URL, document, MutationObserver, chrome, location: { href: "https://example.com/" } });
+  for (const source of sources) vm.runInContext(source, page);
+  const order = () => root.children.map((child) => child.name);
+  const start = order();
+  root.appendChild(element("head"));
+  root.appendChild(element("body"));
+  const loaded = order();
+  for (const child of [...root.children]) if (!["head", "body"].includes(child.name)) child.remove();
+  return { start, loaded, left: order(), watching: watchers.size };
+};
+console.log(JSON.stringify(plan.engines.map(load)));
+"#;
+
+#[test]
+fn styles_put_in_before_the_page_has_a_head_end_up_after_the_sites_own() {
+    let declared = vec!["https://example.com/*".to_owned()];
+    let mut set = ScriptSet::default();
+    for id in ["first", "second"] {
+        let spec = json!({ "matches": declared, "css": "h1{color:red}" });
+        set.put_style(parse_style(&spec, Some(declared.as_slice()), id.into()).unwrap())
+            .unwrap();
+    }
+    let files: BTreeMap<String, String> = set.synthesize("p", "Sink", None).into_iter().collect();
+    let chromium = [
+        &files[style_shim::STYLE_FILE],
+        &files[&style_shim::style_file("first")],
+        &files[&style_shim::style_file("second")],
+    ];
+    let webkit: Vec<String> = set
+        .webkit("plugin:p", None)
+        .into_iter()
+        .filter(|script| script.style)
+        .map(|script| script.source)
+        .collect();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("plan.json");
+    let plan = json!({ "engines": [chromium, webkit], "idMark": super::scripts::WEBKIT_STYLE_ID });
+    std::fs::write(&file, plan.to_string()).unwrap();
+    let ran: Value = serde_json::from_str(run_node(PLACE_RUN, &[&file]).trim()).unwrap();
+    let wanted = json!({
+        "start": ["first", "second"],
+        "loaded": ["head", "body", "first", "second"],
+        "left": ["head", "body"],
+        "watching": 0,
+    });
+    assert_eq!(ran, json!([wanted, wanted]));
+}
