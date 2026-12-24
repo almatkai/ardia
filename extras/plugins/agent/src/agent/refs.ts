@@ -80,7 +80,21 @@ export class RefBook {
     return this.text;
   }
 
+  startAt(url: string): void {
+    if (!this.url && siteOfUrl(url)) this.url = url;
+  }
+
   site(): string | null {
     return this.url ? siteOfUrl(this.url) : null;
+  }
+
+  page(): string | null {
+    if (!this.url) return null;
+    try {
+      const parsed = new URL(this.url);
+      return `${parsed.host.replace(/^www\./, "").toLowerCase()}${parsed.pathname.replace(/\/+$/, "")}`;
+    } catch {
+      return null;
+    }
   }
 }

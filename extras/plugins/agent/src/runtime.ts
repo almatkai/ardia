@@ -12,7 +12,9 @@ import type { Exited, Output } from "./cli.ts";
 import { NetHub } from "./http.ts";
 import type { Chunk, Ended, FetchInit, Opened } from "./http.ts";
 import { Maker } from "./maker.ts";
+import { Agent } from "./agent/agent.ts";
 import type { Paths } from "./install.ts";
+import type { Host } from "./maker.ts";
 
 const processes = new ProcessHub({
   spawn: (command, args, options) => spawn(command, args, options) as Promise<{ id: number; pid?: number }>,
@@ -26,7 +28,7 @@ const net = new NetHub({
   close: (id: number) => close(id) as boolean,
 });
 
-export const maker = new Maker({
+const host = {
   kv: { get: (key) => storage.get(key), set: (key, value) => storage.set(key, value) },
   files: {
     readFile: (name) => storage.readFile(name) as Promise<string | null>,
@@ -49,8 +51,8 @@ export const maker = new Maker({
   engine: { call: (service, args) => engineCall(service, args) },
   browser: { call: (method, params) => browserCall(method, params) },
   activeTab: () => {
-    const tab = active();
-    return tab ? { url: tab.url, title: tab.title } : null;
+    const tab = active() as { url: string; title: string; incognito?: boolean; private?: boolean } | null;
+    return tab ? { url: tab.url, title: tab.title, private: tab.incognito === true || tab.private === true } : null;
   },
   openTab: (url) => open(url, {}),
   notify: (title, body) => {
@@ -64,7 +66,10 @@ export const maker = new Maker({
     clearInterval: (id) => clearInterval(id),
     setTimeout: (callback, ms) => setTimeout(callback, ms) as unknown as number,
   },
-});
+} satisfies Host;
+
+export const maker = new Maker(host);
+export const agent = new Agent(host, maker);
 
 let wired = false;
 
@@ -76,4 +81,5 @@ export function startRuntime(): void {
   chunk.on((event: Chunk) => net.chunk(event));
   end.on((event: Ended) => net.end(event));
   void maker.start();
+  void agent.start();
 }

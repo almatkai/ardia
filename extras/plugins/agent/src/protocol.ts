@@ -1,5 +1,8 @@
 export type FileEntry = { path: string; content: string };
-export type Bundle = { name: string; summary: string; files: FileEntry[] };
+export type MadeTarget = "extension" | "boost" | "plugin";
+export type Bundle = { name: string; summary: string; files: FileEntry[]; target?: MadeTarget };
+
+const MADE_TARGETS: readonly string[] = ["extension", "boost", "plugin"];
 
 export class BundleError extends Error {
   constructor(message: string) {
@@ -122,5 +125,22 @@ export function parseBundle(answer: string): Bundle {
   });
   const name = text(raw.name).replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 80);
   const summary = text(raw.summary).replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, " ").trim().slice(0, 2000);
-  return { name, summary, files: entries };
+  const bundle: Bundle = { name, summary, files: entries };
+  if (typeof raw.target === "string" && MADE_TARGETS.includes(raw.target)) bundle.target = raw.target as MadeTarget;
+  return bundle;
+}
+
+export function madeBundle(answer: string): (Bundle & { target: MadeTarget }) | null {
+  if (!fencedBlocks(answer).length) return null;
+  try {
+    const bundle = parseBundle(answer);
+    return bundle.target ? (bundle as Bundle & { target: MadeTarget }) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function withoutBundle(answer: string): string {
+  const fence = /(?:^|\n)[ \t]*```[ \t]*(?:json|jsonc)?[ \t]*\r?\n[\s\S]*?\r?\n[ \t]*```[ \t]*(?=\r?\n|$)/g;
+  return answer.replace(fence, "").trim();
 }

@@ -5,7 +5,7 @@ export type AgentEvent =
   | { kind: "text"; text: string }
   | { kind: "tool"; id: string; name: string; input: unknown }
   | { kind: "toolResult"; id: string; text: string; isError: boolean }
-  | { kind: "ask"; requestId: string; toolName: string; input: unknown }
+  | { kind: "ask"; requestId: string; toolName: string; input: unknown; toolUseId?: string }
   | { kind: "result"; ok: boolean; text: string; sessionId: string }
   | { kind: "noise" };
 
@@ -83,7 +83,9 @@ export function parseLine(line: string): AgentEvent[] {
     case "control_request": {
       const request = record(event.request);
       if (!request || request.subtype !== "can_use_tool") return NOISE;
-      return [{ kind: "ask", requestId: text(event.request_id), toolName: text(request.tool_name), input: request.input ?? null }];
+      const ask: AgentEvent = { kind: "ask", requestId: text(event.request_id), toolName: text(request.tool_name), input: request.input ?? null };
+      if (typeof request.tool_use_id === "string") ask.toolUseId = request.tool_use_id;
+      return [ask];
     }
     default:
       return NOISE;

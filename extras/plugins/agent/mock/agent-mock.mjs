@@ -61,7 +61,7 @@ const next = () =>
 
 const first = await next();
 const userText = first?.message?.content?.[0]?.text ?? "";
-log(`user ${userText}`);
+log(`user ${JSON.stringify(userText)}`);
 
 say({
   type: "system",

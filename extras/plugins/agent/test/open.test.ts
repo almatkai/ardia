@@ -43,7 +43,7 @@ test("open delivers lines split across chunks and keeps stdin open", async () =>
   assert.deepEqual(kinds, ["init", "tool", "ask", "toolResult", "text", "result"]);
   const tool = run.events.find((event) => event.kind === "toolResult");
   assert.ok(tool && tool.kind === "toolResult" && tool.text.length === "Home / X\n".repeat(2000).length && !tool.isError);
-  assert.deepEqual(run.mock.log(), ["user what's here?", "allow"]);
+  assert.deepEqual(run.mock.log(), [`user ${JSON.stringify("what's here?")}`, "allow"]);
 });
 
 test("a denied call reaches the model as an error", async () => {
@@ -52,7 +52,7 @@ test("a denied call reaches the model as an error", async () => {
   await run.session.done;
   const tool = run.events.find((event) => event.kind === "toolResult");
   assert.ok(tool && tool.kind === "toolResult" && tool.isError && tool.text.includes("The owner declined."));
-  assert.deepEqual(run.mock.log(), ["user click it", "deny The owner declined."]);
+  assert.deepEqual(run.mock.log(), [`user ${JSON.stringify("click it")}`, "deny The owner declined."]);
 });
 
 test("cancel kills a hung agent", async () => {

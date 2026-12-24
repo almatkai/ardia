@@ -86,6 +86,7 @@ export type StatusState = "unknown" | "checking" | "ok" | "missing" | "error";
 export type ProviderStatus = { state: StatusState; text: string };
 
 export type Result = {
+  madeBy?: string;
   checked: Checked;
   entryId: string | null;
   changes: Change[];
@@ -509,6 +510,26 @@ export class Maker {
     } catch (error) {
       const changes = checked.bundle.files.map((file) => ({ path: file.path, size: byteLength(file.content), kind: "new" as const }));
       return { changes, destination: "", blocked: messageOf(error) };
+    }
+  }
+
+  async answer(system: string, prompt: string, cancel: Cancel): Promise<string> {
+    const provider = this.provider(this.view.selected);
+    if (!provider) throw new ProviderError("Add a provider first, under Providers.");
+    return this.ask(provider, system, prompt, cancel, -1);
+  }
+
+  async showResult(bundle: Bundle, target: Target, site: string | null, madeBy: string): Promise<Result | null> {
+    const provider = this.provider(this.view.selected);
+    try {
+      const checked = validateBundle(bundle, target, {});
+      const preview = await this.preview(checked, null, target === "boost" ? site : null);
+      const result: Result = { madeBy, checked, entryId: null, ...preview, applied: false, jsEnabled: false, site: target === "boost" ? site : null, providerName: provider?.name ?? "" };
+      this.changed({ result, error: null, notice: null });
+      return result;
+    } catch (error) {
+      this.changed({ error: messageOf(error) });
+      return null;
     }
   }
 

@@ -3,7 +3,7 @@ import { TARGETS } from "./targets.ts";
 import type { Target } from "./targets.ts";
 import { MAX_FILES } from "./validate.ts";
 
-export type TabContext = { url: string; title: string } | null;
+export type TabContext = { url: string; title: string; private?: boolean } | null;
 
 export type BoostContext = { site: string; css: string; js: string } | null;
 
@@ -27,7 +27,7 @@ export const PROTOCOL = [
   "- The content is a JSON string, so escape quotes, backslashes and newlines.",
 ].join("\n");
 
-const EXTENSION_RULES = [
+export const EXTENSION_RULES = [
   "You write Chrome extensions (Manifest V3) that load unpacked in a Chromium browser.",
   "- manifest.json is at the top level with \"manifest_version\": 3, a name, a version like \"1.0.0\" and a description.",
   "- Background code is a service worker (\"background\": {\"service_worker\": \"background.js\"}, add \"type\": \"module\" only if it imports).",
@@ -39,7 +39,7 @@ const EXTENSION_RULES = [
   "- Allowed file types: .json .js .mjs .html .css .txt .md .svg",
 ].join("\n");
 
-const BOOST_RULES = [
+export const BOOST_RULES = [
   "You write Boosts: site customizations for one website in the Ardia browser.",
   "- A Boost is boost.css, boost.js, or both. No other files, and each is under 256 KB.",
   "- A Boost covers the site and its subdomains.",
@@ -80,7 +80,7 @@ export const PLUGIN_REFERENCE = [
   "- Main VM turns must finish within 500 ms; do heavy work in small steps. setTimeout, setInterval and requestAnimationFrame exist. No DOM, no window, no document, no localStorage (use ardia/storage).",
 ].join("\n");
 
-const PLUGIN_RULES = [
+export const PLUGIN_RULES = [
   "You write plugins for the Ardia browser using its manifest 3 plugin API.",
   "- plugin.json is at the top level. Every file plugin.json names (main, dock and slot views) must be in the bundle.",
   "- Declare only the capabilities the code uses; the user reviews them before turning the plugin on.",
