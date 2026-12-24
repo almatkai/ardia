@@ -741,7 +741,17 @@ pub fn display_url(url: &str) -> String {
     shown
 }
 
+pub const EASEL_PAGE: &str = "chrome-extension://lklccinjdaocanlkpineagcgeglkhcab/easel.html";
+
+pub fn is_easel(url: &str) -> bool {
+    url.strip_prefix(EASEL_PAGE)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(['?', '#']))
+}
+
 pub fn breadcrumb_host(url: &str) -> String {
+    if is_easel(url) {
+        return "Easels".to_owned();
+    }
     if let Some(app) = app_url_origin(url) {
         return app;
     }
@@ -1289,6 +1299,9 @@ mod tests {
         assert_eq!(display_url("ardia://settings/"), "ardia://settings");
         assert_eq!(breadcrumb_host("https://www.github.com/x"), "github.com");
         assert_eq!(breadcrumb_host("http://localhost:3000/"), "localhost:3000");
+        assert_eq!(breadcrumb_host(EASEL_PAGE), "Easels");
+        assert_eq!(breadcrumb_host(&format!("{EASEL_PAGE}?id=1")), "Easels");
+        assert_ne!(breadcrumb_host(&format!("{EASEL_PAGE}.evil")), "Easels");
     }
 
     #[test]

@@ -86,6 +86,18 @@ pub struct EngineOffer {
     pub can_remember: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    Confirm,
+    Alternative,
+    Cancel,
+}
+
+enum WaitingAnswer {
+    Yes(oneshot::Sender<bool>),
+    Choice(oneshot::Sender<Choice>),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConfirmRequest {
     pub id: u64,
@@ -95,6 +107,7 @@ pub struct ConfirmRequest {
     pub confirm: String,
     pub cancel: String,
     pub destructive: bool,
+    pub alternative: Option<String>,
 }
 
 impl ConfirmRequest {
@@ -105,6 +118,15 @@ impl ConfirmRequest {
             &self.confirm,
             &self.cancel,
         )
+        .offering(self.alternative.as_deref())
+    }
+
+    pub fn choice(&self, button: usize) -> Choice {
+        match (button, &self.alternative) {
+            (0, _) => Choice::Confirm,
+            (1, Some(_)) => Choice::Alternative,
+            _ => Choice::Cancel,
+        }
     }
 }
 
@@ -172,7 +194,7 @@ pub struct WebKitBook {
     reported_urls: HashMap<TabId, String>,
     mode_generation: u64,
     probing_video: HashSet<TabId>,
-    confirms: HashMap<u64, oneshot::Sender<bool>>,
+    confirms: HashMap<u64, WaitingAnswer>,
     next_confirm: u64,
     pub(crate) applied_zoom: HashMap<TabId, f64>,
     pub(crate) applied_muted: HashMap<TabId, bool>,
@@ -2045,6 +2067,36 @@ impl AppCoordinator {
         cancel: &str,
     ) -> oneshot::Receiver<bool> {
         let (answer, reply) = oneshot::channel();
+        self.ask_waiting(window, question, None, cancel, WaitingAnswer::Yes(answer));
+        reply
+    }
+
+    pub fn ask_choice(
+        &self,
+        window: Option<WindowId>,
+        question: ardia_ui::host::Confirmation,
+        alternative: Option<String>,
+        cancel: &str,
+    ) -> oneshot::Receiver<Choice> {
+        let (answer, reply) = oneshot::channel();
+        self.ask_waiting(
+            window,
+            question,
+            alternative,
+            cancel,
+            WaitingAnswer::Choice(answer),
+        );
+        reply
+    }
+
+    fn ask_waiting(
+        &self,
+        window: Option<WindowId>,
+        question: ardia_ui::host::Confirmation,
+        alternative: Option<String>,
+        cancel: &str,
+        answer: WaitingAnswer,
+    ) {
         let id = {
             let mut bridge = self.bridge.lock();
             bridge.webkit.next_confirm += 1;
@@ -2060,8 +2112,8 @@ impl AppCoordinator {
             confirm: question.confirm,
             cancel: cancel.to_owned(),
             destructive: question.destructive,
+            alternative,
         }));
-        reply
     }
 
     pub fn unanswered_confirm(&self, id: u64) {
@@ -2073,8 +2125,26 @@ impl AppCoordinator {
     }
 
     pub fn answer_confirm(&self, id: u64, confirmed: bool) {
-        if let Some(answer) = self.bridge.lock().webkit.confirms.remove(&id) {
-            let _ = answer.send(confirmed);
+        self.answer_choice(
+            id,
+            if confirmed {
+                Choice::Confirm
+            } else {
+                Choice::Cancel
+            },
+        );
+    }
+
+    pub fn answer_choice(&self, id: u64, choice: Choice) {
+        let waiting = self.bridge.lock().webkit.confirms.remove(&id);
+        match waiting {
+            Some(WaitingAnswer::Yes(answer)) => {
+                let _ = answer.send(choice == Choice::Confirm);
+            }
+            Some(WaitingAnswer::Choice(answer)) => {
+                let _ = answer.send(choice);
+            }
+            None => {}
         }
     }
 

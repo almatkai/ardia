@@ -2,6 +2,7 @@ use futures::channel::oneshot;
 
 use crate::close_warnings::{CANCEL, Warning, WarningAnswer, WarningAsk, WarningKind};
 use crate::coordinator::AppCoordinator;
+use crate::webkit::tabs::Choice;
 
 pub(crate) fn take_away(_request: u64) -> bool {
     false
@@ -18,16 +19,22 @@ impl AppCoordinator {
     ) {
         let seen = warning.kind == WarningKind::Quitting || self.a_person_can_see_questions();
         if !sheet_only && seen {
-            let confirmed = self.ask_confirm_with(
+            let chosen = self.ask_choice(
                 warning.window.clone(),
-                warning.title.clone(),
-                warning.message.clone(),
-                warning.confirm.clone(),
+                ardia_ui::Confirmation {
+                    title: warning.title.clone(),
+                    message: warning.message.clone(),
+                    confirm: warning.confirm.clone(),
+                    destructive: false,
+                },
+                warning.alternative.clone(),
                 CANCEL,
             );
             self.spawn(async move {
+                let chosen = chosen.await.ok();
                 let _ = answer.send(WarningAnswer {
-                    confirmed: confirmed.await.unwrap_or_default(),
+                    confirmed: chosen == Some(Choice::Confirm),
+                    alternative: chosen == Some(Choice::Alternative),
                     suppressed: false,
                     dismissed: false,
                 });

@@ -123,6 +123,8 @@ pub fn home_on(platform: ardia_state::platform::Platform, command: Command) -> C
         | ToggleAdaptiveDarkMode
         | ToggleAdaptiveDarkModeForSite
         | EditBoost
+        | NewEasel
+        | ShowEasels
         | Downloads
         | MergeAllWindows
         | SwitchProfile

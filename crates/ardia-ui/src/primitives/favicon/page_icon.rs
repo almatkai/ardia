@@ -26,6 +26,9 @@ impl PageKind {
 }
 
 pub(super) fn page_icon(url: &str) -> Option<Icon> {
+    if ardia_state::omnibox::url::is_easel(url) {
+        return Some(Icon::Paintbrush);
+    }
     let (scheme, address) = url.trim().split_once("://")?;
     if !scheme.eq_ignore_ascii_case("ardia") {
         return None;

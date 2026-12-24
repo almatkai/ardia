@@ -1,6 +1,8 @@
 use std::time::Duration;
 
+use ardia_state::model::TabLayout;
 use ardia_state::settings::SettingsPatch;
+use ardia_state::windows::WindowKind;
 use ardia_state::{Action, TabId};
 use gpui::{Modifiers, MouseButton, Pixels, Point, TestAppContext, point, px};
 
@@ -351,17 +353,24 @@ fn controls_left(browser: &Browser, cx: &mut TestAppContext) -> f32 {
 }
 
 #[gpui::test]
-fn the_downloads_button_eases_the_strip_controls_aside(cx: &mut TestAppContext) {
+fn the_incognito_downloads_button_eases_the_strip_controls_aside(cx: &mut TestAppContext) {
     let _clock = SteppedClock::start();
-    let (browser, _) = strip_of(cx, "simple", 4);
+    let browser = Browser::open_kind(cx, WindowKind::Incognito, |_| {});
+    browser.set_tab_layout(cx, TabLayout::Top);
+    browser.settle_strip(cx);
+    let private = ardia_state::downloads::Download {
+        off_the_record: Some(true),
+        ..download()
+    };
+    let window = Some(browser.window.clone());
     for (name, change) in [
         (
             "appear",
             Action::UpsertDownload {
-                download: Box::new(download()),
+                download: Box::new(private),
             },
         ),
-        ("clear", Action::ClearDownloads { window: None }),
+        ("clear", Action::ClearDownloads { window }),
     ] {
         let start = controls_left(&browser, cx);
         browser.act(cx, change);

@@ -322,6 +322,10 @@ fn switcher_cell_width(browser: &Browser, cx: &mut TestAppContext, id: &ProfileI
 #[gpui::test]
 fn the_active_profile_keeps_its_icon_when_the_others_fall_back_to_dots(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("sidebarWidth", 250.0),
+    );
     for name in ["Work", "Home", "Gym", "Music", "Travel", "Games", "Study"] {
         browser.act(
             cx,

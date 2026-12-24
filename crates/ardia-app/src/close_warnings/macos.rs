@@ -19,6 +19,10 @@ impl AppCoordinator {
     ) {
         let mut alert = Alert::confirm(&warning.title, &warning.message, &warning.confirm, CANCEL)
             .suppression(warning.suppression);
+        if let Some(alternative) = &warning.alternative {
+            alert.buttons.insert(1, alternative.clone());
+            alert.cancel = Some(2);
+        }
         if let Some(tag) = dismissable_as {
             alert = alert.dismissable_as(tag);
         }
@@ -41,6 +45,7 @@ impl AppCoordinator {
         ask.showing(shown.request());
         let asked = ask.clone();
         let kind = warning.kind;
+        let offers_more = warning.alternative.is_some();
         self.spawn(async move {
             let mut response = shown.await;
             if sheet_only && response.is_err() {
@@ -56,6 +61,7 @@ impl AppCoordinator {
             let answered = match response {
                 Ok(response) => WarningAnswer {
                     confirmed: response.chose(0),
+                    alternative: offers_more && response.chose(1),
                     suppressed: response.suppressed,
                     dismissed: response.dismissed,
                 },

@@ -1,6 +1,7 @@
 use std::cell::Cell;
 
 use ardia_state::actions::Action;
+use ardia_state::easels;
 use ardia_state::group_names::{Member, group_label};
 use ardia_state::groups;
 use ardia_state::settings::SettingsPatch;
@@ -23,6 +24,10 @@ pub const ASK_AGAIN: &str = "Don\u{2019}t ask me again";
 pub const QUIT_ASK_AGAIN: &str = "Don't ask again";
 pub const MOVE_ASK_AGAIN: &str = "Don't warn me again";
 pub const MOVE_MESSAGE: &str = "Moving tabs between profiles could result in some data being lost.";
+pub const EASEL_KEEP: &str = "Keep in Easels";
+pub const EASEL_DELETE: &str = "Delete Easel";
+pub const EASEL_ASK_AGAIN: &str = "Always keep without asking";
+pub const EASEL_MESSAGE: &str = "Keep it and it stays in Easels, ready to open again. Delete it and everything on it is gone for good.";
 pub const CANCEL: &str = "Cancel";
 
 pub(crate) fn quit_question_tag(attempt: u64) -> String {
@@ -34,6 +39,7 @@ pub enum WarningKind {
     Quitting,
     ClosingWindow,
     ClosingLastTab,
+    ClosingEasel,
     ClosingTabGroup,
     MovingTabsToProfile,
 }
@@ -44,6 +50,7 @@ impl WarningKind {
             WarningKind::Quitting => "warnBeforeQuitting",
             WarningKind::ClosingWindow => "warnBeforeClosingWindow",
             WarningKind::ClosingLastTab => "warnBeforeClosingLastTab",
+            WarningKind::ClosingEasel => "warnBeforeClosingEasel",
             WarningKind::ClosingTabGroup => "warnBeforeClosingTabGroup",
             WarningKind::MovingTabsToProfile => "warnBeforeMovingTabsToProfile",
         }
@@ -61,6 +68,7 @@ pub struct Warning {
     pub title: String,
     pub message: String,
     pub confirm: String,
+    pub alternative: Option<String>,
     pub suppression: &'static str,
     pub closing: Vec<TabId>,
 }
@@ -68,6 +76,7 @@ pub struct Warning {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WarningAnswer {
     pub confirmed: bool,
+    pub alternative: bool,
     pub suppressed: bool,
     pub dismissed: bool,
 }
@@ -256,6 +265,7 @@ pub fn close_window_warning(state: &BrowserState, window: &WindowId, closing: &[
         } else {
             "Close All Tabs".to_owned()
         },
+        alternative: None,
         suppression: ASK_AGAIN,
         closing: closing.to_vec(),
     }
@@ -306,6 +316,36 @@ fn last_tab_warning(state: &BrowserState, next: &BrowserState, tabs: &[TabId]) -
     })
 }
 
+fn easel_warning(state: &BrowserState, next: &BrowserState, tabs: &[TabId]) -> Option<Warning> {
+    let [closing] = tabs else {
+        return None;
+    };
+    let tab = state.tab(closing.as_str())?;
+    if !state.settings.warn_before_closing_easel
+        || tab.live.peek
+        || tab.profile_id.is_incognito()
+        || next.tab(closing.as_str()).is_some()
+        || easels::board_of(&tab.url).is_none()
+        || easels::shown_elsewhere(state, closing)
+    {
+        return None;
+    }
+    let name = match tab.title.trim() {
+        "" => "Untitled Easel",
+        title => title,
+    };
+    Some(Warning {
+        kind: WarningKind::ClosingEasel,
+        window: Some(tab.window_id.clone()),
+        title: format!("Close \u{201c}{name}\u{201d}?"),
+        message: EASEL_MESSAGE.to_owned(),
+        confirm: EASEL_KEEP.to_owned(),
+        alternative: Some(EASEL_DELETE.to_owned()),
+        suppression: EASEL_ASK_AGAIN,
+        closing: vec![closing.clone()],
+    })
+}
+
 pub fn group_title(state: &BrowserState, group: &groups::TabGroup) -> String {
     let members: Vec<Member> = group
         .tab_ids
@@ -346,6 +386,7 @@ fn group_warning(state: &BrowserState, group: &str) -> Option<Warning> {
             )
         },
         confirm: "Close Group".to_owned(),
+        alternative: None,
         suppression: ASK_AGAIN,
         closing: membership::group_members(&g.tab_ids),
     })
@@ -375,6 +416,7 @@ fn move_warning(state: &BrowserState, tabs: &[TabId], profile: &ProfileId) -> Op
         },
         message: MOVE_MESSAGE.to_owned(),
         confirm: if many { "Move Tabs" } else { "Move Tab" }.to_owned(),
+        alternative: None,
         suppression: MOVE_ASK_AGAIN,
         closing: Vec::new(),
     })
@@ -398,6 +440,7 @@ fn group_move_warning(
         title: format!("Move Group to {name}?"),
         message: MOVE_MESSAGE.to_owned(),
         confirm: "Move Group".to_owned(),
+        alternative: None,
         suppression: MOVE_ASK_AGAIN,
         closing: membership::group_members(&g.tab_ids),
     })
@@ -406,7 +449,9 @@ fn group_move_warning(
 pub fn warning_for(state: &BrowserState, next: &BrowserState, action: &Action) -> Option<Warning> {
     match action {
         Action::CloseWindow { window } => window_warning(state, next, window),
-        Action::CloseTabs { tabs, .. } => last_tab_warning(state, next, tabs),
+        Action::CloseTabs { tabs, .. } => {
+            easel_warning(state, next, tabs).or_else(|| last_tab_warning(state, next, tabs))
+        }
         Action::CloseGroup { group } => group_warning(state, group.as_str()),
         Action::MoveTabsToProfile { tabs, profile, .. }
         | Action::DropTabsInProfile { tabs, profile, .. } => move_warning(state, tabs, profile),
@@ -451,6 +496,7 @@ pub fn quit_warning(state: &BrowserState) -> Option<Warning> {
         title: QUIT_TITLE.to_owned(),
         message: QUIT_MESSAGE.to_owned(),
         confirm: "Quit".to_owned(),
+        alternative: None,
         suppression: QUIT_ASK_AGAIN,
         closing: Vec::new(),
     })
@@ -541,6 +587,10 @@ impl AppCoordinator {
                     patch: kind.silenced(),
                     from_sync: false,
                 });
+            }
+            if answer.alternative && kind == WarningKind::ClosingEasel {
+                me.delete_closing_easel(&named, action).await;
+                return;
             }
             if !answer.confirmed {
                 if let Some((window, profile)) =
@@ -775,6 +825,45 @@ mod tests {
         );
         w.set("warnBeforeClosingLastTab", false);
         assert_eq!(w.warning(&close), None);
+    }
+
+    #[test]
+    fn closing_the_only_tab_of_an_easel_offers_to_keep_or_delete_it() {
+        const TRIP: &str = "0f3c2d1e-aaaa-4bbb-8ccc-123456789abc";
+        let board = easels::board_url(TRIP);
+        let mut w = World::new();
+        let window = w.window(&["https://a.example", &board, "https://b.example"]);
+        let tabs = w.tabs(&window);
+        let easel = tabs
+            .iter()
+            .find(|tab| w.state.tab(tab.as_str()).unwrap().url == board)
+            .unwrap()
+            .clone();
+        let close = |tabs: Vec<TabId>| Action::CloseTabs {
+            tabs,
+            last_closes_window: true,
+        };
+        let asked = w.warning(&close(vec![easel.clone()])).expect("asks");
+        assert_eq!(asked.kind, WarningKind::ClosingEasel);
+        assert_eq!(asked.confirm, EASEL_KEEP);
+        assert_eq!(asked.alternative.as_deref(), Some(EASEL_DELETE));
+        assert_eq!(asked.closing, std::slice::from_ref(&easel));
+        assert_eq!(w.warning(&close(tabs)), None, "several tabs just close");
+        let second = w
+            .act(Action::NewTab {
+                window,
+                tab: NewTab {
+                    url: Some(board),
+                    ..NewTab::default()
+                },
+            })
+            .tab
+            .unwrap();
+        assert_eq!(w.warning(&close(vec![second.clone()])), None);
+        w.act(close(vec![second]));
+        assert!(w.warning(&close(vec![easel.clone()])).is_some());
+        w.set("warnBeforeClosingEasel", false);
+        assert_eq!(w.warning(&close(vec![easel])), None);
     }
 
     #[test]
@@ -1029,15 +1118,24 @@ mod tests {
             read_pick("confirm,suppress\n"),
             WarningAnswer {
                 confirmed: true,
+                alternative: false,
                 suppressed: true,
                 dismissed: false
             }
         );
         assert_eq!(read_pick("cancel"), WarningAnswer::default());
         assert_eq!(
+            read_pick("alternative"),
+            WarningAnswer {
+                alternative: true,
+                ..WarningAnswer::default()
+            }
+        );
+        assert_eq!(
             read_pick("suppress"),
             WarningAnswer {
                 confirmed: false,
+                alternative: false,
                 suppressed: true,
                 dismissed: false
             }
@@ -1066,6 +1164,7 @@ mod tests {
             test_answer(&warning, &file),
             Some(WarningAnswer {
                 confirmed: true,
+                alternative: false,
                 suppressed: false,
                 dismissed: false
             })

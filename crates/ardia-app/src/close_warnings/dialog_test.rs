@@ -12,6 +12,7 @@ pub fn read_pick(pick: &str) -> WarningAnswer {
         .collect();
     WarningAnswer {
         confirmed: words.contains(&"confirm"),
+        alternative: words.contains(&"alternative"),
         suppressed: words.contains(&"suppress"),
         dismissed: false,
     }
@@ -24,6 +25,7 @@ pub fn test_answer(warning: &Warning, file: &Path) -> Option<WarningAnswer> {
         "title": warning.title,
         "message": warning.message,
         "confirmTitle": warning.confirm,
+        "alternativeTitle": warning.alternative,
         "cancelTitle": CANCEL,
         "suppression": warning.suppression,
         "windowId": warning.window.as_ref().map(|w| w.as_str()),

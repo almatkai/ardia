@@ -121,15 +121,11 @@ impl BlockerBook {
 }
 
 pub fn bundled_extension_in(resources: &Path) -> Option<PathBuf> {
-    let path = resources.join("Extensions").join("ublock");
-    path.join("manifest.json").is_file().then_some(path)
+    crate::bundled_extensions::bundled_in(resources, "ublock")
 }
 
 pub fn bundled_extension() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    bundled_extension_in(&dir.join("Resources"))
-        .or_else(|| bundled_extension_in(&dir.parent()?.join("Resources")))
+    crate::bundled_extensions::bundled("ublock")
 }
 
 pub fn bundled_version(extension: Option<&Path>) -> String {
@@ -762,6 +758,7 @@ impl AppCoordinator {
         if profile.is_incognito() {
             return;
         }
+        self.load_easels(id);
         let already = self.bridge.lock().blocker.loaded.contains_key(&id);
         if already {
             return;
