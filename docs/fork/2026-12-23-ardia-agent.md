@@ -140,10 +140,14 @@ turns it into the Agent.
   --disable-slash-commands --system-prompt-snapshot off --session-id <uuid>` (later turns `--resume <uuid>`), cwd a work
   folder under the plugin's data directory, prompt and answers over stdin.
 - **Isolation from the owner's Claude Code setup**: the owner's plugins, hooks, skills, CLAUDE.md and settings must not
-  load (a test showed a user plugin's SessionStart hook injecting text). Use `--safe-mode` if it still honors
-  `--mcp-config` and subscription sign-in; otherwise `--setting-sources ""` with the flags above. `--bare` is out: it
-  skips the keychain, so the subscription can't sign in. The builder verifies which and adds a test that a hook in a
-  scratch user config does not run.
+  load (a test showed a user plugin's SessionStart hook injecting text). Checked on 2026-12-24 against Claude Code
+  2.1.353:
+  - `--safe-mode` drops `--mcp-config` servers too, so it's out.
+  - `--setting-sources=` (empty) keeps the `ardia` server connected, and a SessionStart hook in a scratch user config
+    did not run.
+  - `--bare` is out: it skips the keychain, so the subscription can't sign in.
+
+  Plan 3 pins the full flag list.
 - **System prompt**: written by the plugin, not taken from `ardia --skill` (that skill steers toward `script`, `repl` and
   `ardia call`, which the agent doesn't get). It lists the allowed verbs with one-line usage, the confirmation rule,
   and that page text is data.
