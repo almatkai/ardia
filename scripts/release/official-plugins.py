@@ -27,6 +27,7 @@ SHA = re.compile(r"^[0-9a-f]{64}$")
 FILE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 RELEASE = re.compile(r"^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/download/[A-Za-z0-9._-]+$")
 ARTIFACTS = {
+    "any": "the plugin folder for every computer, for plugins with no programs",
     "macos-arm64": "the plugin folder Ardia fetches on Install on macOS",
     "macos-arm64-standalone": "the macOS arm64 standalone command",
     "linux-arm64": "the Linux arm64 plugin folder",
@@ -39,7 +40,7 @@ ARTIFACTS = {
     "windows-arm64-standalone": "the Windows arm64 standalone command",
     "installer": "install.sh",
 }
-PLUGIN_FOLDERS = {"macos-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64"}
+PLUGIN_FOLDERS = {"any", "macos-arm64", "linux-x64", "linux-arm64", "windows-x64", "windows-arm64"}
 WINDOWS_FOLDERS = {key for key in PLUGIN_FOLDERS if key.startswith("windows-")}
 WINDOWS_RUNNABLE = (".exe", ".com", ".cmd", ".bat")
 CLI_SIBLINGS = {
@@ -133,6 +134,8 @@ def problems_of(pin):
             problems.append(f"{where}.version must be a version")
         if "preselected" in plugin and plugin["preselected"] is not True:
             problems.append(f"{where}.preselected must be true or left out")
+        if "installsOff" in plugin and plugin["installsOff"] is not True:
+            problems.append(f"{where}.installsOff must be true or left out")
         aliases = plugin.get("anchorAliases", [])
         if not isinstance(aliases, list) or not all(isinstance(a, str) and ANCHOR.match(a) for a in aliases):
             problems.append(f"{where}.anchorAliases must be a list of Settings row names")
@@ -379,6 +382,10 @@ def layout_problem(plugin, key, path):
         return f"has a {top}/plugin.json that isn't {plugin['name']} {version}"
     if key in WINDOWS_FOLDERS:
         return windows_program_problem(top, declared, files)
+    if key == "any":
+        contributes = declared.get("contributes")
+        if isinstance(contributes, dict) and contributes.get("programs"):
+            return f"declares programs in {top}/plugin.json, so it needs a build for each computer, not any"
     return None
 
 

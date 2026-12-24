@@ -5,6 +5,7 @@ on:
     paths: &linux
       - "apps/browser/assets/**"
       - "apps/browser/official-plugins.json"
+      - "apps/browser/ardios-plugins.json"
       - "version.env"
       - "apps/cli/install.sh"
       - "apps/site/src/content/release-notes/**"

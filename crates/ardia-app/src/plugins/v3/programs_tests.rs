@@ -90,6 +90,7 @@ pub fn trust(bench: &Bench, id: &str, dir: &Path) {
         example: None,
         legacy_install: None,
         v3: true,
+        installs_off: false,
     }]);
 }
 
@@ -565,6 +566,7 @@ fn packed(bench: &Bench, version: &str) -> (PathBuf, PinEntry) {
         example: None,
         legacy_install: None,
         v3: true,
+        installs_off: false,
     };
     (archive, entry)
 }
