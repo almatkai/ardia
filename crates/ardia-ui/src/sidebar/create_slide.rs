@@ -55,6 +55,7 @@ impl DraftLook {
 struct Slide {
     original: ProfileId,
     person: bool,
+    required: bool,
     color: DraftLook,
     icon: Option<String>,
     committed: Option<ProfileId>,
@@ -119,6 +120,7 @@ pub fn open(
     window: &str,
     original: ProfileId,
     person: bool,
+    required: bool,
     color: ProfileColor,
     order: Vec<ProfileId>,
     cx: &mut Context<PeopleLayer>,
@@ -152,6 +154,7 @@ pub fn open(
         states.entry(window.to_owned()).or_default().slide = Some(Slide {
             original,
             person,
+            required,
             color: color.into(),
             icon: None,
             committed: None,
@@ -208,7 +211,7 @@ pub fn swipe(
         let Some(slide) = states
             .get_mut(window)
             .and_then(|s| s.slide.as_mut())
-            .filter(|s| s.committed.is_none() && width > 0.0)
+            .filter(|s| s.committed.is_none() && !s.required && width > 0.0)
         else {
             return Swiped::default();
         };
@@ -287,7 +290,7 @@ pub fn cancel(window: &str, destination: Option<ProfileId>, still: bool) -> bool
             return false;
         };
         slide.motion.position(super::motion_clock::now());
-        if slide.committed.is_some() {
+        if slide.committed.is_some() || slide.required {
             return true;
         }
         slide.closing = true;
