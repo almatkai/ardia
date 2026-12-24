@@ -28,9 +28,7 @@ mod press_to_drag;
 pub mod window_menu;
 
 pub use crate::sidebar::header_room::indicator_room;
-use crate::sidebar::header_room::{
-    centred_indicator_room, centred_leading, corner_claim, corner_over_peek,
-};
+use crate::sidebar::header_room::{centred_indicator_room, centred_leading, corner_over_peek};
 pub use downloads_button::downloads_button;
 pub use press_to_drag::PressToDrag;
 
@@ -99,7 +97,7 @@ pub fn indicator_shape(room: f32, text_width: f32, wanted: bool) -> IndicatorSha
 }
 
 pub fn downloads_in_footer(c: &Chrome) -> bool {
-    c.layout.sidebar_shows_address() || header_actions_crowded(c)
+    c.layout.layout != ardia_state::model::EffectiveLayout::TopStrip
 }
 
 fn header_menu_room(c: &Chrome) -> f32 {
@@ -108,27 +106,6 @@ fn header_menu_room(c: &Chrome) -> f32 {
     } else {
         0.0
     }
-}
-
-fn header_actions_crowded(c: &Chrome) -> bool {
-    let overhang = dia_leading_overhang(c);
-    let corner = corner_claim(c);
-    if overhang.max(corner) <= 0.0 || c.layout.strip.is_some() {
-        return false;
-    }
-    let update = crate::sidebar::update_button::width(c, crate::sidebar::update_button::Fit::Icon);
-    let downloads = if downloads_button_shown(c) {
-        DOWNLOADS_SIZE
-    } else {
-        0.0
-    };
-    let gap = if update > 0.0 && downloads > 0.0 {
-        crate::sidebar::update_button::GAP
-    } else {
-        0.0
-    };
-    INDICATOR_X + overhang + update + gap + downloads + header_menu_room(c) + HEADER_RIGHT + corner
-        > c.layout.sidebar_width + 0.01
 }
 
 pub fn minimal_parts_hidden(c: &Chrome) -> bool {
