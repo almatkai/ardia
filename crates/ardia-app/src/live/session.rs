@@ -69,7 +69,7 @@ impl Drop for TabCloser {
     }
 }
 
-async fn run_on_coordinator(
+pub(crate) async fn run_on_coordinator(
     coordinator: Arc<AppCoordinator>,
     profile_id: String,
     url: String,

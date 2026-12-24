@@ -489,6 +489,7 @@ settings! {
     fade_unloaded_tabs: "fadeUnloadedTabs" => bool = false, any, true;
     strike_sleeping_tabs: "strikeSleepingTabs" => bool = false, any, true;
     warn_before_closing_tab_group: "warnBeforeClosingTabGroup" => bool = true, any, true;
+    warn_before_closing_easel: "warnBeforeClosingEasel" => bool = true, any, true;
     battery_saver_when: "batterySaverWhen" => BatterySaverWhen = BatterySaverWhen::LowBattery, any, false;
     unload_profiles_after: "unloadProfilesAfter" => UnloadProfilesAfter = UnloadProfilesAfter::FifteenMinutes, any, false;
     memory_saver: "memorySaver" => bool = true, any, false;

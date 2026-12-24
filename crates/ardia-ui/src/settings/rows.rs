@@ -459,6 +459,7 @@ pub const ASK_BEFORE: Options = &[
         "Closing the last tab in a profile",
     ),
     ("warnBeforeClosingTabGroup", "Closing a tab group"),
+    ("warnBeforeClosingEasel", "Closing an Easel"),
     (
         "warnBeforeMovingTabsToProfile",
         "Moving tabs to another profile",

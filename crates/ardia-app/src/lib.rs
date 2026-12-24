@@ -62,6 +62,7 @@ pub mod dock_default;
 pub mod download_hooks;
 pub mod download_mover;
 pub mod download_watch;
+mod easels;
 pub mod engine_cli_counts;
 mod engine_mute;
 mod engine_zoom;

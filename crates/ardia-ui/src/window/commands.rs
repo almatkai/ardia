@@ -78,6 +78,17 @@ impl BrowserWindowView {
         if incognito || self.state.profile(profile.as_str()).is_none() {
             return;
         }
+        let shown = self.state.window(self.window_id.as_str());
+        if shown.is_some_and(|w| w.profile_id == profile)
+            && crate::sidebar::easels_page::back_to_tabs(
+                &self.state,
+                self.window_id.as_str(),
+                !self.reduce_motion(cx),
+            )
+        {
+            window.refresh();
+            return;
+        }
         self.dispatch(
             Action::SwitchProfile {
                 window: self.window_id.clone(),

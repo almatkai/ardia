@@ -148,7 +148,7 @@ impl Shell {
                             let answered = prompt.await;
                             let _counting = carried.enter();
                             match answered {
-                                Ok(choice) => coordinator.answer_confirm(id, choice == 0),
+                                Ok(button) => coordinator.answer_choice(id, request.choice(button)),
                                 Err(_) => coordinator.unanswered_confirm(id),
                             }
                         })

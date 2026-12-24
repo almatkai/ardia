@@ -4,6 +4,7 @@ import { languageFor } from "../src/language.ts";
 import { UNTITLED, cleanName, copyName, editedAgo, nextUntitled } from "../src/names.ts";
 import { boardSearch, routeOf } from "../src/route.ts";
 import { Saver, type Snapshot } from "../src/save.ts";
+import { Shelf } from "../src/shelf.ts";
 
 const element = (id: string, version = 1, more = {}) => ({ id, version, versionNonce: version, type: "rectangle", ...more });
 const shot = (elements: unknown[], state = {}, files = {}) => ({ elements, state, files }) as unknown as Snapshot;
@@ -113,4 +114,36 @@ test("a deleted easel is reported instead of coming back", async () => {
   made.note(shot([element("a")]));
   await made.flush();
   assert.deepEqual(seen, { saved: 0, gone: 1, failed: 0 });
+});
+
+test("the app hears the list once per change and a deletion reaches the other tabs", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let easels = ["b", "a"].map((id, at) => ({ id, name: id.toUpperCase(), createdAt: at, updatedAt: 2, thumbnail: null }));
+  const told: unknown[] = [];
+  const channel: ConstructorParameters<typeof Shelf>[0] = { postMessage: (note) => void told.push(note), onmessage: null };
+  const shelf = new Shelf(channel, {
+    list: async () => easels,
+    remove: async (id) => void (easels = easels.filter((easel) => easel.id !== id)),
+  });
+  const heard: string[] = [];
+  const settle = async () => {
+    t.mock.timers.tick(60);
+    await new Promise(setImmediate);
+  };
+  shelf.watch((list) => heard.push(list));
+  await settle();
+  const both = JSON.stringify([
+    { id: "a", name: "A" },
+    { id: "b", name: "B" },
+  ]);
+  assert.deepEqual(heard, [both]);
+  channel.onmessage?.({} as MessageEvent);
+  await settle();
+  assert.deepEqual(heard, [both]);
+  assert.deepEqual(JSON.parse(await shelf.remove("a")), [{ id: "b", name: "B" }]);
+  assert.deepEqual(told, [{ kind: "deleted", board: "a" }, { kind: "listed" }]);
+  channel.onmessage?.({} as MessageEvent);
+  channel.onmessage?.({} as MessageEvent);
+  await settle();
+  assert.equal(heard.length, 2);
 });

@@ -220,7 +220,7 @@ fn settings_confirmations_toggle_independently_without_closing_the_menu(cx: &mut
         let row = line_height::body() + spacing(space::M);
         let padding = spacing(space::XS) + THICK_HAIRLINE;
         assert!(
-            panel.size.height <= crate::scale::px(row * 5. + padding * 2.),
+            panel.size.height <= crate::scale::px(row * 6. + padding * 2.),
             "{panel:?}"
         );
     }

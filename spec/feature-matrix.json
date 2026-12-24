@@ -976,6 +976,11 @@
       "iphone": "desktop-only:desktop-dual-engine",
       "android": "desktop-only:desktop-dual-engine"
     },
+    "warnBeforeClosingEasel": {
+      "desktop": "implemented",
+      "iphone": "desktop-only:desktop-sidebar-and-toolbar-layout",
+      "android": "desktop-only:desktop-sidebar-and-toolbar-layout"
+    },
     "warnBeforeClosingLastTab": {
       "desktop": "implemented",
       "iphone": "desktop-only:desktop-sidebar-and-toolbar-layout",

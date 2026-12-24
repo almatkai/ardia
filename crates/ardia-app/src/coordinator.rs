@@ -192,6 +192,7 @@ pub struct AppCoordinator {
     pub(crate) plugin_ui: Arc<crate::plugins::v3::ui::ChannelSink>,
     pub(crate) user_scripts: Mutex<Option<Arc<crate::user_scripts::UserScripts>>>,
     pub(crate) site_boosts: crate::site_boosts::SiteBoosts,
+    pub(crate) easel_book: crate::easels::EaselBook,
     control_socket: control_socket::ControlSocket,
     pub(crate) file_arms: Arc<crate::file_arms::FileArms>,
     pub(crate) retiring_owner: u64,
@@ -298,6 +299,7 @@ impl AppCoordinator {
             plugin_ui: Arc::default(),
             user_scripts: Mutex::new(None),
             site_boosts: Default::default(),
+            easel_book: Default::default(),
             control_socket: Default::default(),
             file_arms: Arc::default(),
         });

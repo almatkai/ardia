@@ -6,6 +6,7 @@ import { tell } from "./channel.ts";
 import { createEasel, listEasels } from "./db.ts";
 import { nextUntitled } from "./names.ts";
 import { boardSearch, routeOf } from "./route.ts";
+import { openShelf } from "./shelf.ts";
 
 async function startEasel(): Promise<string> {
   const taken = (await listEasels()).map((easel) => easel.name);
@@ -69,4 +70,5 @@ async function start(): Promise<void> {
   }
 }
 
+Object.defineProperty(globalThis, "ardiaEasels", { value: openShelf() });
 void start();

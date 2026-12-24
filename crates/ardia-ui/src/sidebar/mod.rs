@@ -10,6 +10,7 @@ pub mod dock_drag;
 pub mod drag;
 pub mod drag_motion;
 pub mod drag_profiles;
+pub mod easels_page;
 pub mod edge_peek;
 pub mod empty_field;
 pub mod folders;
@@ -1474,9 +1475,11 @@ fn paging_index(c: &Chrome) -> Option<usize> {
     if c.window.kind == WindowKind::Incognito {
         return None;
     }
-    ardia_state::people::space_order(c.state, &c.window.profile_id)
-        .iter()
-        .position(|id| *id == c.window.profile_id)
+    let order = ardia_state::people::space_order(c.state, &c.window.profile_id);
+    if easels_page::is_open(c.window.id.as_str()) && easels_page::slot_shown(c) {
+        return Some(order.len());
+    }
+    order.iter().position(|id| *id == c.window.profile_id)
 }
 
 fn color_bits(color: gpui::Hsla) -> [u32; 4] {
@@ -1710,7 +1713,7 @@ fn anchored_top_apps(c: &Chrome, slots: &[Option<usize>], page_height: f32) -> O
     };
     let current = &c.window.profile_id;
     let order = ardia_state::people::space_order(c.state, current);
-    let (first, second) = (&order[*first], &order[*second]);
+    let (first, second) = (order.get(*first)?, order.get(*second)?);
     if !slots::can_anchor_pins(c, first, second) {
         return None;
     }
@@ -1749,7 +1752,7 @@ fn pages(
     let order = ardia_state::people::space_order(c.state, &current);
     let slots: Vec<Option<usize>> = match index {
         Some(index) => {
-            let visible = visible_slots(position, order.len());
+            let visible = visible_slots(position, easels_page::page_count(c, order.len()));
             if visible.is_empty() {
                 vec![Some(index)]
             } else {
@@ -1773,6 +1776,21 @@ fn pages(
     }
     crate::media::sidebar_player::step_shared_motion(c, position);
     let children = slots.into_iter().filter_map(|slot| {
+        if slot == Some(order.len()) {
+            return Some(
+                div()
+                    .id("sidebar-page:easels")
+                    .debug_selector(|| "sidebar-page:easels".into())
+                    .absolute()
+                    .top(px(GLOW_ROOM))
+                    .bottom_0()
+                    .left(px((order.len() as f32 - position) * width))
+                    .w(px(width))
+                    .px(px(sidebar::INSET))
+                    .child(easels_page::page(c))
+                    .into_any_element(),
+            );
+        }
         let profile = match slot {
             Some(slot) => order.get(slot)?.clone(),
             None => current.clone(),
@@ -1979,7 +1997,8 @@ pub(crate) fn swipe_handler(
     let window_id = c.window.id.clone();
     let current = c.window.profile_id.clone();
     let order = ardia_state::people::space_order(c.state, &current);
-    let index = index.filter(|_| order.len() > 1);
+    let pages = easels_page::page_count(c, order.len());
+    let index = index.filter(|_| pages > 1);
     let host = std::sync::Arc::clone(c.host);
     let redraw = crate::window::panes::redraw_here_keeping_parts();
     let state = std::sync::Arc::clone(c.state);
@@ -2046,8 +2065,7 @@ pub(crate) fn swipe_handler(
                     let before = (pager.motion_mark(), pager.pull_ring(now));
                     pager.tune(tuning);
                     pager.note_pointer(f32::from(event.position.y));
-                    let outcome =
-                        pager.swipe_at(phase, dx, dy, width, order.len(), now, event.timestamp);
+                    let outcome = pager.swipe_at(phase, dx, dy, width, pages, now, event.timestamp);
                     let after = (pager.motion_mark(), pager.pull_ring(now));
                     (outcome, pager.moving(), after != before)
                 });
@@ -2058,7 +2076,7 @@ pub(crate) fn swipe_handler(
                     crate::primitives::haptics::wall(crate::primitives::haptics::Wall::Break);
                 }
                 if outcome.create_space
-                    && let Some(person) = order.get(index).and_then(|space| {
+                    && let Some(person) = order.get(index).or(Some(&current)).and_then(|space| {
                         ardia_state::people::person_of(&host.store().snapshot(), space)
                     })
                 {
@@ -2085,7 +2103,7 @@ pub(crate) fn swipe_handler(
             None => {
                 let step_target = |step: i32| {
                     let next = index as i64 + i64::from(step);
-                    usize::try_from(next).ok().filter(|n| *n < order.len())
+                    usize::try_from(next).ok().filter(|n| *n < pages)
                 };
                 with_pager(window_id.as_str(), |pager| {
                     pager.wheel(dx, dy, lines, now, |step| step_target(step).is_some())
@@ -2096,9 +2114,20 @@ pub(crate) fn swipe_handler(
         let Some(target) = target.filter(|target| *target != index) else {
             return;
         };
+        if target == order.len() {
+            let state = host.store().snapshot();
+            if wheel {
+                easels_page::open(&state, &window_id, window, cx);
+            } else {
+                easels_page::note_open(&state, window_id.as_str());
+                window.request_redraw();
+            }
+            return;
+        }
         let Some(profile) = order.get(target) else {
             return;
         };
+        easels_page::note_left(window_id.as_str());
         crate::sidebar::hover_card::interrupt(window_id.as_str(), window, cx);
         crate::sidebar::strip_hover::interrupt(window_id.as_str(), window);
         crate::sidebar::row_look::clear_hovered(window_id.as_str());

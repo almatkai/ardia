@@ -72,6 +72,10 @@ pub fn zoom_after(current: f64, direction: i32) -> f64 {
 #[derive(Clone, Debug, PartialEq)]
 pub enum HostCall {
     HapticAlignment,
+    DeleteEasel {
+        window: WindowId,
+        id: String,
+    },
     RaiseWindow(WindowId),
     Report(crate::report::state::ReportCommand),
     Live(ardia_state::live::LiveCommand),
@@ -348,6 +352,7 @@ pub struct Staged {
 struct Recorded {
     theme_photos: Option<std::path::PathBuf>,
     boosts: Arc<ardia_state::boosts::Boosts>,
+    easels: Arc<Vec<ardia_state::easels::Easel>>,
     site_styles: std::collections::BTreeMap<String, (Vec<String>, String)>,
     site_paints: std::collections::BTreeMap<String, (Vec<String>, ardia_state::boosts::Paint)>,
     site_scripts: std::collections::BTreeMap<String, (Vec<String>, String)>,
@@ -1175,6 +1180,11 @@ impl MockUiHost {
         self.recorded.lock().prompt_answer = answer;
     }
 
+    pub fn set_easels(&self, easels: Vec<ardia_state::easels::Easel>) {
+        self.recorded.lock().easels = Arc::new(easels);
+        self.signal.emit(HostTopics::EASELS);
+    }
+
     pub fn set_confirm_answer(&self, answer: bool) {
         self.recorded.lock().confirm_answer = answer;
     }
@@ -1330,6 +1340,17 @@ impl MockUiHost {
 }
 
 impl UiHost for MockUiHost {
+    fn easels(&self, _: &ProfileId) -> Arc<Vec<ardia_state::easels::Easel>> {
+        Arc::clone(&self.recorded.lock().easels)
+    }
+
+    fn delete_easel(&self, window: &WindowId, id: &str) {
+        self.record(HostCall::DeleteEasel {
+            window: window.clone(),
+            id: id.to_owned(),
+        });
+    }
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         Arc::clone(&self.recorded.lock().boosts)
     }

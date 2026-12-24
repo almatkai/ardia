@@ -44,6 +44,7 @@ impl AppCoordinator {
 
     pub fn stop_extras(&self) {
         self.save_site_boosts();
+        self.save_easel_lists();
         crate::config_theme::stop();
         let scripts = self.user_scripts.lock().take();
         if let Some(scripts) = scripts {
