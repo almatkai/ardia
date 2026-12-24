@@ -9,7 +9,7 @@ use crate::primitives::tokens::{Curve, duration, opacity};
 use crate::scale::px;
 use ardia_engine::DownloadCommand;
 use ardia_state::downloads::{Download, DownloadFailureReason, DownloadState};
-use ardia_state::windows::Popover;
+use ardia_state::windows::{Popover, WindowKind};
 use ardia_state::{Action, WindowId};
 use ardia_theme::layout::panel;
 use gpui::{
@@ -900,6 +900,7 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
     let shown = crate::pages::downloads::shown_downloads(c.state, &c.window.id);
     let (items, keys, revision) = (shown.items, shown.keys, shown.revision);
     let clearable = items.iter().any(|d| d.state != DownloadState::Downloading);
+    let easels = c.window.kind != WindowKind::Incognito;
     let borders = if p.glass {
         0.0
     } else {
@@ -910,7 +911,7 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
         + HEADER
         + crate::primitives::tokens::border::DIVIDER
         + panel::SEPARATOR_GAP * 2.0
-        + panel::ROW_HEIGHT
+        + panel::ROW_HEIGHT * if easels { 2.0 } else { 1.0 }
         + PAD_BOTTOM;
     let list_max = ROW.max((VISIBLE_ROWS as f32 * ROW).min(placed.room - chrome_height));
     let list = if items.is_empty() {
@@ -1017,7 +1018,7 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
             header.into_any_element(),
             list,
             separator(p).into_any_element(),
-            view_all(c, tucked),
+            footer_links(c, easels, tucked),
         ],
     )
 }
@@ -1038,41 +1039,64 @@ pub(super) fn show_all_msg(c: &Chrome) -> Msg {
     }
 }
 
-fn view_all(c: &Chrome, tucked: bool) -> AnyElement {
-    let emit = c.emit.clone();
-    let open = show_all_msg(c);
-    let p = *c.p;
+fn footer_links(c: &Chrome, easels: bool, tucked: bool) -> AnyElement {
     div()
         .px(px(panel::ROW_INSET))
+        .child(footer_link(
+            c,
+            "downloads-view-all",
+            "View all downloads",
+            show_all_msg(c),
+            tucked && !easels,
+        ))
+        .when(easels, |this| {
+            this.child(footer_link(
+                c,
+                "downloads-easels",
+                "Easels",
+                Msg::command("showEasels"),
+                tucked,
+            ))
+        })
+        .into_any_element()
+}
+
+fn footer_link(
+    c: &Chrome,
+    id: &'static str,
+    label: &'static str,
+    open: Msg,
+    tucked: bool,
+) -> AnyElement {
+    let emit = c.emit.clone();
+    let p = *c.p;
+    crate::primitives::list::ListRow::new(id, &p)
+        .a11y_button(label)
+        .on_click(move |_, window, cx| {
+            emit.send(Msg::TogglePopover(Popover::Downloads), window, cx);
+            emit.send(open.clone(), window, cx);
+        })
+        .debug_selector(move || id.into())
+        .group(id)
+        .flex_none()
+        .panel_footer(tucked)
+        .cursor_pointer()
         .child(
-            crate::primitives::list::ListRow::new("downloads-view-all", &p)
-                .a11y_button("View all downloads")
-                .on_click(move |_, window, cx| {
-                    emit.send(Msg::TogglePopover(Popover::Downloads), window, cx);
-                    emit.send(open.clone(), window, cx);
-                })
-                .debug_selector(|| "downloads-view-all".into())
-                .group("downloads-view-all")
-                .flex_none()
-                .panel_footer(tucked)
-                .cursor_pointer()
-                .child(
-                    div()
-                        .flex_1()
-                        .text_size(px(crate::primitives::tokens::type_size::body()))
-                        .text_color(p.text_secondary)
-                        .group_hover("downloads-view-all", move |style| style.text_color(p.text))
-                        .child(crate::i18n::t("View all downloads")),
-                )
-                .child(
-                    div()
-                        .size(px(12.))
-                        .mr(px(-space::XXS))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(icon(Icon::ChevronRight, 9., p.text_tertiary)),
-                ),
+            div()
+                .flex_1()
+                .text_size(px(crate::primitives::tokens::type_size::body()))
+                .text_color(p.text_secondary)
+                .group_hover(id, move |style| style.text_color(p.text))
+                .child(crate::i18n::t(label)),
+        )
+        .child(
+            div()
+                .size(px(12.))
+                .mr(px(-space::XXS))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(Icon::ChevronRight, 9., p.text_tertiary)),
         )
         .into_any_element()
 }

@@ -529,8 +529,7 @@ impl BrowserWindowView {
                 | HostTopics::PICTURES
                 | HostTopics::MENU_CLOSED
                 | HostTopics::MENU_BAR
-                | HostTopics::PAGE_PRESSED
-                | HostTopics::EASELS,
+                | HostTopics::PAGE_PRESSED,
             window,
             cx,
             Self::on_host_data,
@@ -1188,14 +1187,6 @@ impl BrowserWindowView {
         }
         let now = crate::sidebar::motion_clock::now();
         let switched = browser.profile_id != self.shown_profile;
-        if crate::sidebar::easels_page::follow(
-            &self.state,
-            &browser,
-            &self.shown_profile,
-            !self.reduce_motion(cx),
-        ) {
-            window.refresh();
-        }
         let create_landing = switched
             && (crate::sidebar::create_slide::take_landing(
                 self.window_id.as_str(),
@@ -2959,9 +2950,7 @@ impl BrowserWindowView {
             self.backdrop.override_gradients(Some(gradients));
             return;
         }
-        let easels = crate::sidebar::easels_page::shown_or_leaving(self.window_id.as_str());
         let between = crate::sidebar::pager::pager_position(self.window_id.as_str(), now)
-            .filter(|_| !easels)
             .and_then(|position| {
                 crate::sidebar::pager::tint_between(
                     &ardia_state::people::space_order(&self.state, &current),

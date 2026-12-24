@@ -993,14 +993,6 @@ impl UiHost for AppCoordinator {
         crate::theme_photo::path(self.config.data_dir.as_deref()?, file)
     }
 
-    fn easels(&self, profile: &ProfileId) -> Arc<Vec<ardia_state::easels::Easel>> {
-        self.listed_easels(profile)
-    }
-
-    fn delete_easel(&self, window: &WindowId, id: &str) {
-        self.delete_easel_asked_in(window, id);
-    }
-
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         self.kept_boosts()
     }

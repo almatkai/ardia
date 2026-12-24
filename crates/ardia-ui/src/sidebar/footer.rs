@@ -15,10 +15,9 @@ use crate::chrome_slots::SlotId;
 use crate::msg::{MenuTarget, Msg};
 use crate::popovers::downloads::ButtonSpot;
 use crate::primitives::controls::EmptyDrag;
-use crate::sidebar::easels_page;
 use crate::sidebar::header::{
-    DOWNLOADS_SIZE, downloads_button, downloads_in_footer, footer_downloads_inset, has_downloads,
-    reserve_downloads_space, window_drag,
+    DOWNLOADS_SIZE, downloads_button, downloads_button_shown, downloads_in_footer,
+    footer_downloads_inset, window_drag,
 };
 use crate::sidebar::pager::with_pager;
 use crate::sidebar::update_button;
@@ -361,13 +360,6 @@ fn mark(
     }
 }
 
-fn marks(c: &Chrome) -> usize {
-    easels_page::page_count(
-        c,
-        ardia_state::people::space_order(c.state, &c.window.profile_id).len(),
-    )
-}
-
 pub fn create_fits(width: f32, left_room: f32, spaces: usize, pixel: f32) -> bool {
     spaces as f32 * on_pixel_grid(switcher_cell(false), pixel)
         <= width - left_room.max(sidebar::INSET) - side_room_beside_downloads()
@@ -379,7 +371,7 @@ pub fn create_shown(c: &Chrome) -> bool {
             || create_fits(
                 c.layout.sidebar_width,
                 footer_side_room(c),
-                marks(c),
+                ardia_state::people::space_order(c.state, &c.window.profile_id).len(),
                 1.0 / crate::scale::current(),
             ))
 }
@@ -388,14 +380,16 @@ pub fn dots_shown(c: &Chrome) -> bool {
     c.state.settings.show_profile_dots
         && !crate::sidebar::header::minimal_parts_hidden(c)
         && !ardia_theme::theme_look::hides("profile")
-        && (marks(c) > 1 || super::create_slide::active(c.window.id.as_str()))
+        && (ardia_state::people::space_order(c.state, &c.window.profile_id).len() > 1
+            || super::create_slide::active(c.window.id.as_str()))
         && c.window.kind != WindowKind::Incognito
 }
 
 pub fn footer_update_fit(c: &Chrome) -> update_button::Fit {
     use update_button::Fit;
     let dots = if dots_shown(c) {
-        marks(c) as f32 * switcher_cell(false)
+        ardia_state::people::space_order(c.state, &c.window.profile_id).len() as f32
+            * switcher_cell(false)
     } else {
         0.0
     };
@@ -408,7 +402,7 @@ pub fn footer_side_room(c: &Chrome) -> f32 {
 }
 
 fn footer_side_room_for(c: &Chrome, fit: update_button::Fit) -> f32 {
-    let downloads = downloads_in_footer(c) && reserve_downloads_space(c);
+    let downloads = downloads_in_footer(c) && downloads_button_shown(c);
     let update = if in_footer_update(c) {
         update_button::slot(c, fit)
     } else {
@@ -447,13 +441,8 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
     if let Some(draft) = &draft {
         saved.push(draft.icon.clone());
     }
-    let easels = draft.is_none() && easels_page::slot_shown(c);
-    let easels_open = easels && easels_page::is_open(&key);
-    if easels {
-        saved.push(Some(EASELS_MARK.to_owned()));
-    }
     let pixel = 1.0 / crate::scale::current();
-    let active = if draft.is_some() || easels_open {
+    let active = if draft.is_some() {
         Some(ids.len())
     } else {
         ids.iter().position(|id| *id == c.window.profile_id)
@@ -480,12 +469,6 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
         return div().id("profile-switcher").into_any_element();
     };
     let row: f32 = widths.iter().sum();
-    let easels_cell = widths.last().copied().filter(|_| easels);
-    let widths = if easels {
-        widths[..ids.len()].to_vec()
-    } else {
-        widths
-    };
     let now = crate::sidebar::motion_clock::now();
     let (reorder, hovered, pressed) = with_footer(&key, |s| {
         (s.reorder.clone(), s.hovered.clone(), s.pressed.clone())
@@ -641,7 +624,7 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                 sidebar::SWITCHER_BAND_HEIGHT,
                 0.,
             )
-            .a11y_toggled(c.window.profile_id == *id && !easels_open)
+            .a11y_toggled(c.window.profile_id == *id)
             .when(c.window.profile_id != *id, |this| {
                 this.observe_control_click(crate::press_telemetry::dead_click::PROFILE_SWITCH)
             })
@@ -759,15 +742,6 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
                 })
                 .on_mouse_up_out(MouseButton::Left, move |_, window, cx| commit(window, cx))
                 .children(cells)
-                .children(easels_cell.map(|cell| {
-                    easels_mark(
-                        c,
-                        cell,
-                        icons.last().cloned().flatten(),
-                        ids.len(),
-                        position,
-                    )
-                }))
                 .children(draft.as_ref().map(|draft| {
                     let cell = widths.last().copied().unwrap_or(sidebar::SWITCHER_ITEM);
                     let icon = icons.last().cloned().flatten();
@@ -797,57 +771,6 @@ fn dots(c: &Chrome, side_room: f32, position: f32) -> AnyElement {
         .into_any_element()
 }
 
-pub const EASELS_MARK: &str = "easels";
-
-fn easels_mark(
-    c: &Chrome,
-    cell: f32,
-    shown: Option<String>,
-    index: usize,
-    position: f32,
-) -> AnyElement {
-    let p = *c.p;
-    let name = crate::i18n::t("Easels");
-    let levels = switcher_levels(shown.is_some());
-    let opacity = levels.at(index as f32 - position, levels.idle);
-    let store = c.host.store().clone();
-    let window_id = c.window.id.clone();
-    crate::primitives::controls::TabControl::action(
-        "easels-mark",
-        name,
-        sidebar::SWITCHER_BAND_HEIGHT,
-        0.,
-    )
-    .a11y_toggled(easels_page::is_open(window_id.as_str()))
-    .debug_selector(|| "easels-mark".into())
-    .group("easels-mark")
-    .flex_none()
-    .w(px(cell))
-    .justify_center()
-    .tooltip(crate::primitives::controls::tooltip_raw(name.into(), c.p))
-    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-    .on_click(move |_, window, cx| {
-        easels_page::open(&store.snapshot(), &window_id, window, cx);
-    })
-    .child(
-        div()
-            .opacity(opacity)
-            .group_hover("easels-mark", move |style| {
-                style.opacity(opacity.max(levels.hovered))
-            })
-            .child(match shown {
-                Some(_) => crate::primitives::icons::icon(
-                    crate::primitives::icons::Icon::Paintbrush,
-                    SWITCHER_ICON,
-                    p.mark,
-                )
-                .into_any_element(),
-                None => mark(c.host.as_ref(), None, cell, p.mark, 1.0),
-            }),
-    )
-    .into_any_element()
-}
-
 pub fn page_to_profile(
     window_id: &ardia_state::WindowId,
     profile: &ProfileId,
@@ -867,7 +790,6 @@ pub fn page_to_profile(
     crate::sidebar::hover_card::interrupt(window_id.as_str(), window, cx);
     crate::sidebar::strip_hover::interrupt(window_id.as_str(), window);
     crate::sidebar::row_look::clear_hovered(window_id.as_str());
-    easels_page::note_left(window_id.as_str());
     with_pager(window_id.as_str(), |pager| {
         pager.page_to(profile, index, crate::sidebar::motion_clock::now(), true)
     });
@@ -902,7 +824,7 @@ fn bottom_field_band(c: &Chrome) -> f32 {
 
 fn dots_band(c: &Chrome) -> f32 {
     if dots_shown(c)
-        || (has_downloads(c) && downloads_in_footer(c))
+        || (downloads_button_shown(c) && downloads_in_footer(c))
         || in_footer_update(c)
         || create_shown(c)
     {
@@ -961,7 +883,7 @@ fn stock_footer(c: &Chrome, position: f32) -> Option<AnyElement> {
     if height <= 0.0 {
         return None;
     }
-    let footer_downloads = has_downloads(c) && downloads_in_footer(c);
+    let footer_downloads = downloads_button_shown(c) && downloads_in_footer(c);
     let footer_update = in_footer_update(c);
     let side_room = footer_side_room(c);
     let emit = c.emit.clone();

@@ -588,7 +588,7 @@ fn downloads_at_the_window_corner_keep_their_rounded_edge(cx: &mut TestAppContex
         browser.redraw(cx);
         let button = browser.drawn(cx, "downloads-button");
         let panel = browser.drawn(cx, "downloads-popover");
-        let footer = browser.drawn(cx, "downloads-view-all");
+        let footer = browser.drawn(cx, "downloads-easels");
         for inset in [
             footer.left() - panel.left(),
             panel.right() - footer.right(),
@@ -786,5 +786,28 @@ fn the_downloads_arrow_stays_on_its_button_in_a_narrow_window_beside_the_corner_
             .set("interfaceScale", 1.5),
         Some(gpui::size(gpui::px(520.0), gpui::px(700.0))),
         "a 520 px window at 150% with the compact toolbar",
+    );
+}
+
+#[gpui::test]
+fn the_library_button_reaches_the_easels_before_anything_is_downloaded(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    browser.new_tab(cx, "https://a.test/");
+    browser.redraw(cx);
+    browser.click(cx, "downloads-button");
+    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(400));
+    browser.redraw(cx);
+    let all = browser.drawn(cx, "downloads-view-all");
+    let easels = browser.drawn(cx, "downloads-easels");
+    let panel = browser.drawn(cx, "downloads-popover");
+    assert!(easels.top() >= all.bottom() && easels.bottom() <= panel.bottom());
+    browser.click(cx, "downloads-easels");
+    browser.redraw(cx);
+    assert!(popover(&browser).is_none());
+    let active = browser.active();
+    assert_eq!(
+        browser.state().tab(active.as_str()).unwrap().url,
+        ardia_state::easels::HOME
     );
 }

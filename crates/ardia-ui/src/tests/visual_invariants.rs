@@ -633,7 +633,9 @@ fn add_switcher_icons(host: &MockUiHost, names: &[&str]) {
 }
 
 #[gpui::test]
-fn profile_icons_stay_put_when_only_one_profile_has_downloads(cx: &mut TestAppContext) {
+fn profile_icons_and_the_library_button_stay_put_whichever_profile_has_downloads(
+    cx: &mut TestAppContext,
+) {
     let browser = Browser::open_with(cx, |host| {
         seed_downloads_for_all_profiles(host);
         add_switcher_icons(host, &["Work", "Home", "Gym", "Music", "Travel"]);
@@ -662,7 +664,7 @@ fn profile_icons_stay_put_when_only_one_profile_has_downloads(cx: &mut TestAppCo
     }
     browser.click(cx, dot_selector(&order[1]));
     assert_eq!(browser.profile(), order[1]);
-    assert!(browser.bounds(cx, "downloads-button").is_none());
+    assert_eq!(browser.drawn(cx, "downloads-button"), downloads);
     assert_eq!(cells(cx), original);
 
     browser.act(cx, Action::ClearDownloads { window: None });

@@ -766,7 +766,6 @@ impl AppCoordinator {
         if matches!(event, EngineEvent::LoadingChanged { loading: false, .. }) {
             self.flush_deferred_visit(&tab, None);
             self.recheck_missing_page_icon(&tab, batch.waiting_url(&tab));
-            self.follow_easels(&tab, batch.waiting_url(&tab));
             if Self::USES_PAGE_SCRIPT_TINT && self.bridge.lock().take_theme_stale(&tab) {
                 update.theme_color = Some(None);
             }
@@ -1498,8 +1497,6 @@ impl AppCoordinator {
                     if let Some(tab) = self.state_tab(tab) {
                         self.note_page_selection(&tab, &message.json);
                     }
-                } else if message.kind == crate::easels::LISTED && message.main_frame {
-                    self.note_easels_listed(tab, &message);
                 } else if message.kind == "commandWheel" && message.main_frame {
                     if let (Some(tab), Some(data)) = (self.state_tab(tab), message.data()) {
                         self.command_wheel_from_page(tab, &data);

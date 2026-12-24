@@ -1,11 +1,3 @@
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-
-use crate::persistence::documents::{DocRead, read_versioned, write_versioned};
-use crate::persistence::{DataDir, PersistError};
 use crate::windows::BrowserWindow;
 use crate::{Action, BrowserState, NewTab, TabId, WindowId};
 
@@ -14,87 +6,6 @@ pub use ardia_omnibox::url::is_easel as is_page;
 pub const EXTENSION_ID: &str = "lklccinjdaocanlkpineagcgeglkhcab";
 pub const HOME: &str = ardia_omnibox::url::EASEL_PAGE;
 pub const NEW: &str = "chrome-extension://lklccinjdaocanlkpineagcgeglkhcab/easel.html?new";
-
-pub const ORIGIN: &str = "chrome-extension://lklccinjdaocanlkpineagcgeglkhcab";
-pub const DOCUMENT: &str = "easels.json";
-pub const VERSION: u64 = 1;
-pub const MOST_LISTED: usize = 400;
-const MOST_NAME_CHARS: usize = 120;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Easel {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EaselLists {
-    folders: BTreeMap<String, Arc<Vec<Easel>>>,
-}
-
-impl EaselLists {
-    pub fn of(&self, folder: &str) -> Arc<Vec<Easel>> {
-        self.folders.get(folder).cloned().unwrap_or_default()
-    }
-
-    pub fn note(&mut self, folder: &str, easels: Vec<Easel>) -> bool {
-        if *self.of(folder) == easels {
-            return false;
-        }
-        if easels.is_empty() {
-            self.folders.remove(folder);
-        } else {
-            self.folders.insert(folder.to_owned(), Arc::new(easels));
-        }
-        true
-    }
-
-    pub fn load(dir: &DataDir) -> Self {
-        let DocRead::Usable { doc, .. } = read_versioned(dir, DOCUMENT, "version", VERSION) else {
-            return Self::default();
-        };
-        let mut lists = Self::default();
-        for (folder, listed) in doc
-            .get("profiles")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten()
-        {
-            lists.note(folder, listed_in(listed).unwrap_or_default());
-        }
-        lists
-    }
-
-    pub fn save(&self, dir: &DataDir) -> Result<bool, PersistError> {
-        let profiles: BTreeMap<_, _> = self
-            .folders
-            .iter()
-            .map(|(folder, easels)| (folder, easels.as_ref()))
-            .collect();
-        write_versioned(
-            dir,
-            DOCUMENT,
-            "version",
-            VERSION,
-            json!({ "version": VERSION, "profiles": profiles }),
-        )
-    }
-}
-
-pub fn listed_in(value: &Value) -> Option<Vec<Easel>> {
-    let easels = value
-        .as_array()?
-        .iter()
-        .take(MOST_LISTED)
-        .filter_map(|listed| serde_json::from_value::<Easel>(listed.clone()).ok())
-        .filter(|easel| is_board_id(&easel.id))
-        .map(|easel| Easel {
-            name: easel.name.chars().take(MOST_NAME_CHARS).collect(),
-            ..easel
-        })
-        .collect();
-    Some(easels)
-}
 
 fn is_board_id(id: &str) -> bool {
     (8..=64).contains(&id.len())
@@ -130,16 +41,6 @@ pub fn shown_elsewhere(state: &BrowserState, tab: &TabId) -> bool {
             && board_of(&other.url) == Some(board)
             && state.engine_profile(&other.profile_id) == profile
     })
-}
-
-pub fn open_board(state: &BrowserState, window: &WindowId, id: &str) -> Action {
-    let shown = state
-        .window(window.as_str())
-        .and_then(|shown| open_tab(state, shown, |url| board_of(url) == Some(id)));
-    match shown {
-        Some(tab) => Action::ActivateTab { tab },
-        None => open(state, window, &board_url(id)),
-    }
 }
 
 pub fn create(state: &BrowserState, window: &WindowId) -> Action {
@@ -206,39 +107,5 @@ mod tests {
         ] {
             assert_eq!(board_of(&other), None, "{other}");
         }
-    }
-
-    #[test]
-    fn a_list_from_the_page_keeps_only_well_formed_easels() {
-        let listed = listed_in(&json!([
-            { "id": ID, "name": "x".repeat(500) },
-            { "id": "\"><script>", "name": "bad" },
-            { "id": ID },
-            7,
-        ]))
-        .unwrap();
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].name.len(), MOST_NAME_CHARS);
-        assert_eq!(listed_in(&json!({ "id": ID })), None);
-    }
-
-    #[test]
-    fn lists_survive_a_restart_for_each_profile() {
-        let folder = tempfile::tempdir().unwrap();
-        let dir = DataDir::new(folder.path());
-        let easel = Easel {
-            id: ID.to_owned(),
-            name: "Trip".to_owned(),
-        };
-        let mut lists = EaselLists::default();
-        assert!(lists.note("Default", vec![easel.clone()]));
-        assert!(!lists.note("Default", vec![easel.clone()]));
-        assert!(lists.note("Work", vec![easel.clone()]));
-        assert!(lists.note("Work", Vec::new()));
-        lists.save(&dir).unwrap();
-        let loaded = EaselLists::load(&dir);
-        assert_eq!(loaded, lists);
-        assert_eq!(*loaded.of("Default"), vec![easel]);
-        assert!(loaded.of("Work").is_empty());
     }
 }

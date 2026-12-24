@@ -38,7 +38,6 @@ mod downloads_press;
 mod drag_autohide;
 mod drag_rows;
 mod drop_cases;
-mod easels_place;
 mod email_site;
 mod escape_fresh_tab;
 mod extension_corners;

@@ -2,11 +2,10 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Board } from "./Board.tsx";
 import { Home } from "./Home.tsx";
-import { tell } from "./channel.ts";
-import { createEasel, listEasels } from "./db.ts";
+import { tell, type Note } from "./channel.ts";
+import { createEasel, deleteEasel, listEasels } from "./db.ts";
 import { nextUntitled } from "./names.ts";
 import { boardSearch, routeOf } from "./route.ts";
-import { openShelf } from "./shelf.ts";
 
 async function startEasel(): Promise<string> {
   const taken = (await listEasels()).map((easel) => easel.name);
@@ -70,5 +69,12 @@ async function start(): Promise<void> {
   }
 }
 
-Object.defineProperty(globalThis, "ardiaEasels", { value: openShelf() });
+async function removeEasel(id: string): Promise<void> {
+  await deleteEasel(id);
+  const everyTab = new BroadcastChannel("easels");
+  everyTab.postMessage({ kind: "deleted", board: id } satisfies Note);
+  everyTab.close();
+}
+
+Object.defineProperty(globalThis, "removeEasel", { value: removeEasel });
 void start();

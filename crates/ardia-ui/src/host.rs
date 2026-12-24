@@ -724,15 +724,6 @@ pub trait UiHost: Send + Sync + 'static {
         let _ = change;
     }
 
-    fn easels(&self, profile: &ProfileId) -> Arc<Vec<ardia_state::easels::Easel>> {
-        let _ = profile;
-        Arc::default()
-    }
-
-    fn delete_easel(&self, window: &WindowId, id: &str) {
-        let _ = (window, id);
-    }
-
     fn export_bookmarks(&self, window_id: WindowId, profile_id: ProfileId) {
         let _ = (window_id, profile_id);
     }

@@ -4212,18 +4212,6 @@
         "crates/ardia-sync/src/cloud_folders.rs#dropbox_info_parser_bounds_size_and_rejects_traversal_and_control_bytes"
       ],
       "detected": false
-    },
-    {
-      "id": "desktop:easel-list",
-      "source": "page",
-      "guard": "An easel page sends the app its list as the easels page message. note_easels_listed takes it only from the main frame at the built-in easel extension's origin, in a tab that isn't Incognito, and files it under that tab's own profile folder. listed_in keeps at most 400 entries, drops any whose id isn't 8 to 64 lowercase letters, digits or hyphens, and cuts names to 120 characters. The same check guards easels.json and every id taken from an address, so a deletion only ever names a well-formed id, and it runs only after the person confirms.",
-      "checks": [
-        "crates/ardia-app/src/easels.rs#note_easels_listed",
-        "crates/ardia-state/src/easels.rs#listed_in",
-        "crates/ardia-state/src/easels.rs#a_list_from_the_page_keeps_only_well_formed_easels",
-        "crates/ardia-state/src/easels.rs#only_a_board_address_names_an_easel"
-      ],
-      "detected": false
     }
   ]
 }

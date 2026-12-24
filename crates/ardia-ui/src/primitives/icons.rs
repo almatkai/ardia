@@ -29,6 +29,7 @@ icons! {
     Plus => "plus", "<path d=\"M8 3v10M3 8h10\"/>";
     Minus => "minus", "<path d=\"M3 8h10\"/>";
     ArrowDownCircle => "arrow.down.circle", "<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 4.75v6.25M5.5 8.5 8 11l2.5-2.5\"/>";
+    Tray => "tray.full", "<path d=\"M1.75 9 3.6 4.05a1.5 1.5 0 0 1 1.4-1h6a1.5 1.5 0 0 1 1.4 1L14.25 9v2.75a1.5 1.5 0 0 1-1.5 1.5h-9.5a1.5 1.5 0 0 1-1.5-1.5Z\"/><path d=\"M1.75 9H5.5a2.5 2.5 0 0 0 5 0h3.75M5.5 5.75h5\"/>";
     Lock => "lock", "<rect x=\"3.25\" y=\"7\" width=\"9.5\" height=\"7\" rx=\"1.75\"/><path d=\"M5.25 7V5a2.75 2.75 0 0 1 5.5 0v2\"/>";
     Shield => "shield", "<path d=\"M8 1.75 13 3.75v3.9c0 3.15-2.1 5.6-5 6.6-2.9-1-5-3.45-5-6.6v-3.9Z\"/>";
     Bookmark => "bookmark", "<path d=\"M4.25 2.25h7.5v11.5L8 11l-3.75 2.75Z\"/>";

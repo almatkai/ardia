@@ -17,10 +17,10 @@ pub fn downloads_button(c: &Chrome, spot: ButtonSpot) -> AnyElement {
     let progress = c.state.downloads.active_progress();
     let open = c.window.chrome.downloads_open
         || matches!(c.window.chrome.popover, Some(Popover::Downloads));
-    let tip = with_shortcut("Downloads", hint(c.state, "downloads"));
+    let tip = with_shortcut("Library", hint(c.state, "downloads"));
     crate::primitives::controls::IconButton::toolbar_surface(
         "downloads-button",
-        "Downloads",
+        "Library",
         DOWNLOADS_SIZE,
         ardia_theme::tokens::radius::toolbar(),
         open,
@@ -79,7 +79,11 @@ pub fn downloads_button(c: &Chrome, spot: ButtonSpot) -> AnyElement {
     })
     .child(drawn_anchor::probe(&c.window.id, spot.anchor(), open))
     .child(icon(
-        Icon::ArrowDownCircle,
+        if progress.is_some() {
+            Icon::ArrowDownCircle
+        } else {
+            Icon::Tray
+        },
         DOWNLOADS_GLYPH,
         p.downloads_tint,
     ))
