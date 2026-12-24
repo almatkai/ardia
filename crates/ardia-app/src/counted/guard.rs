@@ -143,6 +143,10 @@ const REVIEWED: &[(&str, &str)] = &[
         "no-telemetry",
     ),
     ("plugins/official/fetch.rs download thread", "no-telemetry"),
+    (
+        "plugins/v3/host/process/conpty.rs close thread",
+        "no-telemetry",
+    ),
     ("plugins/v3/mod.rs watch_theme executor", "no-telemetry"),
     ("plugins/v3/ui.rs install executor", "per-event"),
     ("power_up/mod.rs start thread", "no-telemetry"),
