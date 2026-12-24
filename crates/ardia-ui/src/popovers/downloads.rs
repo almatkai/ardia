@@ -911,7 +911,7 @@ pub fn downloads(c: &Chrome, appear: f32, closes_on_outside_press: bool) -> AnyE
         + HEADER
         + crate::primitives::tokens::border::DIVIDER
         + panel::SEPARATOR_GAP * 2.0
-        + panel::ROW_HEIGHT * if easels { 2.0 } else { 1.0 }
+        + panel::ROW_HEIGHT
         + PAD_BOTTOM;
     let list_max = ROW.max((VISIBLE_ROWS as f32 * ROW).min(placed.room - chrome_height));
     let list = if items.is_empty() {
@@ -1042,21 +1042,23 @@ pub(super) fn show_all_msg(c: &Chrome) -> Msg {
 fn footer_links(c: &Chrome, easels: bool, tucked: bool) -> AnyElement {
     div()
         .px(px(panel::ROW_INSET))
-        .child(footer_link(
+        .flex()
+        .justify_between()
+        .child(div().when(!easels, |this| this.flex_1()).child(footer_link(
             c,
             "downloads-view-all",
             "View all downloads",
             show_all_msg(c),
-            tucked && !easels,
-        ))
+            tucked,
+        )))
         .when(easels, |this| {
-            this.child(footer_link(
+            this.child(div().flex_none().child(footer_link(
                 c,
                 "downloads-easels",
                 "Easels",
                 Msg::command("showEasels"),
                 tucked,
-            ))
+            )))
         })
         .into_any_element()
 }
@@ -1080,6 +1082,7 @@ fn footer_link(
         .group(id)
         .flex_none()
         .panel_footer(tucked)
+        .gap(px(space::XS))
         .cursor_pointer()
         .child(
             div()

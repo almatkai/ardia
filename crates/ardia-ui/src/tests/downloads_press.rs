@@ -588,11 +588,12 @@ fn downloads_at_the_window_corner_keep_their_rounded_edge(cx: &mut TestAppContex
         browser.redraw(cx);
         let button = browser.drawn(cx, "downloads-button");
         let panel = browser.drawn(cx, "downloads-popover");
-        let footer = browser.drawn(cx, "downloads-easels");
+        let all = browser.drawn(cx, "downloads-view-all");
+        let easels = browser.drawn(cx, "downloads-easels");
         for inset in [
-            footer.left() - panel.left(),
-            panel.right() - footer.right(),
-            panel.bottom() - footer.bottom(),
+            all.left() - panel.left(),
+            panel.right() - easels.right(),
+            panel.bottom() - all.bottom(),
         ] {
             assert!(
                 (f32::from(inset) - ardia_theme::layout::panel::ROW_INSET).abs() <= 0.5,
@@ -801,7 +802,8 @@ fn the_library_button_reaches_the_easels_before_anything_is_downloaded(cx: &mut 
     let all = browser.drawn(cx, "downloads-view-all");
     let easels = browser.drawn(cx, "downloads-easels");
     let panel = browser.drawn(cx, "downloads-popover");
-    assert!(easels.top() >= all.bottom() && easels.bottom() <= panel.bottom());
+    assert_eq!((easels.top(), easels.bottom()), (all.top(), all.bottom()));
+    assert!(easels.left() >= all.right() && easels.right() <= panel.right());
     browser.click(cx, "downloads-easels");
     browser.redraw(cx);
     assert!(popover(&browser).is_none());
