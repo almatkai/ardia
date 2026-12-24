@@ -61,7 +61,7 @@ switch. Its page's **What it gets** lists everything it declares, grouped by bla
 Window Overrides, Extensions & Page Scripts, WebView Origins, Secrets & Clipboard, plus Private
 Windows and, for Command Line, Ardia control), and is never empty: a plugin that declares nothing
 says it has no special access. Installing an official plugin turns it on, unless its catalog entry
-says `"installsOff": true`: then it installs off and waits for the owner to turn it on.
+says `"installsOff": true`: then it installs off and waits for the owner to turn it on. Onboarding's plugin step doesn't offer an `installsOff` plugin; it lives in Settings › Plugins.
 
 Ardios builds also read their own first-party catalog, `apps/browser/ardios-plugins.json`, with the
 same schema, pinned to releases of `almatkai/ardia`. Its entries show beside the official ones, and
@@ -328,6 +328,8 @@ sidebar drops. OS menus and system gestures remain under platform control.
 - `setTimeout`, `clearTimeout`, `setInterval`, `clearInterval`, `requestAnimationFrame`,
   `cancelAnimationFrame`, and `performance.now()` are built into the JS runtime and wake the worker
   thread cleanly without polling when idle.
+- The runtime is QuickJS, not a browser: there is no `URL` global, so parse URLs by hand (the
+  Agent's `src/url.ts`). Node tests have `URL`, so a plugin's tests must run its URL code without it.
 - `<img src="..." />` accepts bundled relative paths, `data:<mime>;base64,...` inline images up to
   4 MiB (`image/png`, `image/jpeg`, `image/jpg`, `image/webp`, `image/gif`, `image/svg+xml`,
   `image/bmp`, `image/x-icon`, `image/vnd.microsoft.icon`, `image/ico`), `http(s)://` URLs (gated

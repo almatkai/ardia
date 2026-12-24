@@ -144,6 +144,26 @@ test("the shipped Ardios catalog passes the pin checks", () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
+test("the Agent packs as any and its entry passes the pin checks", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "ardios-pack-"));
+  const { path } = pack(join(root, "extras/plugins/agent"), join(scratch, "out"));
+  assert.match(path, /agent-plugin-0\.1\.0-any\.tar\.gz$/);
+  const listing = spawnSync("tar", ["-tzf", path], { encoding: "utf8" });
+  assert.equal(listing.status, 0, listing.stderr);
+  const names = listing.stdout.trim().split("\n");
+  assert.ok(names.includes("agent/plugin.json"));
+  assert.ok(names.includes("agent/src/toolbar.tsx"));
+  assert.ok(!names.some((name) => name.startsWith("agent/test/") || name.startsWith("agent/mock/")), names.join("\n"));
+  const catalog = JSON.parse(readFileSync(join(root, "apps/browser/ardios-plugins.json"), "utf8"));
+  const agent = catalog.plugins.find((plugin) => plugin.name === "agent");
+  assert.ok(agent, "the Ardios catalog lists the Agent");
+  assert.equal(agent.installsOff, true);
+  assert.deepEqual(Object.keys(agent.artifacts), ["any"]);
+  assert.equal(agent.artifacts.any.file, "agent-plugin-0.1.0-any.tar.gz");
+  const result = python(pinTool, ["--pin", join(root, "apps/browser/ardios-plugins.json"), "check"]);
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test("an out folder inside the plugin is refused, so an old archive can't ship inside the new one", () => {
   const { folder } = demo();
   const result = python(packer, [folder, join(folder, "dist")]);

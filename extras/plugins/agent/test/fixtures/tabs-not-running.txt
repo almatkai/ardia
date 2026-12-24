@@ -1,0 +1,1 @@
+ardia: Ardia is running, but no control socket was found for this data directory. Enable Settings › Plugins › Command Line. On Ardia 0.2.50, also check Settings › Advanced › Let programs control Ardia. Check the data directory and its permissions if both are enabled. (no ArdiaControl.sock in /Users/almat/.ardia-agent-none)

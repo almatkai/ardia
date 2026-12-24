@@ -1463,50 +1463,120 @@ fn replacing_a_dock_panel_keeps_one_view_mounted(cx: &mut TestAppContext) {
     assert!(runtime.shutdown(WAIT));
 }
 
-fn ai_maker_source() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/plugins/ai-maker")
+fn agent_source() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/plugins/agent")
+}
+
+fn agent_shown() -> ardia_state::docks::Docks {
+    let mut docks = ardia_state::docks::Docks::default();
+    docks.apply(ardia_state::docks::DockOp::SetVisible {
+        edge: ardia_state::docks::DockEdge::Right,
+        panel: "agent.panel".into(),
+        visible: true,
+    });
+    docks
 }
 
 #[gpui::test]
-fn ai_maker_installs_starts_and_draws_its_panel_in_the_real_runtime(cx: &mut TestAppContext) {
+fn agent_installs_starts_and_draws_its_panel_in_the_real_runtime(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let world = World::new();
     let id = world
         .manager
-        .install_from(&ai_maker_source())
-        .expect("AI Maker installs");
-    assert_eq!(id, "ai-maker");
+        .install_from(&agent_source())
+        .expect("Agent installs");
+    assert_eq!(id, "agent");
     assert_eq!(
         world.manager.set_grant(&id, AccessToggle::Enabled, true),
         Ok(true)
     );
-    world.manager.enable(&id).expect("AI Maker starts");
+    world.manager.enable(&id).expect("Agent starts");
     let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
     cx.update(|cx| {
         for op in world.sink.take() {
             state.borrow_mut().apply(op, cx);
         }
     });
-    let shown = cx.update(|_| {
+    let hidden = cx.update(|_| {
         ardia_ui::chrome_slots::shown_dock_panels(&ardia_state::docks::Docks::default())
     });
+    assert!(hidden.is_empty(), "the Agent starts hidden");
+    let shown = cx.update(|_| ardia_ui::chrome_slots::shown_dock_panels(&agent_shown()));
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].0, ardia_state::docks::DockEdge::Right);
     let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
         panic!("the dock holds the plugin's shell view");
     };
-    settle_until(cx, &panel, "the panel's sections", |texts| {
-        ["Make", "Providers", "History"]
+    settle_until(cx, &panel, "the chat panel", |texts| {
+        ["Agent", "New", "Send"]
             .iter()
             .all(|label| texts.iter().any(|text| text == label))
     });
     cx.update(|cx| {
-        let mounted = state.borrow().mounts("plugin:ai-maker");
-        assert_eq!(mounted.len(), 1);
+        let mounted = state.borrow().mounts("plugin:agent");
+        assert_eq!(mounted.len(), 2, "the panel and the toolbar button");
         for handle in mounted {
             state.borrow_mut().apply(
                 UiOp::Unmount {
-                    owner: "plugin:ai-maker".into(),
+                    owner: "plugin:agent".into(),
+                    handle,
+                    reply: None,
+                },
+                cx,
+            );
+        }
+    });
+}
+
+#[gpui::test]
+fn agent_context_line_follows_the_active_tab_to_a_new_page(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let world = World::new();
+    let id = world
+        .manager
+        .install_from(&agent_source())
+        .expect("Agent installs");
+    assert_eq!(
+        world.manager.set_grant(&id, AccessToggle::Enabled, true),
+        Ok(true)
+    );
+    world.manager.enable(&id).expect("Agent starts");
+    let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
+    cx.update(|cx| {
+        for op in world.sink.take() {
+            state.borrow_mut().apply(op, cx);
+        }
+    });
+    let shown = cx.update(|_| ardia_ui::chrome_slots::shown_dock_panels(&agent_shown()));
+    let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
+        panic!("the dock holds the plugin's shell view");
+    };
+    settle_until(cx, &panel, "the chat panel", |texts| {
+        texts.iter().any(|text| text == "Send")
+    });
+    world
+        .host
+        .store()
+        .dispatch(Action::UpdatePage {
+            tab: world.active(),
+            update: PageUpdate {
+                url: Some("https://bücher.example.org/home".to_owned()),
+                title: Some("Home feed".to_owned()),
+                ..PageUpdate::default()
+            },
+        })
+        .expect("the page loads");
+    settle_until(cx, &panel, "the new page in the context line", |texts| {
+        texts
+            .iter()
+            .any(|text| text == "On xn--bcher-kva.example.org · Home feed")
+    });
+    cx.update(|cx| {
+        let mounted = state.borrow().mounts("plugin:agent");
+        for handle in mounted {
+            state.borrow_mut().apply(
+                UiOp::Unmount {
+                    owner: "plugin:agent".into(),
                     handle,
                     reply: None,
                 },
@@ -1558,31 +1628,44 @@ fn type_into(cx: &mut TestAppContext, panel: &gpui::Entity<ShellView>, text: &st
 
 #[cfg(unix)]
 #[gpui::test]
-fn ai_maker_makes_and_saves_a_plugin_from_a_custom_command_in_the_real_runtime(
-    cx: &mut TestAppContext,
-) {
+fn agent_asks_before_an_irreversible_click_in_the_real_runtime(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let world = World::new();
     let id = world
         .manager
-        .install_from(&ai_maker_source())
-        .expect("AI Maker installs");
+        .install_from(&agent_source())
+        .expect("Agent installs");
     let installed = world.data.path().join("Plugins").join(&id);
     let storage = world.data.path().join("PluginStorage").join(&id);
     std::fs::create_dir_all(&storage).unwrap();
-    let mock = installed.join("mock").join("ai-maker-mock.sh");
+    let scenario = world.data.path().join("post-scenario.json");
+    std::fs::write(
+        &scenario,
+        json!({
+            "steps": [
+                { "call": { "command": "snapshot", "args": ["-i"] }, "result": "- textbox \"Post text\" [ref=e6]\n- button \"Post\" [ref=e7]" },
+                { "call": { "command": "click", "args": ["@e7"] }, "result": "clicked" },
+                { "say": "Posted." }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let agent_mock = installed.join("mock").join("agent-mock.mjs");
+    let ardia_mock = installed.join("mock").join("ardia-mock.sh");
     std::fs::write(
         storage.join("kv.json"),
         json!({
             "providers": [{
-                "id": "mock",
-                "kind": "custom-cli",
-                "name": "Mock AI",
+                "id": "claude",
+                "kind": "claude",
+                "name": "Claude Code",
                 "model": "",
                 "baseUrl": "",
-                "command": ["/bin/sh", mock.to_string_lossy()],
+                "command": ["/usr/bin/env", "node", agent_mock.to_string_lossy(), scenario.to_string_lossy()],
             }],
-            "selected": "mock",
+            "selected": "claude",
+            "ardiaCommand": ["/bin/sh", ardia_mock.to_string_lossy(), "ok"],
         })
         .to_string(),
     )
@@ -1591,58 +1674,63 @@ fn ai_maker_makes_and_saves_a_plugin_from_a_custom_command_in_the_real_runtime(
         world.manager.set_grant(&id, AccessToggle::Enabled, true),
         Ok(true)
     );
-    world.manager.enable(&id).expect("AI Maker starts");
+    world.manager.enable(&id).expect("Agent starts");
     let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
     cx.update(|cx| {
         for op in world.sink.take() {
             state.borrow_mut().apply(op, cx);
         }
     });
-    let shown = cx.update(|_| {
+    let hidden = cx.update(|_| {
         ardia_ui::chrome_slots::shown_dock_panels(&ardia_state::docks::Docks::default())
     });
+    assert!(
+        !hidden
+            .iter()
+            .any(|(_, panel)| panel.id.as_ref() == "agent.panel"),
+        "the Agent starts hidden"
+    );
+    let shown = cx.update(|_| ardia_ui::chrome_slots::shown_dock_panels(&agent_shown()));
     let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
         panic!("the dock holds the plugin's shell view");
     };
-    settle_until(cx, &panel, "the stored provider", |texts| {
-        texts.iter().any(|text| text == "Mock AI")
+    settle_until(cx, &panel, "the chat", |texts| {
+        texts.iter().any(|text| text == "Send")
     });
-    press(cx, &panel, "Plugin");
-    settle_until(cx, &panel, "the plugin target", |texts| {
-        texts.iter().any(|text| text == "Make Plugin")
-    });
-    type_into(cx, &panel, "Show the active tab's title in a panel");
-    settle_until(cx, &panel, "the typed description", |_| true);
-    press(cx, &panel, "Make Plugin");
-    settle_until(cx, &panel, "the mock's plugin", |texts| {
+    type_into(cx, &panel, "Post thanks");
+    settle_until(cx, &panel, "the typed request", |_| true);
+    press(cx, &panel, "Send");
+    settle_until(cx, &panel, "the confirmation card", |texts| {
         texts
             .iter()
-            .any(|text| text.contains("Made by the AI Maker mock"))
-            && texts.iter().any(|text| text == "Save")
+            .any(|text| text == "button \u{201c}Post\u{201d}")
+            && texts.iter().any(|text| text == "No")
+            && texts.iter().any(|text| text == "Yes")
     });
-    press(cx, &panel, "Save");
-    let saved = world
-        .config
-        .path()
-        .join("plugins")
-        .join("mock-tab-title")
-        .join("plugin.json");
-    let folder = saved.parent().unwrap().to_path_buf();
+    press(cx, &panel, "Yes");
+    let log = scenario.with_extension("json.log");
     let deadline = Instant::now() + WAIT;
-    while !["plugin.json", "src/panel.tsx", "README.md"]
-        .iter()
-        .all(|file| folder.join(file).exists())
-    {
+    let allowed = || {
+        std::fs::read_to_string(&log)
+            .map(|text| text.lines().filter(|line| *line == "allow").count())
+            .unwrap_or(0)
+    };
+    assert_eq!(
+        allowed(),
+        1,
+        "only the snapshot ran before the owner said yes"
+    );
+    while allowed() < 2 {
         cx.update(|cx| panel.update(cx, |view, cx| view.flush(Duration::from_millis(50), cx)));
         cx.run_until_parked();
         assert!(
             Instant::now() < deadline,
-            "the made plugin was never saved whole"
+            "the mock never heard the owner's yes"
         );
     }
-    let manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(&saved).unwrap()).expect("a JSON manifest");
-    assert_eq!(manifest["id"], "mock-tab-title");
+    settle_until(cx, &panel, "the answer", |texts| {
+        texts.iter().any(|text| text == "Posted.")
+    });
 }
 
 #[test]
