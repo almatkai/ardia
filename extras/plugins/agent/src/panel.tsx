@@ -1,19 +1,22 @@
-import type { ViewContext } from "ardia/ui";
+import type { Child, ViewContext } from "ardia/ui";
 import { Markdown, Modal, TextInput } from "ardia/widgets";
 import { active, activeChanged } from "ardia/tabs";
-import { maker, startRuntime } from "./runtime.ts";
-import type { ProviderDraft, Result, Section } from "./maker.ts";
+import { agent, maker, startRuntime } from "./runtime.ts";
+import type { ProviderDraft, Result } from "./maker.ts";
+import type { Pending, Step, Turn } from "./agent/agent.ts";
+import type { Summary } from "./agent/conversations.ts";
 import { KINDS, KIND_ORDER, formatCommandLine, isCli, parseCommandLine } from "./providers.ts";
 import type { Provider, ProviderKind } from "./providers.ts";
-import { TARGETS, TARGET_ORDER, siteOf, tildePath } from "./targets.ts";
-import type { Target } from "./targets.ts";
+import { TARGETS, siteOf, tildePath } from "./targets.ts";
 import { masked, maskedEdit, sizeLabel } from "./mask.ts";
 import { extensionOf } from "./validate.ts";
 import type { Entry } from "./history.ts";
 
 type Tab = ReturnType<typeof active>;
 
-type Confirm = { kind: "provider" | "entry"; id: string; title: string; message: string; label: string } | null;
+type Confirm = { kind: "provider" | "entry" | "conversation"; id: string; title: string; message: string; label: string } | null;
+
+type Page = "chat" | "conversations" | "providers" | "made";
 
 type Form = { draft: ProviderDraft; command: string; secret: string } | null;
 
@@ -53,14 +56,16 @@ function Composer(props: {
   action: string;
   minLines: number;
   busy: boolean;
+  onStop?: () => void;
 }) {
   const ready = !props.busy && props.value.trim() !== "";
+  const stop = props.onStop;
   return (
     <div class="flex flex-col rounded-xl bg-background border border-border shrink-0">
       <TextInput class="border-0 px-3 pt-2" multiline minLines={props.minLines} maxLines={8} placeholder={props.placeholder} value={props.value} onChange={props.onChange} onSubmit={props.onSend} />
       <div class="flex flex-row items-center justify-between gap-2 pl-3 pr-2 pb-2">
         <div class="text-xs text-muted">{props.busy ? "Working…" : "⌘↩"}</div>
-        {props.busy ? null : <Button label={props.action} primary={ready} muted={!ready} onClick={() => props.onSend(props.value)} />}
+        {props.busy ? stop ? <Button label="Stop" danger onClick={() => stop()} /> : null : <Button label={props.action} primary={ready} muted={!ready} onClick={() => props.onSend(props.value)} />}
       </div>
     </div>
   );
@@ -69,22 +74,6 @@ function Composer(props: {
 function SecretField(props: { placeholder: string; secret: string; onChange: (value: string) => void }) {
   return (
     <Field placeholder={props.placeholder} value={masked(props.secret)} onChange={(shown: string) => props.onChange(maskedEdit(props.secret, shown))} />
-  );
-}
-
-function Segmented<T extends string>(props: { options: readonly T[]; value: T; label: (option: T) => string; onSelect: (option: T) => void }) {
-  return (
-    <div class="flex flex-row gap-1 p-1 rounded-full bg-surface shrink-0">
-      {props.options.map((option) => (
-        <div
-          key={option}
-          class={option === props.value ? "flex-1 px-3 py-1 rounded-full bg-surface-hover text-xs text-foreground font-semibold cursor-pointer" : "flex-1 px-3 py-1 rounded-full text-xs text-muted cursor-pointer"}
-          onClick={() => props.onSelect(option)}
-        >
-          {props.label(option)}
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -231,7 +220,7 @@ function Providers(props: { form: Form; setForm: (form: Form) => void; confirm: 
   return (
     <div class="flex flex-col gap-3">
       <div class="text-xs text-muted">
-        Add the AI subscriptions and keys you want to make things with. Command-line tools use the account you're signed in to; API keys are billed by the provider.
+        Add the AI subscriptions and keys the Agent can use. Claude Code can read pages and act in Ardios; the others answer and make things. Command-line tools use the account you're signed in to; API keys are billed by the provider.
       </div>
       {providers.length === 0 && !form ? <div class="text-sm text-muted">No providers yet.</div> : null}
       {providers.map((provider) =>
@@ -386,68 +375,6 @@ function ResultCard(props: { result: Result; open: string | null; setOpen: (path
   );
 }
 
-function Make(props: {
-  tab: Tab;
-  description: string;
-  setDescription: (text: string) => void;
-  includeTab: boolean;
-  setIncludeTab: (on: boolean) => void;
-  open: string | null;
-  setOpen: (path: string | null) => void;
-  refine: string;
-  setRefine: (text: string) => void;
-}) {
-  const view = maker.view;
-  const target = view.target;
-  const site = siteOf(props.tab?.url);
-  const busy = view.busy !== null;
-  const submit = () => {
-    if (busy || !props.description.trim()) return;
-    void maker.make(props.description, props.includeTab);
-  };
-  return (
-    <div class="flex flex-col gap-3">
-      <Segmented options={TARGET_ORDER} value={target} label={(option: Target) => TARGETS[option].label} onSelect={(option: Target) => maker.setTarget(option)} />
-      {view.providers.length === 0 ? (
-        <div class="flex flex-col gap-2 p-2 rounded-lg bg-surface">
-          <div class="text-xs">Add an AI subscription or API key to start.</div>
-          <div class="flex flex-row gap-2">
-            <Button label="Add a Provider" primary onClick={() => maker.setSection("providers")} />
-          </div>
-        </div>
-      ) : (
-        <div class="flex flex-row flex-wrap items-center gap-2">
-          <div class="text-xs text-muted">With</div>
-          {view.providers.map((provider) => (
-            <div
-              key={provider.id}
-              class={provider.id === view.selected ? "px-3 py-1 rounded-full bg-accent text-accent-foreground text-xs cursor-pointer" : "px-3 py-1 rounded-full bg-surface-hover text-xs cursor-pointer"}
-              onClick={() => void maker.select(provider.id)}
-            >
-              {provider.name}
-            </div>
-          ))}
-        </div>
-      )}
-      {target === "boost" ? (
-        <div class={site ? "text-xs text-muted" : "text-xs text-danger"}>{site ? `For ${site}. The AI sees this page's address and the site's current Boost.` : "Open a website to make a Boost for it."}</div>
-      ) : (
-        <Toggle on={props.includeTab} label={props.tab?.url && site ? `Tell the AI I'm on ${site}` : "Tell the AI which page I'm on"} onToggle={() => props.setIncludeTab(!props.includeTab)} />
-      )}
-      <Composer
-        placeholder={TARGETS[target].placeholder}
-        value={props.description}
-        onChange={(value: string) => props.setDescription(value)}
-        onSend={() => submit()}
-        action={`Make ${TARGETS[target].label}`}
-        minLines={4}
-        busy={busy}
-      />
-      {view.result ? <ResultCard result={view.result} open={props.open} setOpen={props.setOpen} refine={props.refine} setRefine={props.setRefine} /> : null}
-    </div>
-  );
-}
-
 function when(stamp: number): string {
   if (!stamp) return "";
   const date = new Date(stamp);
@@ -493,62 +420,281 @@ function History(props: { confirm: (confirm: Confirm) => void }) {
   );
 }
 
-const SECTIONS: readonly Section[] = ["make", "providers", "history"];
-const SECTION_LABELS: Record<Section, string> = { make: "Make", providers: "Providers", history: "History" };
+const MENU: readonly { page: Page; label: string }[] = [
+  { page: "conversations", label: "Conversations" },
+  { page: "providers", label: "Providers" },
+  { page: "made", label: "Made things" },
+];
+
+function Header(props: { page: Page; menu: boolean; setMenu: (open: boolean) => void; setPage: (page: Page) => void }) {
+  const title = props.page === "chat" ? "Agent" : MENU.find((item) => item.page === props.page)?.label ?? "Agent";
+  return (
+    <div class="flex flex-col gap-2 px-3 pt-3 pb-2 shrink-0 border-b border-border">
+      <div class="flex flex-row items-center justify-between gap-2">
+        <div class="flex flex-row items-center gap-2 min-w-0">
+          {props.page === "chat" ? null : <Button label="Back" muted onClick={() => props.setPage("chat")} />}
+          <div class="text-sm font-semibold truncate">{title}</div>
+        </div>
+        <div class="flex flex-row items-center gap-2 shrink-0">
+          <Button
+            label="New"
+            muted={agent.view.busy}
+            onClick={() => {
+              agent.newConversation();
+              props.setPage("chat");
+              props.setMenu(false);
+            }}
+          />
+          <Button label="⋯" muted={!props.menu} onClick={() => props.setMenu(!props.menu)} />
+        </div>
+      </div>
+      {props.menu ? (
+        <div class="flex flex-col p-1 rounded-lg bg-surface">
+          {MENU.map((item) => (
+            <div
+              key={item.page}
+              class={item.page === props.page ? "px-2 py-1 rounded-md bg-surface-hover text-xs font-semibold cursor-pointer" : "px-2 py-1 rounded-md text-xs cursor-pointer"}
+              onClick={() => {
+                props.setPage(item.page);
+                props.setMenu(false);
+              }}
+            >
+              {item.label}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ContextLine(props: { tab: Tab }) {
+  const tab = props.tab as { url: string; title: string; incognito?: boolean; private?: boolean } | null;
+  if (!tab) return <div class="text-xs text-muted shrink-0">No tab is open.</div>;
+  if (tab.incognito === true || tab.private === true) return <div class="text-xs text-muted shrink-0">This tab is in a private window. The Agent can't see it.</div>;
+  const site = siteOf(tab.url);
+  if (!site) return <div class="text-xs text-muted shrink-0">The Agent sees web pages only.</div>;
+  return <div class="text-xs text-muted truncate shrink-0">{tab.title ? `On ${site} · ${tab.title}` : `On ${site}`}</div>;
+}
+
+const STEP_MARKS: Record<Step["state"], string> = { running: "…", done: "✓", denied: "✕", failed: "!" };
+
+function StepRow(props: { step: Step; open: boolean; toggle: () => void }) {
+  const { step } = props;
+  const tone = step.state === "denied" || step.state === "failed" ? "text-danger" : "text-muted";
+  return (
+    <div class="flex flex-col gap-1">
+      <div class="flex flex-row items-center gap-2 cursor-pointer" onClick={() => props.toggle()}>
+        <div class={`text-xs shrink-0 ${tone}`}>{STEP_MARKS[step.state]}</div>
+        <div class="text-xs text-muted truncate">{step.label}</div>
+      </div>
+      {props.open && step.detail ? (
+        <div class="text-xs">
+          <Markdown source={preview("step.txt", step.detail)} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function TurnView(props: { turn: Turn; index: number; open: string | null; setOpen: (key: string | null) => void; result: Child }) {
+  const { turn } = props;
+  if (turn.role === "you") {
+    return (
+      <div class="flex flex-row justify-end">
+        <div class="max-w-full px-3 py-2 rounded-xl bg-surface-hover text-sm">{turn.text}</div>
+      </div>
+    );
+  }
+  return (
+    <div class="flex flex-col gap-2">
+      {turn.steps.length ? (
+        <div class="flex flex-col gap-1 p-2 rounded-lg bg-surface">
+          {turn.steps.map((step) => {
+            const key = `${props.index}:${step.id}`;
+            return <StepRow key={key} step={step} open={props.open === key} toggle={() => props.setOpen(props.open === key ? null : key)} />;
+          })}
+        </div>
+      ) : null}
+      {turn.text ? (
+        <div class="text-sm">
+          <Markdown source={turn.text} />
+        </div>
+      ) : null}
+      {turn.note ? <div class="text-xs text-muted">{turn.note}</div> : null}
+      {props.result}
+    </div>
+  );
+}
+
+function ConfirmCard(props: { pending: Pending }) {
+  const { card } = props.pending;
+  return (
+    <div class="flex flex-col gap-2 p-3 rounded-lg bg-surface border border-border shrink-0">
+      <div class="text-xs text-muted">{`On ${card.site}`}</div>
+      <div class="text-sm font-semibold">{card.target}</div>
+      {card.text ? <div class="text-sm p-2 rounded-md bg-background">{card.text}</div> : null}
+      <div class="text-xs text-muted">{card.why}</div>
+      <div class="flex flex-row gap-2 justify-end">
+        <Button label="No" onClick={() => agent.answer(false)} />
+        <Button label="Yes" primary onClick={() => agent.answer(true)} />
+      </div>
+    </div>
+  );
+}
+
+function ProblemLine() {
+  const problem = agent.view.problem;
+  if (!problem) return null;
+  return (
+    <div class="flex flex-row items-start gap-2 p-2 rounded-lg bg-surface shrink-0">
+      <div class="flex flex-col flex-1 min-w-0 gap-1">
+        <div class="text-xs text-danger">{problem.text}</div>
+        <div class="text-xs text-muted">{problem.fix}</div>
+      </div>
+      <Button label="Dismiss" muted onClick={() => agent.dismissProblem()} />
+    </div>
+  );
+}
+
+function Chat(props: {
+  tab: Tab;
+  draft: string;
+  setDraft: (text: string) => void;
+  open: string | null;
+  setOpen: (key: string | null) => void;
+  refine: string;
+  setRefine: (text: string) => void;
+  setPage: (page: Page) => void;
+}) {
+  const view = agent.view;
+  const result = maker.view.result;
+  const lastMade = view.turns.reduce((found, turn, index) => (turn.resultId ? index : found), -1);
+  const send = (text: string) => {
+    if (view.busy || !text.trim()) return;
+    props.setDraft("");
+    void agent.send(text);
+  };
+  return (
+    <div class="flex flex-col gap-3">
+      <ContextLine tab={props.tab} />
+      {maker.view.providers.length === 0 ? (
+        <div class="flex flex-col gap-2 p-2 rounded-lg bg-surface">
+          <div class="text-xs">Add Claude Code or another AI you use to start.</div>
+          <div class="flex flex-row gap-2">
+            <Button label="Add a Provider" primary onClick={() => props.setPage("providers")} />
+          </div>
+        </div>
+      ) : null}
+      {view.turns.length === 0 && maker.view.providers.length ? (
+        <div class="text-sm text-muted">Ask about this page, tell the Agent what to do here, or ask it to make an extension, a Boost or a plugin.</div>
+      ) : null}
+      {view.turns.map((turn, index) => (
+        <TurnView
+          key={`t${index}`}
+          turn={turn}
+          index={index}
+          open={props.open}
+          setOpen={props.setOpen}
+          result={index === lastMade && result ? <ResultCard result={result} open={props.open} setOpen={props.setOpen} refine={props.refine} setRefine={props.setRefine} /> : null}
+        />
+      ))}
+      {view.pending ? <ConfirmCard pending={view.pending} /> : null}
+      <ProblemLine />
+      <Status />
+      <Composer
+        placeholder="Ask or tell the agent…"
+        value={props.draft}
+        onChange={(value: string) => props.setDraft(value)}
+        onSend={send}
+        action="Send"
+        minLines={2}
+        busy={view.busy}
+        onStop={() => agent.stop()}
+      />
+    </div>
+  );
+}
+
+function Conversations(props: { confirm: (confirm: Confirm) => void; setPage: (page: Page) => void }) {
+  const list = agent.conversations();
+  return (
+    <div class="flex flex-col gap-2">
+      {list.length === 0 ? <div class="text-sm text-muted">Your chats with the Agent show up here.</div> : null}
+      {list.map((summary: Summary) => (
+        <div key={summary.id} class={summary.id === agent.view.conversation ? "flex flex-col gap-1 p-2 rounded-lg bg-surface-hover" : "flex flex-col gap-1 p-2 rounded-lg bg-surface"}>
+          <div class="text-sm font-semibold truncate">{summary.title || "Untitled chat"}</div>
+          <div class="text-xs text-muted">{when(summary.updatedAt)}</div>
+          <div class="flex flex-row gap-2">
+            <Button
+              label="Open"
+              onClick={() =>
+                void agent.reopen(summary.id).then((opened) => {
+                  if (opened) props.setPage("chat");
+                })
+              }
+            />
+            <Button
+              label="Remove"
+              danger
+              onClick={() =>
+                props.confirm({ kind: "conversation", id: summary.id, title: "Remove this chat?", message: "The Agent forgets this chat. Things it made stay where they are.", label: "Remove" })
+              }
+            />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function AgentPanel(_props: {}, cx: ViewContext<{}>) {
   const [, setVersion] = cx.useState<number>(0);
   const [tab, setTab] = cx.useState<Tab>(() => active());
-  const [description, setDescription] = cx.useState<string>("");
-  const [includeTab, setIncludeTab] = cx.useState<boolean>(false);
+  const [draft, setDraft] = cx.useState<string>("");
   const [refine, setRefine] = cx.useState<string>("");
   const [open, setOpen] = cx.useState<string | null>(null);
   const [form, setForm] = cx.useState<Form>(null);
   const [confirm, setConfirm] = cx.useState<Confirm>(null);
+  const [page, setPage] = cx.useState<Page>("chat");
+  const [menu, setMenu] = cx.useState<boolean>(false);
   const lease = cx.useRef<number>(0);
+  const agentLease = cx.useRef<number>(0);
   if (!lease.current) {
     startRuntime();
     const rerender = () => setVersion((version) => version + 1);
     lease.current = maker.attach(rerender);
+    agentLease.current = agent.attach(rerender);
     activeChanged.on((next: Tab) => setTab(next));
     setInterval(() => {
       maker.beat(lease.current);
+      agent.beat(agentLease.current);
       if (maker.view.startedAt) rerender();
     }, 1000);
   }
-  const view = maker.view;
   const decide = (yes: boolean) => {
     const pending = confirm;
     setConfirm(null);
     if (!yes || !pending) return;
     if (pending.kind === "provider") void maker.removeProvider(pending.id);
-    else void maker.removeEntry(pending.id);
+    else if (pending.kind === "entry") void maker.removeEntry(pending.id);
+    else void agent.forget(pending.id);
   };
+  const ready = maker.view.ready && agent.view.ready;
   return (
     <div class="flex flex-col size-full bg-background text-foreground">
-      <div class="px-3 pt-3 pb-2 shrink-0 border-b border-border">
-        <Segmented options={SECTIONS} value={view.section} label={(section: Section) => SECTION_LABELS[section]} onSelect={(section: Section) => maker.setSection(section)} />
-      </div>
+      <Header page={page} menu={menu} setMenu={setMenu} setPage={setPage} />
       <div class="flex flex-col flex-1 min-h-0 gap-3 p-3 overflow-y-scroll">
-        <Status />
-        {!view.ready ? (
+        {!ready ? (
           <div class="text-sm text-muted">Loading…</div>
-        ) : view.section === "providers" ? (
+        ) : page === "providers" ? (
           <Providers form={form} setForm={setForm} confirm={setConfirm} />
-        ) : view.section === "history" ? (
+        ) : page === "made" ? (
           <History confirm={setConfirm} />
+        ) : page === "conversations" ? (
+          <Conversations confirm={setConfirm} setPage={setPage} />
         ) : (
-          <Make
-            tab={tab}
-            description={description}
-            setDescription={setDescription}
-            includeTab={includeTab}
-            setIncludeTab={setIncludeTab}
-            open={open}
-            setOpen={setOpen}
-            refine={refine}
-            setRefine={setRefine}
-          />
+          <Chat tab={tab} draft={draft} setDraft={setDraft} open={open} setOpen={setOpen} refine={refine} setRefine={setRefine} setPage={setPage} />
         )}
       </div>
       <Modal

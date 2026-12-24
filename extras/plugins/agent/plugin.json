@@ -31,7 +31,8 @@
     "browser": true,
     "engine": true,
     "extensions": true,
-    "chrome": true
+    "chrome": true,
+    "shortcuts": true
   },
   "contributes": {
     "docks": [
@@ -43,6 +44,13 @@
         "hidden": true
       }
     ],
+    "slots": [
+      {
+        "slot": "toolbar.trailing",
+        "mode": "append",
+        "view": "src/toolbar.tsx"
+      }
+    ],
     "commands": [
       {
         "id": "agent.toggle",
@@ -51,6 +59,12 @@
       {
         "id": "agent.stop",
         "title": "Agent: Stop"
+      }
+    ],
+    "shortcuts": [
+      {
+        "command": "agent.toggle",
+        "keys": "mod-alt-a"
       }
     ]
   }

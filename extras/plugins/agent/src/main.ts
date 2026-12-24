@@ -1,5 +1,6 @@
 import { command, notify, toggleDock } from "ardia/chrome";
-import { maker, startRuntime } from "./runtime.ts";
+import { fired } from "ardia/shortcuts";
+import { agent, maker, startRuntime } from "./runtime.ts";
 
 startRuntime();
 
@@ -15,9 +16,11 @@ export function runCommand(id: string): void {
     return;
   }
   if (id === "agent.stop") {
-    if (maker.stop()) say("Agent stopped", "The request was cancelled.");
+    const stopped = agent.stop() || maker.stop();
+    if (stopped) say("Agent stopped", "The request was cancelled.");
     else say("Agent", "Nothing is running.");
   }
 }
 
 command.on((event: { command: string }) => runCommand(event.command));
+fired.on((event: { command: string }) => runCommand(event.command));

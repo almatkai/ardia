@@ -1,18 +1,73 @@
 # Agent
 
-A manifest 3 Ardia plugin that makes things for your browser with the AI you already pay for. Describe
-what you want in the right dock and Agent writes it:
+A manifest 3 Ardia plugin: a chat panel on the right that works with the AI you already pay for. It
+knows which tab you're on, and with Claude Code it reads pages and acts in Ardios for you:
 
-- **Chrome extensions**, installed unpacked from a folder in `~/Ardia Extensions`.
-- **Boosts** for the site you're on: CSS, plus JavaScript that stays off until you turn it on.
-- **Ardia plugins**, saved to `~/.config/ardia/plugins` and left off until you turn them on.
-
-Ask for changes ("make the button blue") and Agent shows which files change before you install
-them again. History lists everything it made, and Remove uninstalls or deletes it (a Boost goes
-back to how it was before Agent changed it).
+- **Ask about the page.** "Summarize this", "what does this form want", "find the pricing".
+- **Tell it what to do.** It opens pages, clicks, fills in fields and searches, and shows every step
+  it took. It asks first before anything that can't be undone.
+- **Make things.** Chrome extensions (installed unpacked from `~/Ardia Extensions`), Boosts for the
+  site you're on (CSS, plus JavaScript that stays off until you turn it on), and Ardia plugins
+  (saved to `~/.config/ardia/plugins` and left off until you turn them on).
 
 This plugin is where AI lives in Ardia: the browser itself has none, and nothing here runs until you
 turn the plugin on.
+
+## Opening it
+
+The Agent starts hidden. Open it with the toolbar button, **⌘⌥A**, or **Agent: Show or Hide** in the
+command bar. Hiding it hides only its panel; a chat in flight keeps going, and **Agent: Stop** ends
+it.
+
+The ⋯ menu holds **Conversations** (every chat, newest first, up to 50; open one to carry on where
+you left off, or remove it), **Providers**, and **Made things** (everything it installed, applied or
+saved, with Remove). **New** starts a fresh chat.
+
+## Acting in the browser
+
+Only **Claude Code** can act. Each message runs one Claude Code process in stream-json mode with the
+Agent's own instructions and one tool, `browser_act`, served by `ardia mcp` for this copy of Ardios:
+
+```
+claude -p --verbose --input-format stream-json --output-format stream-json --tools "" \
+  --mcp-config '{"mcpServers":{"ardia":{"command":"ardia","args":["mcp","--data-dir","<data dir>"]}}}' \
+  --strict-mcp-config --disallowed-tools mcp__ardia__browser_repl \
+  --permission-prompt-tool stdio --permission-mode manual --setting-sources= \
+  --disable-slash-commands --system-prompt <rules> [--model M] (--session-id <id> | --resume <id>)
+```
+
+It uses your own Claude Code sign-in and doesn't load your Claude Code settings, hooks or other MCP
+servers. A chat resumes the same Claude session; if Claude no longer has it, the Agent starts a new
+one and says so.
+
+It needs the `ardia` command: install **Command Line** and turn on **Let programs control Ardia** in
+Settings › Plugins. When something is missing (Claude Code, its sign-in, the `ardia` command, control,
+or the MCP connection) the panel says which, and how to fix it.
+
+### What it may do without asking
+
+Every tool call goes through the Agent's gate before it runs. The gate looks only at the command and
+the page elements earlier results showed, never at what the model or the page says.
+
+- **Allowed:** reading and looking (`read`, `snapshot`, `here`, `get`, `wait`, screenshots to the
+  chat), opening and moving between pages, scrolling, hovering, focusing, typing and filling, choosing
+  options, ticking boxes, listing and opening tabs, and Enter in a search field.
+- **Asks first:** a click on anything whose name reads like sending, posting, replying, sharing,
+  buying, paying, ordering, subscribing, deleting, confirming or submitting (Post, Send, Pay,
+  Delete, Подтвердить and the like), a click on an
+  element it can't name, Enter outside a search field, `find`, uploads, downloads, accepting a
+  dialog, closing a tab, opening a window, and anything touching cookies, storage, the clipboard or
+  sign-in. The card shows the site, the element, the text it would send and why it asks. **No**
+  tells the model not to try another way.
+- **Never:** running JavaScript in the page, init scripts, saving files to disk, the REPL, and any
+  command the gate doesn't know.
+
+Private windows stay out of reach: the Agent can't see a private tab or act in it.
+
+### Other providers
+
+Codex, Gemini CLI, OpenCode, a custom command and the API keys answer and make things, but can't act
+in the browser or remember the chat yet. They see the active tab's address and title, not its text.
 
 ## Providers
 
@@ -20,7 +75,7 @@ Add as many as you like, rename them, and pick one for each request.
 
 | Provider | How it connects |
 | --- | --- |
-| Claude Code | `claude -p --output-format text --no-session-persistence --strict-mcp-config --disable-slash-commands [--model M] --append-system-prompt <rules> --tools ""`, request on stdin |
+| Claude Code | The stream-json agent above; for making things alone, `claude -p --output-format text --no-session-persistence --strict-mcp-config --disable-slash-commands [--model M] --append-system-prompt <rules> --tools ""`, request on stdin |
 | OpenAI Codex (ChatGPT) | `codex exec --skip-git-repo-check --ephemeral --sandbox read-only --color never -o <file> [-m M] -`, request on stdin, answer read from the file |
 | Gemini CLI | `gemini [-m M] -p <request>` |
 | OpenCode | `opencode run --format json [-m M] <request>` |
@@ -46,7 +101,7 @@ API answers stream, so **Stop** ends a request at once. Every model name can be 
   without keys are kept in plugin storage. A key is only ever sent to a custom server over https,
   unless the server is on this computer.
 
-## How a request works
+## How making works
 
 The model is told to answer with one JSON object in a ```json fence:
 
@@ -73,8 +128,7 @@ Agent never runs the code it gets. Extensions load unpacked through Ardia's engi
 in Settings › Plugins, and a Boost's JavaScript stays off until you turn on **Run JavaScript**.
 Boosts are read and applied through Ardia's `boosts.get` and `boosts.set`; removing one puts back the CSS, JavaScript and on/off state the site had before, and keeps colors, fonts and hidden elements you set in the Boost panel.
 
-When the active tab matters (always for a Boost, and for the others when you turn on **Tell the AI
-which page I'm on**), its address and title go to the model with the request.
+When the bundle is a Boost, it's for the site the Agent was on when it finished.
 
 ## Where files go
 
@@ -82,32 +136,35 @@ which page I'm on**), its address and title go to the model with the request.
 | --- | --- |
 | Extensions | `~/Ardia Extensions/<name>/` |
 | Plugins | `~/.config/ardia/plugins/<id>/` |
-| Provider settings, history and the files of each thing made | the Agent's plugin storage |
+| Provider settings, chats, made things and their files | the Agent's plugin storage |
+| Claude Code's working folder | `work/` in the Agent's plugin storage |
 | API keys | The system keychain |
 
 Agent only writes and deletes inside those two folders, and only deletes files it wrote.
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| Agent: Make an Extension | Switches the panel to extensions |
-| Agent: Boost This Site with AI | Switches the panel to a Boost for the active site |
-| Agent: Make a Plugin | Switches the panel to plugins |
-| Agent: Stop | Stops the request in flight |
-
-Closing the panel also stops a request in flight.
+| Command | Shortcut | What it does |
+| --- | --- | --- |
+| Agent: Show or Hide | ⌘⌥A | Shows or hides the panel |
+| Agent: Stop | | Stops the chat turn or request in flight, and answers **No** to a waiting card |
 
 ## Trying it without spending anything
 
-Add a **Custom command** provider whose command is the full path to `mock/maker-mock.sh`. It
-answers every request with a fixed extension, Boost or plugin, so you can try the whole flow
-without calling a model. The tests use it too.
+Two mocks stand in for real models, and the tests use them:
+
+- `mock/agent-mock.mjs` speaks Claude Code's stream-json from a scenario file
+  (`node mock/agent-mock.mjs <scenario.json>`): it says text, calls `browser_act`, waits for the
+  gate's answer, and logs what it heard next to the scenario.
+- `mock/maker-mock.sh` answers every request with a fixed extension, Boost or plugin. Add it as a
+  **Custom command** provider to try making things.
+- `mock/ardia-mock.sh ok|off|broken` stands in for the `ardia` command.
 
 ## Install
 
 Copy this folder to `~/.config/ardia/plugins/agent`, then turn it on in
-Settings › Plugins after reviewing what it asks for. Open Agent in the right dock rail.
+Settings › Plugins after reviewing what it asks for. Ardios also lists it in Settings › Plugins, off
+until you turn it on.
 
 ## Test
 
