@@ -3,12 +3,8 @@ use super::{
     FIELD_INCOGNITO_MARGIN, FIELD_TEXT_ALONE, FIELD_TEXT_GAP, FieldButtons, field_load_width,
 };
 use crate::primitives::tokens::{Curve, Tween, duration};
-use crate::sidebar::header::{
-    DOWNLOADS_GAP, DOWNLOADS_SIZE, HEADER_RIGHT, INDICATOR_ICON_WIDTH, INDICATOR_X,
-    indicator_wanted,
-};
+use crate::sidebar::header::{DOWNLOADS_GAP, DOWNLOADS_SIZE, HEADER_RIGHT, INDICATOR_X};
 use crate::window::caption_buttons::{CORNER_INSET, Spot, corner_room, placement, platform};
-use crate::window::chrome::Chrome;
 use crate::window::layout::ChromeLayout;
 
 fn downloads_room(downloads_in_header: bool) -> f32 {

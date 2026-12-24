@@ -31,8 +31,6 @@ icons! {
     XMark => "xmark", "<path d=\"M4 4l8 8M12 4l-8 8\"/>";
     Plus => "plus", "<path d=\"M8 3v10M3 8h10\"/>";
     Minus => "minus", "<path d=\"M3 8h10\"/>";
-    Printer => "printer", "<path d=\"M4.5 5.25v-3h7v3M4.5 11.25h-1.25a1.5 1.5 0 0 1-1.5-1.5v-3a1.5 1.5 0 0 1 1.5-1.5h9.5a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5H11.5\"/><rect x=\"4.5\" y=\"9\" width=\"7\" height=\"4.75\" rx=\"0.75\"/>";
-    Power => "power", "<path d=\"M8 1.75v5.5M4.6 4.1a5.5 5.5 0 1 0 6.8 0\"/>";
     ArrowUpCircle => "arrow.up.circle", "<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 11.25V5M5.5 7.5 8 5l2.5 2.5\"/>";
     ArrowDownCircle => "arrow.down.circle", "<circle cx=\"8\" cy=\"8\" r=\"6.25\"/><path d=\"M8 4.75v6.25M5.5 8.5 8 11l2.5-2.5\"/>";
     Tray => "tray.full", "<path d=\"M1.75 9 3.6 4.05a1.5 1.5 0 0 1 1.4-1h6a1.5 1.5 0 0 1 1.4 1L14.25 9v2.75a1.5 1.5 0 0 1-1.5 1.5h-9.5a1.5 1.5 0 0 1-1.5-1.5Z\"/><path d=\"M1.75 9H5.5a2.5 2.5 0 0 0 5 0h3.75M5.5 5.75h5\"/>";
