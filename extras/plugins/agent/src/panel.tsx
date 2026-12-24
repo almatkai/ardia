@@ -1,10 +1,11 @@
 import type { Child, ViewContext } from "ardia/ui";
-import { Markdown, Modal, TextInput } from "ardia/widgets";
+import { Markdown, Modal, ScrollView, TextInput } from "ardia/widgets";
 import { active, activeChanged } from "ardia/tabs";
 import { agent, maker, startRuntime } from "./runtime.ts";
 import type { ProviderDraft, Result } from "./maker.ts";
 import type { Pending, Step, Turn } from "./agent/agent.ts";
 import type { Summary } from "./agent/conversations.ts";
+import { followStamp } from "./follow.ts";
 import { KINDS, KIND_ORDER, formatCommandLine, isCli, parseCommandLine } from "./providers.ts";
 import type { Provider, ProviderKind } from "./providers.ts";
 import { TARGETS, siteOf, tildePath } from "./targets.ts";
@@ -576,42 +577,48 @@ function Chat(props: {
     void agent.send(text);
   };
   return (
-    <div class="flex flex-col gap-3">
+    <div class="flex flex-col flex-1 min-h-0 gap-3">
       <ContextLine tab={props.tab} />
-      {maker.view.providers.length === 0 ? (
-        <div class="flex flex-col gap-2 p-2 rounded-lg bg-surface">
-          <div class="text-xs">Add Claude Code or another AI you use to start.</div>
-          <div class="flex flex-row gap-2">
-            <Button label="Add a Provider" primary onClick={() => props.setPage("providers")} />
-          </div>
+      <ScrollView direction="vertical" class="flex-1 min-h-0" scrollTop={1e9} scrollNonce={followStamp(view)}>
+        <div class="flex flex-col gap-3">
+          {maker.view.providers.length === 0 ? (
+            <div class="flex flex-col gap-2 p-2 rounded-lg bg-surface">
+              <div class="text-xs">Add Claude Code or another AI you use to start.</div>
+              <div class="flex flex-row gap-2">
+                <Button label="Add a Provider" primary onClick={() => props.setPage("providers")} />
+              </div>
+            </div>
+          ) : null}
+          {view.turns.length === 0 && maker.view.providers.length ? (
+            <div class="text-sm text-muted">Ask about this page, tell the Agent what to do here, or ask it to make an extension, a Boost or a plugin.</div>
+          ) : null}
+          {view.turns.map((turn, index) => (
+            <TurnView
+              key={`t${index}`}
+              turn={turn}
+              index={index}
+              open={props.open}
+              setOpen={props.setOpen}
+              result={index === lastMade && result ? <ResultCard result={result} open={props.open} setOpen={props.setOpen} refine={props.refine} setRefine={props.setRefine} /> : null}
+            />
+          ))}
+          {view.pending ? <ConfirmCard pending={view.pending} /> : null}
+          <ProblemLine />
+          <Status />
         </div>
-      ) : null}
-      {view.turns.length === 0 && maker.view.providers.length ? (
-        <div class="text-sm text-muted">Ask about this page, tell the Agent what to do here, or ask it to make an extension, a Boost or a plugin.</div>
-      ) : null}
-      {view.turns.map((turn, index) => (
-        <TurnView
-          key={`t${index}`}
-          turn={turn}
-          index={index}
-          open={props.open}
-          setOpen={props.setOpen}
-          result={index === lastMade && result ? <ResultCard result={result} open={props.open} setOpen={props.setOpen} refine={props.refine} setRefine={props.setRefine} /> : null}
+      </ScrollView>
+      <div class="shrink-0">
+        <Composer
+          placeholder="Ask or tell the agent…"
+          value={props.draft}
+          onChange={(value: string) => props.setDraft(value)}
+          onSend={send}
+          action="Send"
+          minLines={2}
+          busy={view.busy}
+          onStop={() => agent.stop()}
         />
-      ))}
-      {view.pending ? <ConfirmCard pending={view.pending} /> : null}
-      <ProblemLine />
-      <Status />
-      <Composer
-        placeholder="Ask or tell the agent…"
-        value={props.draft}
-        onChange={(value: string) => props.setDraft(value)}
-        onSend={send}
-        action="Send"
-        minLines={2}
-        busy={view.busy}
-        onStop={() => agent.stop()}
-      />
+      </div>
     </div>
   );
 }
@@ -684,7 +691,7 @@ export default function AgentPanel(_props: {}, cx: ViewContext<{}>) {
   return (
     <div class="flex flex-col size-full bg-background text-foreground">
       <Header page={page} menu={menu} setMenu={setMenu} setPage={setPage} />
-      <div class="flex flex-col flex-1 min-h-0 gap-3 p-3 overflow-y-scroll">
+      <div class={page === "chat" && ready ? "flex flex-col flex-1 min-h-0 p-3" : "flex flex-col flex-1 min-h-0 gap-3 p-3 overflow-y-scroll"}>
         {!ready ? (
           <div class="text-sm text-muted">Loading…</div>
         ) : page === "providers" ? (
