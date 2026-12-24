@@ -267,10 +267,12 @@ function argFits(prompt: string, name: string): void {
 export function cliPlan(provider: Provider, system: string, prompt: string, outputFile: string): CliPlan {
   const model = provider.model.trim();
   switch (provider.kind) {
-    case "claude":
+    case "claude": {
+      const [command = "claude", ...prefix] = programOf(provider);
       return {
-        command: "claude",
+        command,
         args: [
+          ...prefix,
           "-p",
           "--output-format",
           "text",
@@ -287,6 +289,7 @@ export function cliPlan(provider: Provider, system: string, prompt: string, outp
         outputFile: null,
         format: "text",
       };
+    }
     case "codex":
       return {
         command: "codex",
@@ -335,13 +338,15 @@ export function cliPlan(provider: Provider, system: string, prompt: string, outp
   }
 }
 
+export function programOf(provider: Provider): string[] {
+  if (provider.kind === "custom-cli" || (provider.kind === "claude" && provider.command.length > 0)) return [...provider.command];
+  return [KINDS[provider.kind].bin];
+}
+
 export function versionPlan(provider: Provider): { command: string; args: string[] } {
-  if (provider.kind === "custom-cli") {
-    const program = provider.command[0];
-    if (!program) throw new ProviderError("Enter the command to run for this provider.");
-    return { command: program, args: ["--version"] };
-  }
-  return { command: KINDS[provider.kind].bin, args: ["--version"] };
+  const [program, ...prefix] = programOf(provider);
+  if (!program) throw new ProviderError("Enter the command to run for this provider.");
+  return { command: program, args: [...(provider.kind === "claude" ? prefix : []), "--version"] };
 }
 
 function textOf(value: unknown): string | null {
@@ -397,7 +402,7 @@ export function exitProblem(name: string, exit: Exit, stderr: string, answered: 
 
 export function missingProblem(provider: Provider, error: string): string {
   if (/wasn't found on PATH|not found|No such file|ENOENT/i.test(error)) {
-    const program = provider.kind === "custom-cli" ? provider.command[0] ?? "The program" : KINDS[provider.kind].bin;
+    const program = programOf(provider)[0] || "The program";
     return `${program} isn't installed or isn't on your login PATH. ${KINDS[provider.kind].install}`;
   }
   return error;
