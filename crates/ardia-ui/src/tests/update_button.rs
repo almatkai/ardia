@@ -518,7 +518,7 @@ fn trailing_controls_stay_centered_in_the_top_strip(cx: &mut TestAppContext) {
                         );
                         browser.redraw(cx);
                         let case = format!("{platform:?} frame={frame} compact={compact}");
-                        check_strip_controls(&browser, cx, [true, downloads, update], &case);
+                        check_strip_controls(&browser, cx, [true, true, update], &case);
                     }
                 }
             }

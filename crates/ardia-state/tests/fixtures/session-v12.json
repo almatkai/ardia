@@ -968,6 +968,7 @@
   "unloadProfilesAfter": "15m",
   "unreadHiddenSites": [],
   "videoUpscaling": true,
+  "warnBeforeClosingEasel": true,
   "warnBeforeClosingLastTab": true,
   "warnBeforeClosingTabGroup": false,
   "warnBeforeClosingWindow": true,

@@ -208,7 +208,7 @@ def carries_hand_off(engine):
     return False
 
 
-def stage_runtime(output, app_lib, root, content_blocker=None, version=None, cli=None, update_verify=None, cpu=runtime_files.TARGET_CPU, allow_host_glibc=False):
+def stage_runtime(output, app_lib, root, content_blocker=None, version=None, cli=None, update_verify=None, cpu=runtime_files.TARGET_CPU, allow_host_glibc=False, easel=None):
     cpu = runtime_files.check_cpu(cpu)
     if version is not None:
         check_version(version)
@@ -268,6 +268,10 @@ def stage_runtime(output, app_lib, root, content_blocker=None, version=None, cli
         blocker = extensions / 'ublock'
         shutil.copytree(content_blocker, blocker, ignore=shutil.ignore_patterns('_metadata'))
         write_ublock_fingerprint(blocker, extensions / 'ublock.fingerprint')
+    if easel is not None:
+        if not (easel / 'manifest.json').is_file():
+            raise ValueError(f'no easel page at {easel}')
+        shutil.copytree(easel, runtime / 'Resources/Extensions/easel')
     launcher = root / 'bin/ardia'
     launcher.parent.mkdir()
     launcher.write_text('#!/usr/bin/env sh\nardia_bin_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$ardia_bin_dir/../lib/ardia/ardia-launch" "$@"\n')
@@ -357,9 +361,9 @@ def pack_staged(root, destination=None, version=None, deb=None, appimage=None, r
     return destination or outputs[0]
 
 
-def package(output, app_lib, destination=None, content_blocker=None, version=None, cli=None, deb=None, appimage=None, update_verify=None, rpm=None, flatpak=None, xz_level=None, fast=False, flatpak_repo=None, cpu=runtime_files.TARGET_CPU, allow_host_glibc=False):
+def package(output, app_lib, destination=None, content_blocker=None, version=None, cli=None, deb=None, appimage=None, update_verify=None, rpm=None, flatpak=None, xz_level=None, fast=False, flatpak_repo=None, cpu=runtime_files.TARGET_CPU, allow_host_glibc=False, easel=None):
     with tempfile.TemporaryDirectory(prefix='ardia-package-') as scratch:
-        root = stage_runtime(output, app_lib, pathlib.Path(scratch) / 'ardia', content_blocker, version, cli, update_verify, cpu=cpu, allow_host_glibc=allow_host_glibc)
+        root = stage_runtime(output, app_lib, pathlib.Path(scratch) / 'ardia', content_blocker, version, cli, update_verify, cpu=cpu, allow_host_glibc=allow_host_glibc, easel=easel)
         return pack_staged(root, destination, version, deb, appimage, rpm, flatpak, xz_level, fast, flatpak_repo, cpu=cpu)
 
 
@@ -407,6 +411,7 @@ def main():
     parser.add_argument('--fast', action='store_true', help='compress every format quickly (xz -0, dpkg-deb zstd -1, AppImage zstd -1, rpm zstd -1, uncompressed local Flatpak repo), for CI '
                                                             'packages that are tested and thrown away; release.sh never passes it')
     parser.add_argument('--content-blocker', type=pathlib.Path, help='prepared uBlock Origin directory from crates/ardia-app/resources/ubo.sh, bundled in lib/ardia/Resources/Extensions/ublock')
+    parser.add_argument('--easel', type=pathlib.Path, help='the easel page from scripts/build-easel.mjs, bundled in lib/ardia/Resources/Extensions/easel')
     parser.add_argument('--version', help='the Ardia version, written to lib/ardia/VERSION')
     parser.add_argument('--cli', type=pathlib.Path, help='the ardia-cli-<version>-linux-<cpu>.tar.gz to bundle in lib/ardia/cli (needs --version)')
     parser.add_argument('--deb', type=pathlib.Path, help='also build a .deb at this path (dpkg-deb and readelf; needs --version)')
@@ -438,6 +443,7 @@ def main():
     try:
         destination = args.destination.resolve() if args.destination else None
         blocker = args.content_blocker.resolve() if args.content_blocker else None
+        easel = args.easel.resolve() if args.easel else None
         cli = args.cli.resolve() if args.cli else None
         deb = args.deb.resolve() if args.deb else None
         appimage = args.appimage.resolve() if args.appimage else None
@@ -449,13 +455,13 @@ def main():
         flatpak_repo = args.flatpak_repo.resolve() if args.flatpak_repo else None
         if args.stage_only:
             print(stage_runtime(args.out.resolve(), args.app_lib.resolve(), args.stage_only.resolve(), blocker, args.version, cli, update_verify, cpu=args.cpu,
-                                allow_host_glibc=args.allow_host_glibc))
+                                allow_host_glibc=args.allow_host_glibc, easel=easel))
         elif args.from_stage:
             print(pack_staged(args.from_stage.resolve(), destination, args.version, deb, appimage, rpm, flatpak, args.xz_level, args.fast, flatpak_repo, cpu=args.cpu, ready_dir=args.ready_dir))
         else:
             print(package(args.out.resolve(), args.app_lib.resolve(), destination, blocker, args.version, cli, deb, appimage,
                           update_verify=update_verify, rpm=rpm, flatpak=flatpak, xz_level=args.xz_level, fast=args.fast,
-                          flatpak_repo=flatpak_repo, cpu=args.cpu, allow_host_glibc=args.allow_host_glibc))
+                          flatpak_repo=flatpak_repo, cpu=args.cpu, allow_host_glibc=args.allow_host_glibc, easel=easel))
     except (ValueError, OSError, json.JSONDecodeError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
 

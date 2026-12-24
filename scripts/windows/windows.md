@@ -27,6 +27,15 @@ Windows engine still builds (x64 on CI's engine workflows, ARM64 on `mini`, `spe
 keeps. `scripts/windows/engine/inputs` contains the icon and `EngineApi.h` used by the Windows build and engine key.
 `ardia-sync-vectors` keeps the legacy Windows wordlist as a test fixture.
 
+## Build it locally
+
+`scripts\windows\dev-build.ps1 -Run` builds this checkout into `target\windows-dev\Ardia` and starts it, so the
+Windows app comes from the same branch as the Mac one. It compiles `ardia-app-host` with the `ci-package` profile (no
+debug info, no LTO) and `CARGO_INCREMENTAL=0`, which keeps a cold `target` near 4.5 GB, and it keeps only the
+pinned engine in `target\windows-dev`. It needs Rust (the toolchain in `rust-toolchain.toml`) and the MSVC Build Tools;
+Git Bash adds uBlock Origin. Downloads resume over a flaky link (`fetch-engine.ps1 -Archive` takes an archive already
+on disk). `-Release` builds with ThinLTO, and `-TestBuild` marks the folder so a scratch `ARDIA_DATA_DIR` is honoured.
+
 ## Data from the 0.2.47 app (GPUI)
 
 The GPUI app opens the folder the 0.2.47 app used, `%LOCALAPPDATA%\Ardia` (`cli/windows.rs` `default_data_dir`), with the engine

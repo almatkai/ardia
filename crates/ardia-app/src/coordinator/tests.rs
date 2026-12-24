@@ -1387,6 +1387,7 @@ fn answering_an_ordinary_quit_warning_after_a_joined_system_quit_ended_frees_sub
 
     let confirm = || crate::close_warnings::WarningAnswer {
         confirmed: true,
+        alternative: false,
         suppressed: false,
         dismissed: false,
     };

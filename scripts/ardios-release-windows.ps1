@@ -207,9 +207,14 @@ if (-not $UboDir) {
   if ($code -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $UboDir "manifest.json"))) { throw "uBlock Origin didn't vendor" }
 }
 
+Say "Easel page"
+$easel = Join-Path $work "easel"
+$code = Invoke-Native { & node (Join-Path $root "scripts/build-easel.mjs") --out $easel 2>&1 | Out-Host }
+if ($code -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $easel "manifest.json"))) { throw "the easel page didn't build" }
+
 Say "Assemble"
 $app = Join-Path $dist "app"
-& (Join-Path $windows "assemble-gpui.ps1") -Engine $Engine -AppDll $appDll -UboDir $UboDir -UpdateVerify $verify -Out $app -Shippable -Version $version -Build $build
+& (Join-Path $windows "assemble-gpui.ps1") -Engine $Engine -AppDll $appDll -UboDir $UboDir -EaselDir $easel -UpdateVerify $verify -Out $app -Shippable -Version $version -Build $build
 Copy-Item -LiteralPath $publicPem -Destination (Join-Path $app "windows-update.pem") -Force
 
 Say "Installer"

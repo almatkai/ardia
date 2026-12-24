@@ -40,6 +40,9 @@ pub enum PeopleMsg {
     CreatePerson,
     CreatePersonIn(ProfileId),
     CreateSpace(String),
+    CreateFirstSpace {
+        then_tour: Option<TourAfter>,
+    },
     CreateProfileMovingTabs(Vec<ardia_state::TabId>),
     Rename(ProfileId),
     RenamePerson(String),
@@ -60,6 +63,19 @@ enum CreateKind {
     Person,
     PersonIn(ProfileId),
     Space(String),
+    FirstSpace(ProfileId),
+}
+
+impl CreateKind {
+    fn page(&self) -> create_page::PageKind {
+        match self {
+            CreateKind::Space(_) => create_page::PageKind::Space,
+            CreateKind::FirstSpace(_) => create_page::PageKind::FirstSpace,
+            CreateKind::Legacy | CreateKind::Person | CreateKind::PersonIn(_) => {
+                create_page::PageKind::Person
+            }
+        }
+    }
 }
 
 struct CreateSheet {
@@ -97,6 +113,42 @@ pub struct PeopleLayer {
     filter: Option<FilterSheet>,
     picker: Option<Picker>,
     opener: Option<gpui::FocusHandle>,
+    tour_after_first_space: Option<TourAfter>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TourAfter(pub Option<String>);
+
+#[derive(Default)]
+pub struct FirstSpaceRequest(Option<(WindowId, Option<TourAfter>)>);
+
+impl gpui::Global for FirstSpaceRequest {}
+
+pub fn request_first_space(window: WindowId, then_tour: Option<TourAfter>, cx: &mut gpui::App) {
+    cx.set_global(FirstSpaceRequest(Some((window, then_tour))));
+}
+
+pub fn take_first_space_request(
+    window: &WindowId,
+    cx: &mut gpui::App,
+) -> Option<Option<TourAfter>> {
+    let pending = cx.try_global::<FirstSpaceRequest>()?.0.as_ref()?;
+    if &pending.0 != window {
+        return None;
+    }
+    cx.global_mut::<FirstSpaceRequest>()
+        .0
+        .take()
+        .map(|(_, then_tour)| then_tour)
+}
+
+pub fn first_space_starter(state: &ardia_state::BrowserState) -> Option<ProfileId> {
+    let [only] = state.profile_order.as_slice() else {
+        return None;
+    };
+    let profile = state.profile(only.as_str())?;
+    let starter = ardia_state::profiles::Profile::default_profile();
+    (profile.name == starter.name && profile.icon.is_none()).then(|| only.clone())
 }
 
 pub fn picker_actions(place: ProfilePlace, current: Option<&str>) -> Vec<PickerAction> {
@@ -122,7 +174,14 @@ impl PeopleLayer {
             filter: None,
             picker: None,
             opener: None,
+            tour_after_first_space: None,
         }
+    }
+
+    fn requires_first_space(&self) -> bool {
+        self.create
+            .as_ref()
+            .is_some_and(|sheet| !sheet.kind.page().cancellable())
     }
 
     fn remember_opener(&mut self, window: &Window, cx: &gpui::App) {
@@ -176,6 +235,9 @@ impl PeopleLayer {
             PeopleMsg::CreateSpace(person) => {
                 self.open_named(CreateKind::Space(person), window, cx)
             }
+            PeopleMsg::CreateFirstSpace { then_tour } => {
+                self.open_first_space(then_tour, window, cx)
+            }
             PeopleMsg::CreateProfileMovingTabs(tabs) => self.open_create(tabs, window, cx),
             PeopleMsg::Rename(profile) => self.open_rename(profile, window, cx),
             PeopleMsg::RenamePerson(key) => {
@@ -206,6 +268,11 @@ impl PeopleLayer {
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        if self.requires_first_space() {
+            self.picker = None;
+            cx.notify();
+            return;
+        }
         if crate::sidebar::create_slide::cancel(self.window_id.as_str(), None, cx.reduce_motion()) {
             self.picker = None;
             cx.notify();
@@ -247,11 +314,7 @@ impl PeopleLayer {
         let Some(sheet) = self.create.as_ref() else {
             return div().into_any_element();
         };
-        let kind = if matches!(sheet.kind, CreateKind::Space(_)) {
-            create_page::PageKind::Space
-        } else {
-            create_page::PageKind::Person
-        };
+        let kind = sheet.kind.page();
         let state = self.host.store().snapshot();
         let draft = crate::sidebar::create_slide::draft_state(
             &state,
@@ -338,12 +401,19 @@ impl PeopleLayer {
         }
         self.open_create(Vec::new(), window, cx);
         if let Some(sheet) = self.create.as_mut() {
-            let (page, person) = match &kind {
-                CreateKind::Space(person) => (create_page::PageKind::Space, Some(person.clone())),
-                _ => (create_page::PageKind::Person, None),
+            let page = kind.page();
+            let person = match &kind {
+                CreateKind::Space(person) => Some(person.clone()),
+                _ => None,
             };
             sheet.form.person =
                 person.or_else(|| create_page::default_person(&state, self.window_id.as_str()));
+            if let CreateKind::FirstSpace(starter) = &kind
+                && let Some(profile) = state.profile(starter.as_str())
+                && let ardia_state::profiles::ColorChoice::Preset(color) = &profile.color
+            {
+                sheet.form.color = *color;
+            }
             let placeholder = create_page::copy(page).placeholder;
             sheet
                 .input
@@ -360,11 +430,64 @@ impl PeopleLayer {
                 self.window_id.as_str(),
                 browser.profile_id.clone(),
                 matches!(sheet.kind, CreateKind::Person | CreateKind::PersonIn(_)),
+                !sheet.kind.page().cancellable(),
                 sheet.form.color,
                 ardia_state::people::space_order(&state, &browser.profile_id),
                 cx,
             );
         }
+    }
+
+    fn open_first_space(
+        &mut self,
+        then_tour: Option<TourAfter>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.host.store().snapshot();
+        let Some(starter) = first_space_starter(&state) else {
+            if let Some(TourAfter(keys)) = then_tour {
+                crate::onboarding::tour::start(self.window_id.clone(), keys, cx);
+            }
+            return;
+        };
+        self.tour_after_first_space = then_tour;
+        self.open_named(CreateKind::FirstSpace(starter), window, cx);
+    }
+
+    fn submit_first_space(
+        &mut self,
+        sheet: CreateSheet,
+        starter: ProfileId,
+        typed: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let name = typed.trim();
+        if name.is_empty() {
+            self.create = Some(sheet);
+            cx.notify();
+            return;
+        }
+        ardia_telemetry::counts::count("first_spaces_created");
+        self.host.dispatch(Action::UpdateProfile {
+            profile: starter.clone(),
+            patch: ProfilePatch {
+                name: Some(name.to_owned()),
+                color: Some(sheet.form.color),
+                icon: Some(sheet.form.icon.clone()),
+                theme: sheet.form.draft().theme().map(Some),
+                ..ProfilePatch::default()
+            },
+        });
+        if crate::sidebar::create_slide::active(self.window_id.as_str()) {
+            crate::sidebar::create_slide::commit(self.window_id.as_str(), &starter);
+            crate::sidebar::create_slide::land(self.window_id.as_str(), &starter, 0);
+        }
+        self.picker = None;
+        if let Some(TourAfter(keys)) = self.tour_after_first_space.take() {
+            crate::onboarding::tour::start(self.window_id.clone(), keys, cx);
+        }
+        cx.notify();
     }
 
     fn delete_space(&mut self, space: ProfileId, window: &mut Window, cx: &mut Context<Self>) {
@@ -528,6 +651,11 @@ impl PeopleLayer {
             return;
         };
         let typed = sheet.input.read(cx).text().to_owned();
+        if let CreateKind::FirstSpace(starter) = &sheet.kind {
+            let starter = starter.clone();
+            self.submit_first_space(sheet, starter, &typed, cx);
+            return;
+        }
         let state = self.host.store().snapshot();
         let action = match &sheet.kind {
             CreateKind::Legacy => Action::CreateProfile {
@@ -538,6 +666,10 @@ impl PeopleLayer {
             CreateKind::Person | CreateKind::PersonIn(_) | CreateKind::Space(_)
                 if typed.trim().is_empty() =>
             {
+                self.create = Some(sheet);
+                return;
+            }
+            CreateKind::FirstSpace(_) => {
                 self.create = Some(sheet);
                 return;
             }
@@ -915,10 +1047,7 @@ impl PeopleLayer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if !matches!(sheet.kind, CreateKind::Legacy) {
-            let kind = match sheet.kind {
-                CreateKind::Space(_) => create_page::PageKind::Space,
-                _ => create_page::PageKind::Person,
-            };
+            let kind = sheet.kind.page();
             let state = self.host.store().snapshot();
             let sidebar = state.sidebar_width(None);
             return create_page::render(

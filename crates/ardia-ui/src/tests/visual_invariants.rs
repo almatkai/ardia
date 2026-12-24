@@ -633,7 +633,9 @@ fn add_switcher_icons(host: &MockUiHost, names: &[&str]) {
 }
 
 #[gpui::test]
-fn profile_icons_stay_put_when_only_one_profile_has_downloads(cx: &mut TestAppContext) {
+fn profile_icons_and_the_library_button_stay_put_whichever_profile_has_downloads(
+    cx: &mut TestAppContext,
+) {
     let browser = Browser::open_with(cx, |host| {
         seed_downloads_for_all_profiles(host);
         add_switcher_icons(host, &["Work", "Home", "Gym", "Music", "Travel"]);
@@ -662,7 +664,7 @@ fn profile_icons_stay_put_when_only_one_profile_has_downloads(cx: &mut TestAppCo
     }
     browser.click(cx, dot_selector(&order[1]));
     assert_eq!(browser.profile(), order[1]);
-    assert!(browser.bounds(cx, "downloads-button").is_none());
+    assert_eq!(browser.drawn(cx, "downloads-button"), downloads);
     assert_eq!(cells(cx), original);
 
     browser.act(cx, Action::ClearDownloads { window: None });
@@ -754,20 +756,13 @@ fn chrome_surfaces_and_narrow_sidebar_never_overflow_or_clip(cx: &mut TestAppCon
                     violations.push(err);
                 }
 
-                let downloads_in_footer = placement == "sidebar";
-                let side_room = if downloads_in_footer {
-                    crate::sidebar::footer::side_room_beside_downloads()
-                } else {
-                    ardia_theme::layout::sidebar::INSET
-                };
+                let side_room = crate::sidebar::footer::side_room_beside_downloads();
                 let spaces = inactive_widths.len() + 1;
                 let room = if crate::sidebar::footer::create_fits(sidebar_w, side_room, spaces, 1.0)
                 {
-                    sidebar_w - side_room - crate::sidebar::footer::side_room_beside_downloads()
-                } else if downloads_in_footer {
-                    sidebar_w - crate::sidebar::footer::side_room_beside_downloads()
+                    sidebar_w - 2.0 * side_room
                 } else {
-                    sidebar_w - 2.0 * ardia_theme::layout::sidebar::INSET
+                    sidebar_w - side_room
                 };
                 if let Err(err) = check_active_switcher_icon(
                     f32::from(active_bounds.size.width),
@@ -789,9 +784,7 @@ fn chrome_surfaces_and_narrow_sidebar_never_overflow_or_clip(cx: &mut TestAppCon
                 ) {
                     violations.push(err);
                 }
-                if downloads_in_footer {
-                    footer_items.push(("downloads-button", dl));
-                }
+                footer_items.push(("downloads-button", dl));
 
                 if let Err(err) = check_non_overlapping_row(&footer_items) {
                     violations.push(format!("sidebar-{sidebar_w}-{placement}/footer: {err}"));

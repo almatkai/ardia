@@ -1603,10 +1603,18 @@ pub struct Confirmation {
 pub struct ConfirmationPrompt<'a> {
     pub level: gpui::PromptLevel,
     pub detail: Option<&'a str>,
-    pub buttons: [gpui::PromptButton; 2],
+    pub buttons: Vec<gpui::PromptButton>,
 }
 
 impl ConfirmationPrompt<'_> {
+    pub fn offering(mut self, alternative: Option<&str>) -> Self {
+        if let Some(alternative) = alternative {
+            self.buttons
+                .insert(1, gpui::PromptButton::new(alternative.to_owned()));
+        }
+        self
+    }
+
     pub fn show(&self, window: &mut Window, cx: &mut App, title: &str) -> oneshot::Receiver<usize> {
         window.prompt(self.level, title, self.detail, &self.buttons, cx)
     }
@@ -1625,7 +1633,7 @@ pub fn confirmation_prompt<'a>(
             gpui::PromptLevel::Warning
         },
         detail: (!message.is_empty()).then_some(message),
-        buttons: [
+        buttons: vec![
             gpui::PromptButton::ok(confirm.to_owned()),
             gpui::PromptButton::cancel(cancel.to_owned()),
         ],

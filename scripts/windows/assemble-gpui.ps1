@@ -4,6 +4,7 @@ param(
   [Parameter(Mandatory = $true)][string]$Out,
   [string]$UpdateVerify = "",
   [string]$UboDir = "",
+  [string]$EaselDir = "",
   [switch]$TestBuild,
   [switch]$Shippable,
   [string]$LauncherName = "",
@@ -85,6 +86,10 @@ $uboSource = $null
 if ($UboDir) {
   $uboSource = Resolve-Folder $UboDir "uBlock Origin" "manifest.json"
 }
+$easelSource = $null
+if ($EaselDir) {
+  $easelSource = Resolve-Folder $EaselDir "The easel page" "manifest.json"
+}
 
 if (Test-Path -LiteralPath $Out) {
   if (Get-ChildItem -LiteralPath $Out -Force | Select-Object -First 1) { throw "'$Out' is not empty" }
@@ -116,6 +121,12 @@ if ($uboSource) {
   if (Test-Path -LiteralPath $uboSettings -PathType Container) {
     Copy-Item -LiteralPath $uboSettings -Destination (Join-Path $extensionsDir "ublock-lite-settings") -Recurse
   }
+}
+
+if ($easelSource) {
+  $extensionsDir = Join-Path $outRoot "Resources\Extensions"
+  New-Item -ItemType Directory -Path $extensionsDir -Force | Out-Null
+  Copy-Item -LiteralPath $easelSource -Destination (Join-Path $extensionsDir "easel") -Recurse
 }
 
 $launcherPath = Join-Path $outRoot $LauncherName

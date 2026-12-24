@@ -459,6 +459,7 @@ pub const ASK_BEFORE: Options = &[
         "Closing the last tab in a profile",
     ),
     ("warnBeforeClosingTabGroup", "Closing a tab group"),
+    ("warnBeforeClosingEasel", "Closing an Easel"),
     (
         "warnBeforeMovingTabsToProfile",
         "Moving tabs to another profile",
@@ -553,7 +554,7 @@ const SWITCHER_ORDERS: Cards = &[
     ),
     ("inOrder", "In order", "Down the tab list, like Chrome."),
 ];
-const SWITCHER_PROFILES: Options = &[("current", "Current profile"), ("all", "All profiles")];
+const SWITCHER_PROFILES: Options = &[("current", "Current space"), ("all", "All spaces")];
 const SWITCHER_VIEWS: Cards = &[
     ("thumbnails", "Page previews", "A row of page pictures."),
     (
@@ -1007,8 +1008,8 @@ pub const ROWS: &[Row] = &[
         .says("Your most recent tabs first, or the next tab down the list.")
         .keys("ctrl tab control tab alt tab tab switcher switch tabs switching tabs recent tabs recently used last tab previous tab next tab cycle tabs mru in order order tabbing arc dia chrome"),
     row("tabs.tabSwitcherProfiles", Tabs, "Switching tabs", "Recent tabs come from", Popup("tabSwitcherProfiles", SWITCHER_PROFILES))
-        .says("Only this profile's tabs, or tabs from every profile in this window.")
-        .keys("ctrl tab control tab tab switcher recent tabs recently used across profiles every profile all profiles current profile other profiles spaces mru")
+        .says("Only this space's tabs, or tabs from every space in this window.")
+        .keys("ctrl tab control tab tab switcher recent tabs recently used across spaces every space all spaces current space other spaces profiles mru")
         .when(When::RecentTabs, "Choose Recent tabs to use this"),
     row("tabs.tabSwitcherView", Tabs, "Switching tabs", "Tab switcher shows", CardChoice("tabSwitcherView", SWITCHER_VIEWS))
         .says("Page previews, a compact list of titles, or nothing at all while you switch.")

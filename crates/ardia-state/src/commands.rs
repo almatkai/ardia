@@ -81,6 +81,8 @@ string_enum!(Command {
     ToggleAdaptiveDarkMode = "toggleAdaptiveDarkMode",
     ToggleAdaptiveDarkModeForSite = "toggleAdaptiveDarkModeForSite",
     EditBoost = "editBoost",
+    NewEasel = "newEasel",
+    ShowEasels = "showEasels",
     Downloads = "downloads",
     MergeAllWindows = "mergeAllWindows",
     SwitchProfile = "switchProfile",
@@ -658,6 +660,13 @@ pub const COMMANDS: &[CommandSpec] = &[
         .symbol("wand.and.stars")
         .keys(&["⌥⇧⌘B"])
         .page(),
+    spec(Command::NewEasel, "New Easel")
+        .symbol("paintbrush")
+        .window_off(),
+    spec(Command::ShowEasels, "Show Easels")
+        .bar("Easels")
+        .symbol("paintbrush")
+        .window_off(),
     spec(Command::Downloads, "Downloads")
         .symbol("arrow.down.circle")
         .keys(&["⇧⌘J", "⌥⌘L"])

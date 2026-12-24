@@ -4396,7 +4396,7 @@ pub fn tab_strip(c: &Chrome, rect: Rect) -> AnyElement {
     let (downloads, presence_running) = crate::sidebar::header_room::downloads_presence(
         &c.window.id,
         crate::sidebar::header_room::DownloadsHome::Strip,
-        crate::sidebar::header::has_downloads(c),
+        crate::sidebar::header::downloads_button_shown(c),
         strip_still(),
     );
     let fit = if rect.w < STRIP_LABEL_FROM {

@@ -121,6 +121,8 @@ const AUTOMATION: &[(&str, Decision)] = &[
     ("toggleAdaptiveDarkMode", Decision::Run),
     ("toggleAdaptiveDarkModeForSite", Decision::Run),
     ("editBoost", Decision::Run),
+    ("newEasel", Decision::Run),
+    ("showEasels", Decision::Run),
     ("downloads", Decision::Run),
     ("mergeAllWindows", Decision::Run),
     ("switchProfile", Decision::NeedsArgument),

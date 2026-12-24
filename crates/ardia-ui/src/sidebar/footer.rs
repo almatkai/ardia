@@ -16,8 +16,8 @@ use crate::msg::{MenuTarget, Msg};
 use crate::popovers::downloads::ButtonSpot;
 use crate::primitives::controls::EmptyDrag;
 use crate::sidebar::header::{
-    DOWNLOADS_SIZE, downloads_button, downloads_in_footer, footer_downloads_inset, has_downloads,
-    reserve_downloads_space, window_drag,
+    DOWNLOADS_SIZE, downloads_button, downloads_button_shown, downloads_in_footer,
+    footer_downloads_inset, window_drag,
 };
 use crate::sidebar::pager::with_pager;
 use crate::sidebar::update_button;
@@ -402,7 +402,7 @@ pub fn footer_side_room(c: &Chrome) -> f32 {
 }
 
 fn footer_side_room_for(c: &Chrome, fit: update_button::Fit) -> f32 {
-    let downloads = downloads_in_footer(c) && reserve_downloads_space(c);
+    let downloads = downloads_in_footer(c) && downloads_button_shown(c);
     let update = if in_footer_update(c) {
         update_button::slot(c, fit)
     } else {
@@ -824,7 +824,7 @@ fn bottom_field_band(c: &Chrome) -> f32 {
 
 fn dots_band(c: &Chrome) -> f32 {
     if dots_shown(c)
-        || (has_downloads(c) && downloads_in_footer(c))
+        || (downloads_button_shown(c) && downloads_in_footer(c))
         || in_footer_update(c)
         || create_shown(c)
     {
@@ -883,7 +883,7 @@ fn stock_footer(c: &Chrome, position: f32) -> Option<AnyElement> {
     if height <= 0.0 {
         return None;
     }
-    let footer_downloads = has_downloads(c) && downloads_in_footer(c);
+    let footer_downloads = downloads_button_shown(c) && downloads_in_footer(c);
     let footer_update = in_footer_update(c);
     let side_room = footer_side_room(c);
     let emit = c.emit.clone();
