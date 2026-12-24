@@ -60,6 +60,7 @@ pub fn entry(bytes: &[u8], legacy: Option<LegacySpec>) -> PinEntry {
         example: None,
         legacy_install: legacy,
         v3: true,
+        installs_off: false,
     }
 }
 
@@ -1093,4 +1094,80 @@ fn a_start_refused_by_safe_mode_leaves_no_lasting_start_failure() {
         "Safe Mode refusing a start isn't the plugin's failure: {failures:?}"
     );
     app.retire_plugins_v3();
+}
+
+fn agent_archive() -> Vec<u8> {
+    let manifest =
+        r#"{"manifest":3,"id":"agent","name":"Agent","version":"0.1.0","main":"main.ts"}"#;
+    gz(&tar(&[
+        Entry {
+            path: "agent/",
+            body: b"",
+            mode: 0o755,
+            kind: b'5',
+        },
+        file("agent/plugin.json", manifest.as_bytes()),
+        file("agent/main.ts", b"export {};"),
+    ]))
+}
+
+fn agent_entry(bytes: &[u8], installs_off: bool) -> PinEntry {
+    PinEntry {
+        v3: true,
+        installs_off,
+        version: "0.1.0".into(),
+        ..pin_entry("agent", bytes)
+    }
+}
+
+#[test]
+fn a_fresh_install_turns_on_unless_its_entry_says_installs_off() {
+    let bench = bench();
+    let bytes = agent_archive();
+    let mut catalog = bench.manager.official_catalog();
+    catalog.retain(|entry| entry.name == "cli");
+    catalog.push(agent_entry(&bytes, true));
+    bench.manager.set_official_catalog(catalog);
+    assert!(bench.manager.turns_on_after_install("cli", true));
+    assert!(!bench.manager.turns_on_after_install("agent", true));
+    assert!(!bench.manager.turns_on_after_install("cli", false));
+    assert!(!bench.manager.turns_on_after_install("missing", true));
+}
+
+#[test]
+fn an_installs_off_plugin_installs_and_stays_off_until_turned_on() {
+    let bench = bench();
+    let bytes = agent_archive();
+    bench
+        .manager
+        .set_official_catalog(vec![agent_entry(&bytes, true)]);
+    bench
+        .manager
+        .set_official_transport(Some(Arc::new(Served(bytes))));
+    let deliver = |fresh: bool| {
+        let turn_on = bench.manager.turns_on_after_install("agent", fresh);
+        futures::executor::block_on(crate::plugins::v3::deliver_official_in_background(
+            &bench.manager,
+            "agent",
+            turn_on,
+        ))
+        .expect("the delivery answers")
+    };
+    assert_eq!(deliver(true), Ok(false));
+    assert!(bench.manager.official_receipt("agent").is_some());
+    let enabled = || {
+        bench
+            .manager
+            .official_detail("agent")
+            .expect("a detail for the installed plugin")
+            .enabled
+    };
+    assert!(
+        !enabled(),
+        "a fresh install of an installsOff plugin stays off"
+    );
+    assert!(bench.manager.turn_on_installed_official("agent", None));
+    assert!(enabled());
+    assert_eq!(deliver(false), Ok(false));
+    assert!(enabled(), "delivering it again keeps the owner's choice");
 }

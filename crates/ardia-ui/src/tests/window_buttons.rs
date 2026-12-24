@@ -86,6 +86,81 @@ impl Row<'_> {
     }
 }
 
+struct DrawnAsWindows;
+
+impl DrawnAsWindows {
+    fn on() -> DrawnAsWindows {
+        draw_as(Some(Platform::Windows));
+        DrawnAsWindows
+    }
+}
+
+impl Drop for DrawnAsWindows {
+    fn drop(&mut self) {
+        draw_as(None);
+        crate::sidebar::motion_clock::run_freely();
+    }
+}
+
+#[gpui::test]
+fn windows_sidebar_top_row_reads_like_the_mac(cx: &mut TestAppContext) {
+    let _windows = DrawnAsWindows::on();
+    let browser = Browser::open(cx);
+    browser.new_tab(cx, "https://example.com/");
+    set(&browser, cx, "addressBar", "sidebar");
+    browser.patch(cx, SettingsPatch::new().set("sidebarWidth", 325.0));
+    browser.redraw(cx);
+    let row = Row {
+        browser: &browser,
+        case: "windows, address in the sidebar".into(),
+    };
+    row.absent(cx, &CAPTIONS);
+    row.absent(cx, &["app-menu"]);
+    row.left_to_right(
+        cx,
+        &[
+            LIGHTS[0],
+            LIGHTS[1],
+            LIGHTS[2],
+            "arc-sidebar-toggle",
+            NAV[0],
+            NAV[1],
+            NAV[2],
+        ],
+    );
+    assert_eq!(
+        LIGHTS.map(|light| row.at(cx, light).center().x),
+        [25.0, 48.0, 71.0].map(gpui::px)
+    );
+
+    browser.patch(cx, SettingsPatch::new().set("minimalismMode", true));
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "sidebar-create").is_none());
+    row.at(cx, "app-menu");
+}
+
+#[gpui::test]
+fn windows_keeps_the_lights_and_the_menu_in_every_layout(cx: &mut TestAppContext) {
+    let _windows = DrawnAsWindows::on();
+    let browser = Browser::open(cx);
+    browser.new_tab(cx, "https://example.com/");
+    for layout in ["sidebar", "top"] {
+        set(&browser, cx, "tabLayout", layout);
+        let row = Row {
+            browser: &browser,
+            case: format!("windows, tabs {layout}"),
+        };
+        row.absent(cx, &CAPTIONS);
+        row.left_to_right(cx, &LIGHTS);
+        if layout == "sidebar" {
+            row.absent(cx, &["app-menu"]);
+            row.at(cx, "sidebar-create");
+        } else {
+            row.left_to_right(cx, &[LIGHTS[2], "app-menu"]);
+        }
+    }
+}
+
 fn middle(browser: &Browser, cx: &mut TestAppContext) -> Pixels {
     browser.update(cx, |_, window, _| window.viewport_size().width / 2.0)
 }

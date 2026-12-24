@@ -51,6 +51,7 @@ over a config folder with the same id. The id must equal the folder name.
 
 `process`, `fs` and `net` take `true` or a list of what they use (shown under **What it gets**). The rest are
 `true`/`false`. `storage` and `theme` are always available. A plugin needs `main`, a dock or a slot.
+A dock with `"hidden": true` starts hidden: its rail stays away until the plugin shows it.
 
 ## Plugin settings and grants
 
@@ -59,7 +60,13 @@ switch. Its page's **What it gets** lists everything it declares, grouped by bla
 (Subprocesses, Filesystem, Network, CDP DevTools, Engine & Browser State, Browser & Tabs, Chrome &
 Window Overrides, Extensions & Page Scripts, WebView Origins, Secrets & Clipboard, plus Private
 Windows and, for Command Line, Ardia control), and is never empty: a plugin that declares nothing
-says it has no special access. Installing an official plugin turns it on.
+says it has no special access. Installing an official plugin turns it on, unless its catalog entry
+says `"installsOff": true`: then it installs off and waits for the owner to turn it on. Onboarding's plugin step doesn't offer an `installsOff` plugin; it lives in Settings › Plugins.
+
+Ardios builds also read their own first-party catalog, `apps/browser/ardios-plugins.json`, with the
+same schema, pinned to releases of `almatkai/ardia`. Its entries show beside the official ones, and
+an upstream entry always wins a name. A plugin with no programs ships one archive for every computer
+under the `any` artifact key; a platform's own archive wins over it.
 
 Official plugins follow Ardia's pinned catalog (`apps/browser/official-plugins.json`). When Ardia
 launches with a newer pin for an official plugin you installed, it updates it in the background:
@@ -104,7 +111,7 @@ stays off, and Ardia never installs it for you.
 
 | Module | What it does |
 | --- | --- |
-| `ardia/process` | `spawn(command, args, { cwd, env, pty, cols, rows })`, `write`, `closeStdin`, `kill`, `resize`, `list`; events `output`, `exit`. Login `PATH`. Process groups + watchdog (macOS, Linux; plus `PR_SET_PDEATHSIG` on Linux), `KILL_ON_JOB_CLOSE` job objects (Windows). PTY on macOS and Linux. |
+| `ardia/process` | `spawn(command, args, { cwd, env, pty, cols, rows })`, `write`, `closeStdin`, `kill`, `resize`, `list`; events `output`, `exit`. Login `PATH`. Process groups + watchdog (macOS, Linux; plus `PR_SET_PDEATHSIG` on Linux), `KILL_ON_JOB_CLOSE` job objects (Windows). PTY everywhere: a pseudoterminal on macOS and Linux, ConPTY on Windows, where batch files (`.cmd`, `.bat`) start through `cmd.exe` with their arguments escaped. |
 | `ardia/fs` | `pickFile`, `saveFile`, `printFile`, `paths`, `readText`, `readBase64`, `writeText`, `writeBase64`, `stat`, `exists`, `readDir`, `mkdir`, `remove`, `rename`, `watch`/`unwatch` (event `changed`). Relative paths resolve inside the plugin's storage folder; absolute and `~` paths run with the user's account access directly. |
 | `ardia/net` | `fetchToFile`, streaming `fetch` (events `chunk`, `end`), `websocket` (events `message`, `closed`), `connect` to TCP or Unix sockets (events `data`, `closed`), `send`, `close`. |
 | `ardia/storage` | Per-profile (validated against existing browser profiles) or global KV (`get`, `set`, `remove`, `keys`, `clear`, up to 64 MB per store) plus private file and append-log APIs (`readFile`, `writeFile`, `append`, `listFiles`, `removeFile`, `path`, up to 256 MB per scope, 512 MB total per plugin) under `<data>/PluginStorage/<id>/` with private permissions. When a profile is deleted, Ardia automatically wipes `<data>/PluginStorage/<id>/profiles/<profile>/` for every plugin. Local-only and excluded from Ardia Sync by default. |
@@ -118,7 +125,7 @@ stays off, and Ardia never installs it for you.
 | `ardia/cdp` | `attach(tabId)`, `send`, `detach`; events `event`, `detached`. |
 | `ardia/theme` | `current`, `isDark`; event `changed`. |
 | `ardia/shortcuts` | `register(command, keys, { when })`, `unregister`; event `fired`. Chords must start with Cmd, Ctrl, Alt or a function key. |
-| `ardia/chrome` | `slots`, `registerSlot`, `registerDock`, `unregister`, `commands`, `notify`; event `command`. |
+| `ardia/chrome` | `slots`, `registerSlot`, `registerDock` (`hidden?: boolean`), `unregister`, `showDock` / `hideDock` / `toggleDock` / `dockShown(id, { windowId? })` for its own dock panels (each resolves to whether the panel is in front: shown, selected on its rail and not collapsed; `toggleDock` brings a panel that isn't in front forward and hides one that is; per window, the focused one by default; hiding one panel leaves the others on that edge), `commands`, `notify`; event `command`. |
 
 ## Document files
 
@@ -321,6 +328,8 @@ sidebar drops. OS menus and system gestures remain under platform control.
 - `setTimeout`, `clearTimeout`, `setInterval`, `clearInterval`, `requestAnimationFrame`,
   `cancelAnimationFrame`, and `performance.now()` are built into the JS runtime and wake the worker
   thread cleanly without polling when idle.
+- The runtime is QuickJS, not a browser: there is no `URL` global, so parse URLs by hand (the
+  Agent's `src/url.ts`). Node tests have `URL`, so a plugin's tests must run its URL code without it.
 - `<img src="..." />` accepts bundled relative paths, `data:<mime>;base64,...` inline images up to
   4 MiB (`image/png`, `image/jpeg`, `image/jpg`, `image/webp`, `image/gif`, `image/svg+xml`,
   `image/bmp`, `image/x-icon`, `image/vnd.microsoft.icon`, `image/ico`), `http(s)://` URLs (gated

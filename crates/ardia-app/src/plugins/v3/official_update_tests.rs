@@ -118,6 +118,7 @@ pub(super) fn update_shown(manager: &Manager, name: &str) -> Option<String> {
         version: None,
         update: None,
         example: None,
+        installs_off: false,
     }];
     manager.show_officials(&mut shown);
     shown.remove(0).update

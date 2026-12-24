@@ -647,7 +647,13 @@ fn block(block: &Block, text: Hsla, muted: Hsla, code: Hsla, depth: usize) -> An
                     .text_size(px(crate::primitives::tokens::type_size::body()))
                     .text_color(text)
                     .child(div().text_color(muted).child(SharedString::from(marker)))
-                    .child(spans_text(&item.spans))
+                    .child(
+                        div()
+                            .debug_selector(|| "shell-markdown-item".to_owned())
+                            .flex_1()
+                            .min_w_0()
+                            .child(spans_text(&item.spans)),
+                    )
             }))
             .into_any_element(),
         Block::Quote(blocks) if depth < 4 => div()

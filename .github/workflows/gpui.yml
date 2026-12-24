@@ -63,10 +63,12 @@ on:
       - "engine/ardiacore-desktop/src/ardia/desktop/renderer/favicon_links.js"
       - "engine/patches/build/env.sh"
       - "apps/browser/official-plugins.json"
+      - "apps/browser/ardios-plugins.json"
       - "packages/core/src/tlds.ts"
       - "packages/core/src/bangList.json"
       - "extras/plugins/opencode-sidechat/plugin.json"
       - "extras/plugins/zen-tiling-shell/plugin.json"
+      - "extras/plugins/agent/**"
       - ".github/workflows/gpui.yml"
       - "!crates/ardia-mobile/**"
       - "!crates/ardia-mobile-store/**"
@@ -634,6 +636,7 @@ jobs:
             /third_party/gpui/gpui_linux/src/linux/test-fonts.conf
             /extras/plugins/kitchen-sink/
             /extras/plugins/opencode-sidechat/
+            /extras/plugins/agent/
             /extras/plugins/zen-tiling-shell/
             /packages/ardiacore/ios/page_script.js
             /packages/import/fixtures/
@@ -1454,6 +1457,7 @@ jobs:
             /packages/core/src/tlds.ts
             /packages/core/src/bangList.json
             /apps/browser/official-plugins.json
+            /apps/browser/ardios-plugins.json
             /extras/plugins/opencode-sidechat/plugin.json
             /extras/plugins/zen-tiling-shell/plugin.json
             /engine/chromium/src/chrome/browser/ardia/**/*.cc
@@ -1595,6 +1599,7 @@ jobs:
             /third_party/gpui/gpui_windows/
             /extras/plugins/kitchen-sink/
             /extras/plugins/opencode-sidechat/
+            /extras/plugins/agent/
             /extras/plugins/zen-tiling-shell/
             /packages/ardiacore/ios/page_script.js
             /packages/import/fixtures/

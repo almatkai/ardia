@@ -261,6 +261,7 @@ impl AppCoordinator {
             self.spawn(async move {
                 shown.await;
             });
+            self.show_space_behind(&tab);
         }
     }
 

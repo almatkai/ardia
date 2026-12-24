@@ -778,7 +778,21 @@ impl OnboardingWindowView {
 
     fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let tour = self.leaving.is_some_and(|(_, tour)| tour);
-        if tour && let Some(target) = self.target.clone() {
+        let imported = self
+            .this_import()
+            .is_some_and(|p| p.succeeded() && crate::import::failures(&p).is_empty());
+        let first_space = !self.flow.redo
+            && !imported
+            && crate::profiles::layer::first_space_starter(&self.host.store().snapshot()).is_some();
+        if first_space && let Some(target) = self.target.clone() {
+            let then_tour = tour.then(|| {
+                crate::profiles::layer::TourAfter(crate::keybindings::hint(
+                    &self.state,
+                    "toggleSidebar",
+                ))
+            });
+            crate::profiles::layer::request_first_space(target, then_tour, cx);
+        } else if tour && let Some(target) = self.target.clone() {
             let keys = crate::keybindings::hint(&self.state, "toggleSidebar");
             tour::start(target, keys, cx);
         } else if self.flow.redo {

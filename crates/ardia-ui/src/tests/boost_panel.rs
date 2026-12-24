@@ -295,6 +295,32 @@ fn each_part_of_the_page_has_its_own_color_and_brightness(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn opacity_is_offered_for_the_whole_page_and_goes_back_to_solid(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    for (tab, shown) in [
+        ("boost-part-background", true),
+        ("boost-part-text", false),
+        ("boost-part-links", false),
+        ("boost-part-photos", false),
+        ("boost-part-all", true),
+    ] {
+        browser.click(cx, tab);
+        browser.redraw(cx);
+        let row = browser.bounds(cx, "boost-opacity-row");
+        assert_eq!(row.is_some(), shown, "{tab}");
+    }
+    let row = browser.bounds(cx, "boost-opacity-row").unwrap();
+    browser.click_at(cx, point(row.left() + px(77.0), row.center().y));
+    let opacity = boost(&browser).opacity;
+    assert!((10..20).contains(&opacity), "{opacity}");
+    let paint = browser.host.site_paint(SITE).unwrap().1;
+    assert_eq!(paint.opacity, Some(opacity));
+    press(&browser, cx, "boost-opacity-reset");
+    assert_eq!(boost(&browser), Boost::default());
+}
+
+#[gpui::test]
 fn the_middle_of_the_wheel_catches_a_near_miss(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     open(&browser, cx);

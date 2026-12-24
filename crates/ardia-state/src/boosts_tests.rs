@@ -32,6 +32,7 @@ fn boost_colour_and_dark_repaint_the_page_instead_of_covering_it() {
             "text": null,
             "accents": null,
             "photos": null,
+            "opacity": null,
         })
     );
     assert_eq!(Boost::default().paint(), None);
@@ -423,4 +424,35 @@ fn javascript_turned_on_before_any_is_written_stays_on() {
     assert!(boost.js_enabled);
     assert_eq!(boost.script_text(), None);
     assert!(!boost.is_active());
+}
+
+#[test]
+fn boost_opacity_is_bounded_kept_only_when_changed_and_found_by_page() {
+    let clear = |opacity| Boost {
+        opacity,
+        ..Boost::default()
+    };
+    assert_eq!(clear(60).paint().unwrap().opacity, Some(60));
+    assert_eq!(clear(0).paint().unwrap().opacity, Some(OPACITY_MIN));
+    assert_eq!(clear(100).paint(), None);
+    assert_eq!(clear(900).sanitized().opacity, 100);
+    let kept = serde_json::to_value(clear(60)).unwrap();
+    assert_eq!(kept["opacity"], 60);
+    let plain = serde_json::to_value(Boost::default()).unwrap();
+    assert!(plain.get("opacity").is_none());
+    let mut boosts = Boosts::default();
+    boosts.set("example.com", Some(clear(60)));
+    let dark = Boost {
+        dark: true,
+        ..Boost::default()
+    };
+    boosts.set("solid.example", Some(dark));
+    let off = Boost {
+        enabled: false,
+        ..clear(60)
+    };
+    boosts.set("off.example", Some(off));
+    assert!(boosts.see_through_on("https://www.example.com/a"));
+    assert!(!boosts.see_through_on("https://solid.example/"));
+    assert!(!boosts.see_through_on("https://off.example/"));
 }

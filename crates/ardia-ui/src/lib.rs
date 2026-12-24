@@ -43,6 +43,7 @@ pub mod settings;
 pub mod shell_widgets;
 pub mod sidebar;
 pub mod site;
+pub mod space_picture;
 pub mod store_link;
 pub mod swipe_pager;
 pub mod switch_tab;

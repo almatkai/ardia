@@ -135,6 +135,7 @@ pub const DESCRIBED: &[(&str, &str)] = &[
     ("fadeUnloadedTabs", "must be true or false"),
     ("strikeSleepingTabs", "must be true or false"),
     ("warnBeforeClosingTabGroup", "must be true or false"),
+    ("warnBeforeClosingEasel", "must be true or false"),
     ("batterySaverWhen", "must be lowBattery, unplugged or never"),
     ("memorySaver", "must be true or false"),
     ("memorySaverMode", "must be moderate, balanced or maximum"),

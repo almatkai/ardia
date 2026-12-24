@@ -1,3 +1,8 @@
+#[path = "process/windows_command.rs"]
+mod command;
+#[path = "process/conpty.rs"]
+mod conpty;
+
 use std::io::{Read, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::os::windows::process::CommandExt;
@@ -69,9 +74,24 @@ pub struct Launch<'a> {
     pub pty: Option<(u16, u16)>,
 }
 
+enum Root {
+    Piped(Child),
+    Terminal(conpty::Root),
+}
+
+impl Root {
+    fn wait(self) -> Option<i32> {
+        match self {
+            Root::Piped(mut child) => child.wait().ok().and_then(|status| status.code()),
+            Root::Terminal(root) => root.wait(),
+        }
+    }
+}
+
 pub struct Tree {
     job: OwnedHandle,
-    child: Mutex<Option<Child>>,
+    terminal: Option<conpty::Terminal>,
+    child: Mutex<Option<Root>>,
     status: Mutex<Option<(Option<i32>, Option<i32>)>>,
     reaped: AtomicBool,
 }
@@ -109,19 +129,21 @@ impl Tree {
 
     pub fn wait(&self) -> (Option<i32>, Option<i32>) {
         let taken = self.child.lock().take();
-        if let Some(mut child) = taken {
-            let outcome = child
-                .wait()
-                .map(|status| (status.code(), None))
-                .unwrap_or((None, None));
-            *self.status.lock() = Some(outcome);
+        if let Some(root) = taken {
+            *self.status.lock() = Some((root.wait(), None));
             self.reaped.store(true, Ordering::Release);
+            if let Some(terminal) = &self.terminal {
+                terminal.close();
+            }
         }
         self.status.lock().unwrap_or((None, None))
     }
 
-    pub fn resize(&self, _cols: u16, _rows: u16) -> Result<(), String> {
-        Err("pty processes aren't available on Windows yet".into())
+    pub fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
+        self.terminal
+            .as_ref()
+            .ok_or("only a pty process can be resized")?
+            .resize(cols, rows)
     }
 }
 
@@ -333,9 +355,44 @@ fn resume_threads(pid: u32) -> usize {
     resumed
 }
 
+fn spawn_in_terminal(launch: &Launch<'_>, cols: u16, rows: u16) -> Result<Spawned, String> {
+    let tree_job = create_job()?;
+    let stdin_waker =
+        StdinWaker::new().map_err(|error| format!("couldn't set up its stdin ({error})"))?;
+    let started = conpty::start(launch, cols, rows)?;
+    let root = started.root;
+    let assigned = unsafe {
+        job::AssignProcessToJobObject(tree_job.as_raw_handle(), root.handle().as_raw_handle())
+    };
+    if assigned == 0 {
+        let error = std::io::Error::last_os_error();
+        root.kill();
+        return Err(format!("couldn't hold it in a job object ({error})"));
+    }
+    if !root.resume() {
+        root.kill();
+        return Err("couldn't resume it".into());
+    }
+    Ok(Spawned {
+        pid: root.pid,
+        stdin: Some(Box::new(started.input)),
+        stdin_closed: Arc::new(AtomicBool::new(false)),
+        stdin_waker,
+        stdout: Box::new(started.output),
+        stderr: None,
+        tree: Tree {
+            job: tree_job,
+            terminal: Some(started.terminal),
+            child: Mutex::new(Some(Root::Terminal(root))),
+            status: Mutex::new(None),
+            reaped: AtomicBool::new(false),
+        },
+    })
+}
+
 pub fn spawn(launch: &Launch<'_>) -> Result<Spawned, String> {
-    if launch.pty.is_some() {
-        return Err("pty processes aren't available on Windows yet".into());
+    if let Some((cols, rows)) = launch.pty {
+        return spawn_in_terminal(launch, cols, rows);
     }
     let tree_job = create_job()?;
     let mut command = Command::new(launch.program);
@@ -408,7 +465,8 @@ pub fn spawn(launch: &Launch<'_>) -> Result<Spawned, String> {
         stderr,
         tree: Tree {
             job: tree_job,
-            child: Mutex::new(Some(child)),
+            terminal: None,
+            child: Mutex::new(Some(Root::Piped(child))),
             status: Mutex::new(None),
             reaped: AtomicBool::new(false),
         },
@@ -503,5 +561,126 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert!(spawned.tree.exited(), "no process of the job is left");
+    }
+
+    fn in_terminal(script: &str) -> Spawned {
+        let comspec =
+            std::env::var("ComSpec").unwrap_or_else(|_| "C:\\Windows\\System32\\cmd.exe".into());
+        spawn(&Launch {
+            program: Path::new(&comspec),
+            args: &[
+                "/D".to_owned(),
+                "/Q".to_owned(),
+                "/K".to_owned(),
+                script.to_owned(),
+            ],
+            cwd: None,
+            env: &[("ARDIA_PTY_TEST".to_owned(), "from-env".to_owned())],
+            pty: Some((100, 30)),
+        })
+        .expect("cmd starts in a terminal")
+    }
+
+    struct Screen {
+        chunks: std::sync::mpsc::Receiver<String>,
+        seen: String,
+    }
+
+    impl Screen {
+        fn of(mut stdout: Box<dyn Read + Send>) -> Self {
+            let (send, chunks) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut buffer = [0u8; 4096];
+                while let Ok(read) = stdout.read(&mut buffer) {
+                    let text = String::from_utf8_lossy(&buffer[..read]).into_owned();
+                    if read == 0 || send.send(text).is_err() {
+                        break;
+                    }
+                }
+            });
+            Screen {
+                chunks,
+                seen: String::new(),
+            }
+        }
+
+        fn wait_for(&mut self, text: &str) {
+            while !self.seen.contains(text) {
+                match self.chunks.recv_timeout(std::time::Duration::from_secs(20)) {
+                    Ok(chunk) => self.seen.push_str(&chunk),
+                    Err(error) => panic!("{text:?} never showed ({error}): {:?}", self.seen),
+                }
+            }
+        }
+
+        fn wait_for_end(&mut self) {
+            while let Ok(chunk) = self.chunks.recv_timeout(std::time::Duration::from_secs(20)) {
+                self.seen.push_str(&chunk);
+            }
+            assert_eq!(
+                self.chunks.try_recv(),
+                Err(std::sync::mpsc::TryRecvError::Disconnected),
+                "the terminal's output ends with the process"
+            );
+        }
+    }
+
+    #[test]
+    fn a_terminal_process_takes_typing_resizes_and_reports_its_exit() {
+        let spawned = in_terminal("echo ready-%ARDIA_PTY_TEST%");
+        let mut screen = Screen::of(spawned.stdout);
+        let mut stdin = spawned.stdin.expect("a terminal takes input");
+        screen.wait_for("ready-from-env");
+        spawned.tree.resize(132, 40).expect("it resizes");
+        stdin.write_all(b"mode con\r").unwrap();
+        screen.wait_for("132");
+        stdin.write_all(b"exit 7\r").unwrap();
+        assert_eq!(spawned.tree.wait(), (Some(7), None));
+        screen.wait_for_end();
+        assert!(spawned.tree.resize(80, 24).is_err());
+    }
+
+    #[test]
+    fn killing_a_terminal_process_ends_everything_it_started() {
+        let spawned = in_terminal("ping -n 30 127.0.0.1");
+        let mut screen = Screen::of(spawned.stdout);
+        screen.wait_for("127.0.0.1");
+        spawned.tree.kill();
+        assert_eq!(spawned.tree.wait(), (Some(1), None));
+        screen.wait_for_end();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !spawned.tree.exited() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(spawned.tree.exited(), "no process of the job is left");
+    }
+
+    #[test]
+    fn a_batch_file_in_a_terminal_gets_its_arguments_as_plain_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("a tool.cmd");
+        std::fs::write(&script, "@echo off\r\necho one=%1\r\necho two=%2\r\n").unwrap();
+        let spawned = spawn(&Launch {
+            program: &script,
+            args: &["x&echo hacked".to_owned(), "%ARDIA_PTY_TEST%".to_owned()],
+            cwd: Some(dir.path()),
+            env: &[("ARDIA_PTY_TEST".to_owned(), "from-env".to_owned())],
+            pty: Some((100, 30)),
+        })
+        .expect("the batch file starts in a terminal");
+        let mut screen = Screen::of(spawned.stdout);
+        screen.wait_for("two=");
+        assert_eq!(spawned.tree.wait(), (Some(0), None));
+        screen.wait_for_end();
+        assert!(
+            screen.seen.contains("one=\"x&echo hacked\""),
+            "{:?}",
+            screen.seen
+        );
+        assert!(
+            screen.seen.contains("%ARDIA_PTY_TEST%"),
+            "{:?}",
+            screen.seen
+        );
     }
 }

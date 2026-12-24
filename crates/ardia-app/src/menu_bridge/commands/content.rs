@@ -131,6 +131,8 @@ impl AppCoordinator {
                 self.wake();
                 ran
             }
+            Command::NewEasel => act(ardia_state::easels::create(state, &need_window()?)),
+            Command::ShowEasels => act(ardia_state::easels::show(state, &need_window()?)),
             Command::ManageBookmarks => self
                 .open_internal_page(&need_window()?, PageKind::Bookmarks)
                 .map(|()| CommandOutcome::Ran),

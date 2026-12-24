@@ -416,6 +416,15 @@ fn panel(
     edge: DockEdge,
     name: &'static str,
 ) -> (Entity<Panel>, chrome_slots::SlotHandle) {
+    panel_starting(cx, edge, name, false)
+}
+
+fn panel_starting(
+    cx: &mut TestAppContext,
+    edge: DockEdge,
+    name: &'static str,
+    starts_hidden: bool,
+) -> (Entity<Panel>, chrome_slots::SlotHandle) {
     cx.update(|cx| {
         let view = cx.new(|_| Panel { name, kept: 0 });
         let handle = chrome_slots::register_dock_panel(
@@ -425,6 +434,7 @@ fn panel(
                 title: name.into(),
                 owner: "dock-test".into(),
                 view: view.clone().into(),
+                starts_hidden,
             },
             cx,
         );
@@ -675,6 +685,74 @@ fn ardia_widgets_render_inside_a_shell_view_that_replaces_window_root(cx: &mut T
     });
     opened.settle(cx);
     assert_eq!(owner_of(cx, PAGE_B), None);
+    assert!(runtime.shutdown(SHELL_TIMEOUT));
+}
+
+const MARKDOWN_LIST_SHELL: &str = r##"
+import { Markdown } from "ardia/widgets";
+export default function Notes(_props: any, _cx: any) {
+  return (
+    <div class="flex flex-row size-full">
+      <div class="w-64 h-full flex flex-col">
+        <Markdown source={"- Post box with a text field and a Post button for writing a new post to everyone who follows you"} />
+      </div>
+    </div>
+  );
+}
+"##;
+
+#[gpui::test]
+fn a_long_markdown_list_item_wraps_inside_its_column(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let source = MemorySource::new();
+    source.insert("notes.tsx", MARKDOWN_LIST_SHELL);
+    let runtime =
+        ShellRuntime::spawn(RuntimeConfig::memory(source).widgets(Arc::new(ardia_widgets())))
+            .expect("the shell runtime starts");
+    let shell = cx.update(|cx| {
+        cx.new(|cx| ShellView::manual(runtime.clone(), MountSpec::new("notes.tsx"), cx))
+    });
+    let root = cx.update(|cx| {
+        chrome_slots::register(
+            view_contribution(
+                "notes",
+                SlotId::WindowRoot,
+                Composition::Replace,
+                shell.clone().into(),
+            ),
+            cx,
+        )
+    });
+    let deadline = Instant::now() + SHELL_TIMEOUT;
+    loop {
+        let live = cx.update(|cx| {
+            shell.update(cx, |view, cx| {
+                view.flush(SHELL_TIMEOUT, cx);
+                view.snapshot().is_some() || view.failure().is_some()
+            })
+        });
+        opened.settle(cx);
+        if live {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the shell view never rendered");
+    }
+    let column = opened
+        .bounds(cx, "shell-markdown")
+        .expect("the markdown renders");
+    let item = opened
+        .bounds(cx, "shell-markdown-item")
+        .expect("the list item renders");
+    assert!(
+        item.right() <= column.right(),
+        "the item {item:?} runs past its column {column:?}"
+    );
+    assert!(
+        item.size.height > px(30.0),
+        "the item wraps onto more lines: {item:?}"
+    );
+    cx.update(|cx| assert!(root.dispose(cx)));
+    opened.settle(cx);
     assert!(runtime.shutdown(SHELL_TIMEOUT));
 }
 
@@ -1943,6 +2021,59 @@ fn a_full_size_overlay_wrapper_cuts_holes_only_under_its_badges(cx: &mut TestApp
     assert!(opened.host.measured_page_holes_for(&first).is_empty());
 }
 
+fn set_visible(opened: &Opened, cx: &mut TestAppContext, panel: &str, visible: bool) {
+    opened.act(
+        cx,
+        Action::Dock {
+            window: opened.window.clone(),
+            op: DockOp::SetVisible {
+                edge: DockEdge::Right,
+                panel: panel.into(),
+                visible,
+            },
+        },
+    );
+    opened.settle(cx);
+}
+
+#[gpui::test]
+fn hiding_one_dock_panel_keeps_its_neighbour_and_an_empty_rail_draws_nothing(
+    cx: &mut TestAppContext,
+) {
+    let opened = Opened::open(cx, |_| {});
+    let (_, chat) = panel(cx, DockEdge::Right, "chat");
+    let (_, notes) = panel(cx, DockEdge::Right, "notes");
+    opened.settle(cx);
+    set_visible(&opened, cx, "notes", false);
+    assert!(opened.bounds(cx, "dock-tab-right-notes").is_none());
+    assert!(
+        opened.bounds(cx, "panel:chat").is_some(),
+        "the neighbour becomes the active panel"
+    );
+    set_visible(&opened, cx, "chat", false);
+    assert!(opened.bounds(cx, "dock-rail-right").is_none());
+    set_visible(&opened, cx, "notes", true);
+    assert!(opened.bounds(cx, "panel:notes").is_some());
+    assert!(opened.bounds(cx, "dock-tab-right-chat").is_none());
+    cx.update(|cx| {
+        assert!(chat.dispose(cx));
+        assert!(notes.dispose(cx));
+    });
+}
+
+#[gpui::test]
+fn a_dock_panel_that_starts_hidden_draws_only_once_shown(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let (_, agent) = panel_starting(cx, DockEdge::Right, "agent", true);
+    opened.settle(cx);
+    assert!(opened.bounds(cx, "dock-rail-right").is_none());
+    set_visible(&opened, cx, "agent", true);
+    assert!(opened.bounds(cx, "panel:agent").is_some());
+    set_visible(&opened, cx, "agent", false);
+    assert!(opened.bounds(cx, "dock-rail-right").is_none());
+    cx.update(|cx| assert!(agent.dispose(cx)));
+}
+
 #[gpui::test]
 fn a_dock_panel_moved_from_right_to_bottom_renders_in_the_bottom_rail(cx: &mut TestAppContext) {
     let opened = Opened::open(cx, |_| {});
@@ -2838,6 +2969,7 @@ fn a_background_tab_in_a_dock_viewport_shows_its_site_prompt_under_stock_chrome(
                 title: "Viewer".into(),
                 owner: "dock-test".into(),
                 view: view.into(),
+                starts_hidden: false,
             },
             cx,
         )

@@ -1,6 +1,7 @@
 pub mod browser;
 pub mod cdp;
 pub mod chrome;
+mod chrome_docks;
 pub mod clipboard;
 pub mod engine;
 pub mod extensions;

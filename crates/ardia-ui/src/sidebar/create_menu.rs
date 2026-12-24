@@ -1,4 +1,5 @@
 use ardia_state::people::person_of;
+use ardia_state::shortcuts::Platform;
 use ardia_state::splits::SplitSide;
 use ardia_state::windows::{BrowserWindow, WindowKind};
 use ardia_state::{Action, BrowserState, NewTab};
@@ -16,6 +17,7 @@ use crate::primitives::icons::{Icon, icon};
 use crate::profiles::layer::PeopleMsg;
 use crate::scale::px;
 use crate::sidebar::header::{DOWNLOADS_GLYPH, DOWNLOADS_SIZE};
+use crate::window::caption_buttons::platform;
 use crate::window::chrome::Chrome;
 
 pub fn shown(c: &Chrome) -> bool {
@@ -68,6 +70,13 @@ pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
                 .msg(Msg::command(NEW_BOOST))
                 .entry(),
         );
+        tabs.push(
+            MenuItem::new("create:newEasel", "New Easel")
+                .icon(Icon::Paintbrush)
+                .shortcut(hint(state, "newEasel"))
+                .msg(Msg::command("newEasel"))
+                .entry(),
+        );
     }
     tabs.push(
         MenuItem::new("create:newSplit", "New Split")
@@ -100,7 +109,12 @@ pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
             .msg(Msg::command("newIncognitoWindow"))
             .entry(),
     ];
-    sections(vec![first, tabs, windows])
+    let mut entries = sections(vec![first, tabs, windows]);
+    if platform() == Platform::Windows {
+        entries.push(MenuEntry::Separator);
+        entries.extend(crate::sidebar::app_menu::beyond_new(state, window));
+    }
+    entries
 }
 
 pub fn button(c: &Chrome) -> AnyElement {

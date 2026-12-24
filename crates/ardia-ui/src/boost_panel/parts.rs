@@ -1,4 +1,6 @@
-use ardia_state::boosts::{ADJUST_MAX, ADJUST_MIN, Boost, SATURATION_MAX, Shade, Tint};
+use ardia_state::boosts::{
+    ADJUST_MAX, ADJUST_MIN, Boost, OPACITY_MIN, SATURATION_MAX, Shade, Tint,
+};
 use ardia_theme::profile_theme::{PAD_LIGHTNESS, ink_on, pad_color};
 use gpui::{AnyElement, Context, FontWeight, IntoElement, Window, div, prelude::*};
 
@@ -170,7 +172,21 @@ impl BoostPanel {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let part = self.part;
-        let shade = *part.shade(boost)?;
+        let opacity = matches!(part, Part::All | Part::Background).then(|| {
+            self.slider(
+                "boost-opacity",
+                "Opacity",
+                boost.opacity,
+                OPACITY_MIN..=100,
+                boost.enabled,
+                |boost, v| boost.opacity = v,
+                window,
+                cx,
+            )
+        });
+        let Some(shade) = part.shade(boost).copied() else {
+            return opacity;
+        };
         let light = self.slider(
             "boost-shade-light",
             "Brightness",
@@ -205,6 +221,7 @@ impl BoostPanel {
                 .gap(px(4.0))
                 .child(light)
                 .children(saturation)
+                .children(opacity)
                 .into_any_element(),
         )
     }

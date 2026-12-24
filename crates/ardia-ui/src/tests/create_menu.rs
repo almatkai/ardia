@@ -28,9 +28,37 @@ fn the_plus_button_shows_with_a_single_space_and_opens_the_create_menu(cx: &mut 
 }
 
 #[gpui::test]
+fn on_windows_the_create_menu_also_holds_what_the_mac_keeps_in_its_menu_bar(
+    cx: &mut TestAppContext,
+) {
+    use crate::window::caption_buttons::draw_as;
+    use ardia_state::shortcuts::Platform;
+    let browser = Browser::open(cx);
+    let listed = |platform| {
+        draw_as(Some(platform));
+        let listed = entries(&browser);
+        draw_as(None);
+        listed
+    };
+    let windows = listed(Platform::Windows);
+    let mac = listed(Platform::Mac);
+    for title in ["Settings…", "Help", "Browser Layout"] {
+        assert!(
+            find(&windows, &[title]).is_some(),
+            "{title}: {:?}",
+            titles(&windows)
+        );
+        assert!(find(&mac, &[title]).is_none(), "{title}");
+    }
+    assert_eq!(titles(&windows)[..titles(&mac).len()], titles(&mac)[..]);
+}
+
+#[gpui::test]
 fn the_create_menu_lists_people_then_page_tools_then_windows(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
+    crate::window::caption_buttons::draw_as(Some(ardia_state::shortcuts::Platform::Mac));
     let entries = entries(&browser);
+    crate::window::caption_buttons::draw_as(None);
     assert_eq!(
         titles(&entries),
         [
@@ -39,6 +67,7 @@ fn the_create_menu_lists_people_then_page_tools_then_windows(cx: &mut TestAppCon
             "New Folder",
             "-",
             "New Boost",
+            "New Easel",
             "New Split",
             "New Tab",
             "-",
@@ -73,6 +102,7 @@ fn incognito_create_menu_has_no_space_or_profile_entries(cx: &mut TestAppContext
     assert!(find(&entries, &["New Space…"]).is_none());
     assert!(find(&entries, &["New Profile…"]).is_none());
     assert!(find(&entries, &["New Boost"]).is_none());
+    assert!(find(&entries, &["New Easel"]).is_none());
     assert!(find(&entries, &["New Tab"]).is_some());
     assert!(find(&entries, &["New Folder"]).is_some());
 }

@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 
 use crate::primitives::a11y::Accessible;
 use crate::scale::px;
+use ardia_state::shortcuts::Platform;
 use ardia_state::windows::WindowKind;
 use ardia_state::{Action, ProfileId};
 use ardia_theme::layout::sidebar;
@@ -16,8 +17,8 @@ use crate::msg::{MenuTarget, Msg};
 use crate::popovers::downloads::ButtonSpot;
 use crate::primitives::controls::EmptyDrag;
 use crate::sidebar::header::{
-    DOWNLOADS_SIZE, downloads_button, downloads_in_footer, footer_downloads_inset, has_downloads,
-    reserve_downloads_space, window_drag,
+    DOWNLOADS_SIZE, downloads_button, downloads_button_shown, downloads_in_footer,
+    footer_downloads_inset, window_drag,
 };
 use crate::sidebar::pager::with_pager;
 use crate::sidebar::update_button;
@@ -361,7 +362,12 @@ fn mark(
 }
 
 pub fn create_fits(width: f32, left_room: f32, spaces: usize, pixel: f32) -> bool {
-    spaces as f32 * on_pixel_grid(switcher_cell(false), pixel)
+    let cell = if crate::window::caption_buttons::platform() == Platform::Windows {
+        SQUEEZED_CELL_MIN
+    } else {
+        switcher_cell(false)
+    };
+    spaces as f32 * on_pixel_grid(cell, pixel)
         <= width - left_room.max(sidebar::INSET) - side_room_beside_downloads()
 }
 
@@ -385,26 +391,10 @@ pub fn dots_shown(c: &Chrome) -> bool {
         && c.window.kind != WindowKind::Incognito
 }
 
-pub fn footer_update_fit(c: &Chrome) -> update_button::Fit {
-    use update_button::Fit;
-    let dots = if dots_shown(c) {
-        ardia_state::people::space_order(c.state, &c.window.profile_id).len() as f32
-            * switcher_cell(false)
-    } else {
-        0.0
-    };
-    let room = c.layout.sidebar_width - 2.0 * footer_side_room_for(c, Fit::Label);
-    if room >= dots { Fit::Label } else { Fit::Icon }
-}
-
 pub fn footer_side_room(c: &Chrome) -> f32 {
-    footer_side_room_for(c, footer_update_fit(c))
-}
-
-fn footer_side_room_for(c: &Chrome, fit: update_button::Fit) -> f32 {
-    let downloads = downloads_in_footer(c) && reserve_downloads_space(c);
+    let downloads = downloads_in_footer(c) && downloads_button_shown(c);
     let update = if in_footer_update(c) {
-        update_button::slot(c, fit)
+        update_button::footer_slot(c)
     } else {
         0.0
     };
@@ -824,7 +814,7 @@ fn bottom_field_band(c: &Chrome) -> f32 {
 
 fn dots_band(c: &Chrome) -> f32 {
     if dots_shown(c)
-        || (has_downloads(c) && downloads_in_footer(c))
+        || (downloads_button_shown(c) && downloads_in_footer(c))
         || in_footer_update(c)
         || create_shown(c)
     {
@@ -883,7 +873,7 @@ fn stock_footer(c: &Chrome, position: f32) -> Option<AnyElement> {
     if height <= 0.0 {
         return None;
     }
-    let footer_downloads = has_downloads(c) && downloads_in_footer(c);
+    let footer_downloads = downloads_button_shown(c) && downloads_in_footer(c);
     let footer_update = in_footer_update(c);
     let side_room = footer_side_room(c);
     let emit = c.emit.clone();
@@ -945,7 +935,7 @@ fn stock_footer(c: &Chrome, position: f32) -> Option<AnyElement> {
                             this.child(downloads_button(c, ButtonSpot::Footer))
                         })
                         .when(footer_update, |this| {
-                            this.children(update_button::update_button(c, footer_update_fit(c)))
+                            this.children(update_button::footer_button(c))
                         }),
                 )
             })

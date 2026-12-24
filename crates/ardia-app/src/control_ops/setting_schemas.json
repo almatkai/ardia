@@ -1176,6 +1176,15 @@
   "synced": true
  },
  {
+  "key": "warnBeforeClosingEasel",
+  "schema": {
+   "type": "boolean"
+  },
+  "default": true,
+  "writable": true,
+  "synced": true
+ },
+ {
   "key": "batterySaverWhen",
   "schema": {
    "type": "string",

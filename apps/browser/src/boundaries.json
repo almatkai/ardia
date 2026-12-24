@@ -25,7 +25,7 @@
     "phone-darwin-notify": "a Darwin notification on iPhone, which any process on the device can post by name and which carries no payload",
     "phone-legacy": "the Expo iPhone app's browser.db (and its -wal), read once by the native core on first launch",
     "search-engine": "the reply body of the chosen search engine's suggestion endpoint, fetched by the app's URLSession",
-    "ai-model": "the answer of an AI model the AI Maker plugin asked for, from a command-line tool the user is signed in to or an API the user added a key for, which can hold any text the model or a prompt-injecting page chose"
+    "ai-model": "the answer of an AI model the Agent plugin asked for, from a command-line tool the user is signed in to or an API the user added a key for, which can hold any text the model or a prompt-injecting page chose"
   },
   "customEvents": {
     "ardia:media-element": "Page-world shim names a media element for the isolated world to track; only an HTMLMediaElement is taken, and only its own playback state is read",
@@ -3905,21 +3905,52 @@
       "detected": false
     },
     {
-      "id": "ai-maker:model-answer",
+      "id": "agent:model-answer",
       "source": "ai-model",
-      "guard": "AI Maker treats a model's answer as hostile. It takes only the first ```json fence (or balanced {...}) that parses as an object with a files list, caps the answer at 8 MB, and before showing anything checks every path (relative, forward slashes, no empty, '.' or '..' parts, no hidden parts, no backslashes, control characters, drive letters or ~, at most 8 levels and 200 characters, letters, digits and ._-@+ only, and only the target's file types), at most 50 files, 512 KB each and 2 MB in all, with no path twice ignoring case. A Chrome extension needs manifest_version 3, a name and version, no update_url or background.scripts, no '_' files other than _locales, and every file its manifest names; its permissions, host patterns and sensitive permissions are listed and it installs only when the user presses Install, unpacked through ac_extensions_install from a folder under ~/Ardia Extensions. A plugin needs manifest 3, a valid id that isn't an Ardia plugin's or ai-maker, the same id when refined, and every file it names; it is written under ~/.config/ardia/plugins/<id> only if no folder there or in <data>/Plugins already has that id, and stays off until the user turns it on. A Boost is boost.css and boost.js only, and its JavaScript is sent with jsEnabled false until the user turns on Run JavaScript. AI Maker never runs the code itself, writes only inside its two folders, deletes only files it wrote before or a folder it made, and scrubs the API key from any error text",
+      "guard": "The Agent plugin treats a model's answer as hostile. It takes only the first ```json fence (or balanced {...}) that parses as an object with a files list, caps the answer at 8 MB, and before showing anything checks every path (relative, forward slashes, no empty, '.' or '..' parts, no hidden parts, no backslashes, control characters, drive letters or ~, at most 8 levels and 200 characters, letters, digits and ._-@+ only, and only the target's file types), at most 50 files, 512 KB each and 2 MB in all, with no path twice ignoring case. A Chrome extension needs manifest_version 3, a name and version, no update_url or background.scripts, no '_' files other than _locales, and every file its manifest names; its permissions, host patterns and sensitive permissions are listed and it installs only when the user presses Install, unpacked through ac_extensions_install from a folder under ~/Ardia Extensions. A plugin needs manifest 3, a valid id that isn't an Ardia plugin's or the Agent's own, the same id when refined, and every file it names; it is written under ~/.config/ardia/plugins/<id> only if no folder there or in <data>/Plugins already has that id, and stays off until the user turns it on. A Boost is boost.css and boost.js only, and its JavaScript is sent with jsEnabled false until the user turns on Run JavaScript. Agent never runs the code itself, writes only inside its two folders, deletes only files it wrote before or a folder it made, and scrubs the API key from any error text",
       "checks": [
-        "extras/plugins/ai-maker/src/protocol.ts#export function extractBundleJson(",
-        "extras/plugins/ai-maker/src/validate.ts#export function pathProblem(",
-        "extras/plugins/ai-maker/src/validate.ts#export function sizeProblems(",
-        "extras/plugins/ai-maker/src/validate.ts#function checkExtension(",
-        "extras/plugins/ai-maker/src/validate.ts#function checkPlugin(",
-        "extras/plugins/ai-maker/src/validate.ts#function checkBoost(",
-        "extras/plugins/ai-maker/src/install.ts#export async function pluginDestination(",
-        "extras/plugins/ai-maker/src/install.ts#export async function writeBundle(",
-        "extras/plugins/ai-maker/src/install.ts#export async function deleteFolder(",
-        "extras/plugins/ai-maker/src/install.ts#export async function applyBoost(",
-        "extras/plugins/ai-maker/src/providers.ts#export function redact("
+        "extras/plugins/agent/src/protocol.ts#export function extractBundleJson(",
+        "extras/plugins/agent/src/validate.ts#export function pathProblem(",
+        "extras/plugins/agent/src/validate.ts#export function sizeProblems(",
+        "extras/plugins/agent/src/validate.ts#function checkExtension(",
+        "extras/plugins/agent/src/validate.ts#function checkPlugin(",
+        "extras/plugins/agent/src/validate.ts#function checkBoost(",
+        "extras/plugins/agent/src/install.ts#export async function pluginDestination(",
+        "extras/plugins/agent/src/install.ts#export async function writeBundle(",
+        "extras/plugins/agent/src/install.ts#export async function deleteFolder(",
+        "extras/plugins/agent/src/install.ts#export async function applyBoost(",
+        "extras/plugins/agent/src/providers.ts#export function redact("
+      ],
+      "detected": false
+    },
+    {
+      "id": "agent:stream",
+      "source": "ai-model",
+      "guard": "The Agent plugin reads Claude Code's stream-json output as hostile: each line is parsed on its own with parseLine and a line that isn't a known event is dropped, stdout is capped at 16 MB and the process is stopped past it, assistant text and tool results are shown only as text or Markdown and never run, refs are learned only from browser_act tool results the Agent asked for, and a bundle in the final answer goes through the agent:model-answer checks before anything is shown",
+      "checks": [
+        "extras/plugins/agent/src/agent/stream.ts#export function parseLine(",
+        "extras/plugins/agent/src/cli.ts#export const MAX_STDOUT_CHARS",
+        "extras/plugins/agent/src/agent/refs.ts#learn(output: string): void {",
+        "extras/plugins/agent/src/agent/agent.ts#private hear(event: AgentEvent, tab: Tab): void {",
+        "extras/plugins/agent/src/protocol.ts#export function madeBundle(",
+        "extras/plugins/agent/test/stream.test.ts",
+        "extras/plugins/agent/test/open.test.ts",
+        "extras/plugins/agent/test/agent.test.ts"
+      ],
+      "detected": false
+    },
+    {
+      "id": "agent:permission",
+      "source": "ai-model",
+      "guard": "Every can_use_tool request from Claude Code is judged by judgeTool from the tool name and {command, args, stdin} alone, never from the model's or the page's words: only mcp__ardia__browser_act can be allowed, browser_repl is also removed with --disallowed-tools, a call with stdin and any verb outside the gate's tables are denied, and an irreversible click, an unresolved or CSS target, Enter outside a search field and the always-ask verbs wait for the owner's Yes on a card; Stop denies whatever is pending",
+      "checks": [
+        "extras/plugins/agent/src/agent/gate.ts#export function judgeTool(",
+        "extras/plugins/agent/src/agent/gate.ts#export function judge(",
+        "extras/plugins/agent/src/agent/launch.ts#export const REPL_TOOL",
+        "extras/plugins/agent/src/agent/agent.ts#stop(): boolean {",
+        "extras/plugins/agent/test/gate.test.ts",
+        "extras/plugins/agent/test/agent.test.ts",
+        "crates/ardia-app/src/plugins/v3/tests.rs#fn agent_asks_before_an_irreversible_click_in_the_real_runtime("
       ],
       "detected": false
     },

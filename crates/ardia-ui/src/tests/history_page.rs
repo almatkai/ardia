@@ -225,7 +225,7 @@ fn view_all_downloads_opens_the_page(cx: &mut TestAppContext) {
     browser.redraw(cx);
     browser.click(cx, "downloads-button");
     let panel = browser.drawn(cx, "downloads-popover");
-    let footer = browser.drawn(cx, "downloads-view-all");
+    let footer = browser.drawn(cx, "downloads-easels");
     assert_eq!(
         panel.bottom() - footer.bottom(),
         panel.right() - footer.right()
