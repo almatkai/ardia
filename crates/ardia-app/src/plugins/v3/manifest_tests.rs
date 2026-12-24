@@ -246,3 +246,36 @@ fn internal_pages_require_a_specific_owned_replacement() {
     }
     assert!(parse(&source.replace("replace", "wrap")).is_err());
 }
+
+#[test]
+fn a_dock_can_start_hidden() {
+    let with = |hidden: &str| {
+        format!(
+            r#"{{"manifest":3,"id":"agent","name":"Agent","main":"m.ts","capabilities":{{"chrome":true}},
+                "contributes":{{"docks":[{{"id":"agent.panel","title":"Agent","edge":"right","view":"panel.tsx"{hidden}}}]}}}}"#
+        )
+    };
+    assert!(parse(&with(r#","hidden":true"#)).unwrap().docks[0].hidden);
+    assert!(!parse(&with("")).unwrap().docks[0].hidden);
+    let problems = parse(&with(r#","hidden":"yes""#)).unwrap_err().join("\n");
+    assert!(
+        problems.contains("contributes.docks[0].hidden must be true or false"),
+        "{problems}"
+    );
+    let shown = parse(&with("")).unwrap().capability_hash();
+    let hidden = parse(&with(r#","hidden":true"#)).unwrap().capability_hash();
+    assert_ne!(shown, hidden);
+}
+
+#[test]
+fn a_dock_that_does_not_start_hidden_keeps_its_old_capability_hash() {
+    let manifest = parse(
+        r#"{"manifest":3,"id":"agent","name":"Agent","main":"m.ts","capabilities":{"chrome":true},
+            "contributes":{"docks":[{"id":"agent.panel","title":"Agent","edge":"right","view":"panel.tsx"}]}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        manifest.capability_hash(),
+        "eeab64ffda1e06df4062cdc22eeb5bb3984b89df6ec38d342650de27cffa7f09"
+    );
+}

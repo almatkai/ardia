@@ -317,6 +317,11 @@ pub enum DockOp {
         edge: DockEdge,
         index: usize,
     },
+    SetVisible {
+        edge: DockEdge,
+        panel: String,
+        visible: bool,
+    },
 }
 
 pub fn valid_panel_id(panel: &str) -> bool {
@@ -365,6 +370,43 @@ pub struct Docks {
         deserialize_with = "removed_panels"
     )]
     pub removed: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "visibility_pairs"
+    )]
+    pub visibility: Vec<(String, bool)>,
+}
+
+fn visibility_pairs<'de, D>(deserializer: D) -> Result<Vec<(String, bool)>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut kept: Vec<(String, bool)> = Vec::new();
+    for item in value.as_array().into_iter().flatten() {
+        let Some(
+            [
+                serde_json::Value::String(panel),
+                serde_json::Value::Bool(visible),
+            ],
+        ) = item.as_array().map(Vec::as_slice)
+        else {
+            continue;
+        };
+        if valid_panel_id(panel) {
+            remember_visibility(&mut kept, panel, *visible);
+        }
+    }
+    Ok(kept)
+}
+
+fn remember_visibility(kept: &mut Vec<(String, bool)>, panel: &str, visible: bool) {
+    kept.retain(|(known, _)| known != panel);
+    if kept.len() >= MAX_REMOVED_PANELS {
+        kept.remove(0);
+    }
+    kept.push((panel.to_owned(), visible));
 }
 
 fn removed_panels<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
@@ -445,9 +487,17 @@ where
 impl Docks {
     pub fn is_empty(&self) -> bool {
         self.removed.is_empty()
+            && self.visibility.is_empty()
             && DockEdge::ALL
                 .iter()
                 .all(|edge| self.rail(*edge).is_default())
+    }
+
+    pub fn is_visible(&self, panel: &str, starts_hidden: bool) -> bool {
+        self.visibility
+            .iter()
+            .find(|(known, _)| known == panel)
+            .map_or(!starts_hidden, |(_, visible)| *visible)
     }
 
     pub fn is_removed(&self, panel: &str) -> bool {
@@ -506,17 +556,7 @@ impl Docks {
                     self.rail_mut(edge).size = Some(size);
                 }
             }
-            DockOp::Activate { edge, panel } => {
-                if valid_panel_id(&panel) && self.has_room(edge, &panel) {
-                    self.restore(&panel);
-                    self.take_from_other_edges(edge, &panel);
-                    let rail = self.rail_mut(edge);
-                    if rail.list(&panel) {
-                        rail.active = Some(panel);
-                        rail.collapsed = false;
-                    }
-                }
-            }
+            DockOp::Activate { edge, panel } => self.activate(edge, panel),
             DockOp::AddPanel { edge, panel } => {
                 if valid_panel_id(&panel) {
                     self.restore(&panel);
@@ -547,8 +587,35 @@ impl Docks {
                     }
                 }
             }
+            DockOp::SetVisible {
+                edge,
+                panel,
+                visible,
+            } => {
+                if valid_panel_id(&panel) {
+                    if self.visibility.last() != Some(&(panel.clone(), visible)) {
+                        remember_visibility(&mut self.visibility, &panel, visible);
+                    }
+                    if visible {
+                        let at = self.edge_of(&panel).unwrap_or(edge);
+                        self.activate(at, panel);
+                    }
+                }
+            }
         }
         *self != before
+    }
+
+    fn activate(&mut self, edge: DockEdge, panel: String) {
+        if valid_panel_id(&panel) && self.has_room(edge, &panel) {
+            self.restore(&panel);
+            self.take_from_other_edges(edge, &panel);
+            let rail = self.rail_mut(edge);
+            if rail.list(&panel) {
+                rail.active = Some(panel);
+                rail.collapsed = false;
+            }
+        }
     }
 
     fn has_room(&self, edge: DockEdge, panel: &str) -> bool {
@@ -802,5 +869,85 @@ mod tests {
         assert_eq!(parsed.left.panels.last().map(String::as_str), Some("p63"));
         assert_eq!(parsed.right.active.as_deref(), Some("chat"));
         assert_eq!(parsed.right.panels, vec!["chat", "notes"]);
+    }
+
+    fn set_visible(docks: &mut Docks, panel: &str, visible: bool) -> bool {
+        docks.apply(DockOp::SetVisible {
+            edge: DockEdge::Right,
+            panel: panel.into(),
+            visible,
+        })
+    }
+
+    #[test]
+    fn hiding_a_panel_keeps_it_listed_and_showing_selects_it_in_an_open_rail() {
+        let mut docks = Docks::default();
+        docks.apply(DockOp::Activate {
+            edge: DockEdge::Right,
+            panel: "boosts".into(),
+        });
+        add(&mut docks, DockEdge::Right, "agent");
+        docks.apply(DockOp::Collapse {
+            edge: DockEdge::Right,
+        });
+        assert!(set_visible(&mut docks, "agent", false));
+        assert!(!docks.is_visible("agent", false));
+        assert_eq!(docks.right.panels, vec!["boosts", "agent"]);
+        assert!(set_visible(&mut docks, "agent", true));
+        assert!(docks.is_visible("agent", true));
+        assert_eq!(docks.right.active.as_deref(), Some("agent"));
+        assert!(!docks.right.collapsed);
+    }
+
+    #[test]
+    fn a_panel_that_starts_hidden_stays_hidden_until_shown_and_follows_a_moved_edge() {
+        let mut docks = Docks::default();
+        assert!(!docks.is_visible("agent", true));
+        docks.apply(DockOp::MovePanel {
+            panel: "agent".into(),
+            edge: DockEdge::Left,
+            index: 0,
+        });
+        set_visible(&mut docks, "agent", true);
+        assert_eq!(docks.left.active.as_deref(), Some("agent"));
+        assert!(docks.right.panels.is_empty());
+    }
+
+    #[test]
+    fn visibility_round_trips_drops_junk_and_stays_bounded() {
+        let parsed: Docks = serde_json::from_str(
+            r#"{"visibility":[["agent",true],["x","no"],7,["boosts",false]]}"#,
+        )
+        .unwrap();
+        assert!(parsed.is_visible("agent", true));
+        assert!(!parsed.is_visible("boosts", false));
+        assert!(parsed.is_visible("x", false));
+        let round: Docks = serde_json::from_str(&serde_json::to_string(&parsed).unwrap()).unwrap();
+        assert_eq!(round, parsed);
+        let mut docks = Docks::default();
+        for n in 0..(MAX_REMOVED_PANELS + 3) {
+            set_visible(&mut docks, &format!("p{n}"), false);
+        }
+        assert_eq!(docks.visibility.len(), MAX_REMOVED_PANELS);
+        assert!(docks.is_visible("p0", false));
+        assert!(!docks.is_visible(&format!("p{}", MAX_REMOVED_PANELS + 2), false));
+        assert!(Docks::default().is_empty());
+        assert!(!docks.is_empty());
+    }
+
+    #[test]
+    fn visibility_is_per_window_state() {
+        let mut a = Docks::default();
+        let b = Docks::default();
+        set_visible(&mut a, "agent", false);
+        assert!(!a.is_visible("agent", false));
+        assert!(b.is_visible("agent", false));
+    }
+
+    #[test]
+    fn setting_the_same_visibility_twice_reports_no_change() {
+        let mut docks = Docks::default();
+        assert!(set_visible(&mut docks, "agent", false));
+        assert!(!set_visible(&mut docks, "agent", false));
     }
 }
