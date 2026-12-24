@@ -1979,6 +1979,26 @@ fn a_dock_panel_moved_from_right_to_bottom_renders_in_the_bottom_rail(cx: &mut T
 }
 
 #[gpui::test]
+fn a_dock_tab_sits_as_far_from_the_rail_top_as_from_its_side(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let (_, chat) = panel(cx, DockEdge::Right, "chat");
+    opened.settle(cx);
+    let rail = opened.drawn(cx, "dock-rail-right");
+    let tab = opened.drawn(cx, "dock-tab-right-chat");
+    let top = tab.top() - rail.top();
+    let side = tab.left() - rail.left();
+    assert!(
+        (top - side).abs() < gpui::px(0.5),
+        "the tab is inset evenly: top={top:?} side={side:?} rail={rail:?} tab={tab:?}"
+    );
+    assert!(
+        top >= gpui::px(4.),
+        "the tab clears the rail's top edge: {top:?}"
+    );
+    cx.update(|cx| assert!(chat.dispose(cx)));
+}
+
+#[gpui::test]
 fn moving_the_last_panel_off_an_edge_leaves_no_blank_rail_and_a_removed_panel_stays_gone(
     cx: &mut TestAppContext,
 ) {
@@ -2345,6 +2365,70 @@ export default function Input(_props: any, cx: any) {{
         pump(cx);
         assert!(texts(cx).contains(&format!("submitted:{}", json!("c"))));
     }
+    cx.update(|cx| assert!(root.dispose(cx)));
+    assert!(runtime.shutdown(SHELL_TIMEOUT));
+}
+
+#[gpui::test]
+fn text_input_widget_grows_with_wrapped_lines_up_to_max_lines(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let source = MemorySource::new();
+    source.insert(
+        "grow.tsx",
+        r##"
+import { TextInput } from "ardia/widgets";
+export default function Grow(_props: any, cx: any) {
+  const [text, setText] = cx.useState("");
+  return <div class="flex flex-col w-40">
+    <TextInput multiline minLines={2} maxLines={5} value={text} onChange={(value: string) => setText(value)} />
+  </div>;
+}
+"##,
+    );
+    let runtime =
+        ShellRuntime::spawn(RuntimeConfig::memory(source).widgets(Arc::new(ardia_widgets())))
+            .expect("the runtime starts");
+    let shell = cx.update(|cx| {
+        cx.new(|cx| ShellView::manual(runtime.clone(), MountSpec::new("grow.tsx"), cx))
+    });
+    let root = cx.update(|cx| {
+        chrome_slots::register(
+            view_contribution(
+                "input-grow",
+                SlotId::WindowRoot,
+                Composition::Replace,
+                shell.clone().into(),
+            ),
+            cx,
+        )
+    });
+    let pump = |cx: &mut TestAppContext| {
+        for _ in 0..3 {
+            cx.update(|cx| shell.update(cx, |view, cx| view.flush(SHELL_TIMEOUT, cx)));
+            opened.settle(cx);
+        }
+    };
+    pump(cx);
+    let empty = opened.drawn(cx, "shell-text-input").size.height;
+    click(&opened, cx, "shell-text-input");
+    opened
+        .visual(cx)
+        .simulate_input("one two three four five six seven eight nine ten eleven twelve");
+    pump(cx);
+    let wrapped = opened.drawn(cx, "shell-text-input").size.height;
+    assert!(
+        wrapped > empty,
+        "a line that wraps past two rows grows the field: empty={empty:?} wrapped={wrapped:?}"
+    );
+    let row = (empty - gpui::px(16.)) / 2.;
+    opened.visual(cx).simulate_input(&" more words".repeat(40));
+    pump(cx);
+    let capped = opened.drawn(cx, "shell-text-input").size.height;
+    assert_eq!(
+        capped,
+        row * 5. + gpui::px(16.),
+        "the field stops growing at maxLines"
+    );
     cx.update(|cx| assert!(root.dispose(cx)));
     assert!(runtime.shutdown(SHELL_TIMEOUT));
 }

@@ -687,6 +687,7 @@ mod socket_family_tests {
             ("closed.list", "cli_socket_calls_tabs"),
             ("littleArdia.open", "cli_socket_calls_windows"),
             ("search.engines", "cli_socket_calls_settings"),
+            ("boosts.set", "cli_socket_calls_sites"),
             ("passwords.list", "cli_socket_calls_secrets"),
             ("autofill.cards", "cli_socket_calls_secrets"),
             ("sharedFolders.list", "cli_socket_calls_shared_folders"),

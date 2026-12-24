@@ -1462,6 +1462,188 @@ fn replacing_a_dock_panel_keeps_one_view_mounted(cx: &mut TestAppContext) {
     assert!(runtime.shutdown(WAIT));
 }
 
+fn ai_maker_source() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/plugins/ai-maker")
+}
+
+#[gpui::test]
+fn ai_maker_installs_starts_and_draws_its_panel_in_the_real_runtime(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let world = World::new();
+    let id = world
+        .manager
+        .install_from(&ai_maker_source())
+        .expect("AI Maker installs");
+    assert_eq!(id, "ai-maker");
+    assert_eq!(
+        world.manager.set_grant(&id, AccessToggle::Enabled, true),
+        Ok(true)
+    );
+    world.manager.enable(&id).expect("AI Maker starts");
+    let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
+    cx.update(|cx| {
+        for op in world.sink.take() {
+            state.borrow_mut().apply(op, cx);
+        }
+    });
+    let shown = cx.update(|_| {
+        ardia_ui::chrome_slots::shown_dock_panels(&ardia_state::docks::Docks::default())
+    });
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0, ardia_state::docks::DockEdge::Right);
+    let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
+        panic!("the dock holds the plugin's shell view");
+    };
+    settle_until(cx, &panel, "the panel's sections", |texts| {
+        ["Make", "Providers", "History"]
+            .iter()
+            .all(|label| texts.iter().any(|text| text == label))
+    });
+    cx.update(|cx| {
+        let mounted = state.borrow().mounts("plugin:ai-maker");
+        assert_eq!(mounted.len(), 1);
+        for handle in mounted {
+            state.borrow_mut().apply(
+                UiOp::Unmount {
+                    owner: "plugin:ai-maker".into(),
+                    handle,
+                    reply: None,
+                },
+                cx,
+            );
+        }
+    });
+}
+
+fn press(cx: &mut TestAppContext, panel: &gpui::Entity<ShellView>, label: &str) {
+    let snapshot = cx.update(|cx| panel.read(cx).snapshot().cloned()).unwrap();
+    let handler = snapshot
+        .nodes
+        .iter()
+        .find_map(|node| {
+            let labelled = node.children.iter().any(|child| {
+                matches!(&snapshot.nodes[*child as usize].kind, NodeKind::Text(text) if text == label)
+            });
+            labelled.then_some(node.handlers.click).flatten()
+        })
+        .unwrap_or_else(|| panic!("nothing to press named {label}"));
+    let (runtime, view_id) = cx.update(|cx| {
+        let view = panel.read(cx);
+        (view.runtime().clone(), view.view_id())
+    });
+    assert!(runtime.dispatch(view_id, snapshot.generation, handler, &Value::Null));
+}
+
+fn type_into(cx: &mut TestAppContext, panel: &gpui::Entity<ShellView>, text: &str) {
+    let snapshot = cx.update(|cx| panel.read(cx).snapshot().cloned()).unwrap();
+    let change = snapshot
+        .nodes
+        .iter()
+        .find_map(|node| match &node.kind {
+            NodeKind::Widget(widget) if named(&widget.name, "TextInput") => widget
+                .events
+                .iter()
+                .find(|(event, _)| named(event, "change"))
+                .map(|(_, handler)| *handler),
+            _ => None,
+        })
+        .expect("the description field listens for changes");
+    let (runtime, view_id) = cx.update(|cx| {
+        let view = panel.read(cx);
+        (view.runtime().clone(), view.view_id())
+    });
+    assert!(runtime.dispatch(view_id, snapshot.generation, change, &json!(text)));
+}
+
+#[cfg(unix)]
+#[gpui::test]
+fn ai_maker_makes_and_saves_a_plugin_from_a_custom_command_in_the_real_runtime(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let world = World::new();
+    let id = world
+        .manager
+        .install_from(&ai_maker_source())
+        .expect("AI Maker installs");
+    let installed = world.data.path().join("Plugins").join(&id);
+    let storage = world.data.path().join("PluginStorage").join(&id);
+    std::fs::create_dir_all(&storage).unwrap();
+    let mock = installed.join("mock").join("ai-maker-mock.sh");
+    std::fs::write(
+        storage.join("kv.json"),
+        json!({
+            "providers": [{
+                "id": "mock",
+                "kind": "custom-cli",
+                "name": "Mock AI",
+                "model": "",
+                "baseUrl": "",
+                "command": ["/bin/sh", mock.to_string_lossy()],
+            }],
+            "selected": "mock",
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        world.manager.set_grant(&id, AccessToggle::Enabled, true),
+        Ok(true)
+    );
+    world.manager.enable(&id).expect("AI Maker starts");
+    let state = std::rc::Rc::new(std::cell::RefCell::new(UiState::new(true)));
+    cx.update(|cx| {
+        for op in world.sink.take() {
+            state.borrow_mut().apply(op, cx);
+        }
+    });
+    let shown = cx.update(|_| {
+        ardia_ui::chrome_slots::shown_dock_panels(&ardia_state::docks::Docks::default())
+    });
+    let Ok(panel) = shown[0].1.view.clone().downcast::<ShellView>() else {
+        panic!("the dock holds the plugin's shell view");
+    };
+    settle_until(cx, &panel, "the stored provider", |texts| {
+        texts.iter().any(|text| text == "Mock AI")
+    });
+    press(cx, &panel, "Plugin");
+    settle_until(cx, &panel, "the plugin target", |texts| {
+        texts.iter().any(|text| text == "Make Plugin")
+    });
+    type_into(cx, &panel, "Show the active tab's title in a panel");
+    settle_until(cx, &panel, "the typed description", |_| true);
+    press(cx, &panel, "Make Plugin");
+    settle_until(cx, &panel, "the mock's plugin", |texts| {
+        texts
+            .iter()
+            .any(|text| text.contains("Made by the AI Maker mock"))
+            && texts.iter().any(|text| text == "Save")
+    });
+    press(cx, &panel, "Save");
+    let saved = world
+        .config
+        .path()
+        .join("plugins")
+        .join("mock-tab-title")
+        .join("plugin.json");
+    let folder = saved.parent().unwrap().to_path_buf();
+    let deadline = Instant::now() + WAIT;
+    while !["plugin.json", "src/panel.tsx", "README.md"]
+        .iter()
+        .all(|file| folder.join(file).exists())
+    {
+        cx.update(|cx| panel.update(cx, |view, cx| view.flush(Duration::from_millis(50), cx)));
+        cx.run_until_parked();
+        assert!(
+            Instant::now() < deadline,
+            "the made plugin was never saved whole"
+        );
+    }
+    let manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(&saved).unwrap()).expect("a JSON manifest");
+    assert_eq!(manifest["id"], "mock-tab-title");
+}
+
 #[test]
 fn pdf_viewer_manifest_registers_its_page_and_entry_points() {
     let text = r#"{
@@ -1578,12 +1760,16 @@ fn settle_until(
             })
         });
         cx.run_until_parked();
-        if let Some(snapshot) = snapshot
-            && done(&texts(&snapshot))
+        if let Some(snapshot) = &snapshot
+            && done(&texts(snapshot))
         {
-            return snapshot;
+            return snapshot.clone();
         }
-        assert!(Instant::now() < deadline, "the panel never showed {what}");
+        assert!(
+            Instant::now() < deadline,
+            "the panel never showed {what}: {:?}",
+            snapshot.as_deref().map(texts)
+        );
     }
 }
 

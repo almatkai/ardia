@@ -388,7 +388,7 @@ pub struct TextInputWidget;
 
 impl NativeWidget for TextInputWidget {
     fn props_type(&self) -> &str {
-        "{ value?: string; placeholder?: string; multiline?: boolean; minLines?: number }"
+        "{ value?: string; placeholder?: string; multiline?: boolean; minLines?: number; maxLines?: number }"
     }
 
     fn events(&self) -> &[(&'static str, &'static str)] {
@@ -409,6 +409,7 @@ impl NativeWidget for TextInputWidget {
             .map(|value| clip(value, MAX_INPUT_BYTES).to_owned());
         let multiline = cx.prop_bool("multiline").unwrap_or(false);
         let min_lines = finite(cx.prop_f64("minLines"), 1.0, 40.0, 6.0) as usize;
+        let max_lines = (finite(cx.prop_f64("maxLines"), 1.0, 40.0, 40.0) as usize).max(min_lines);
         let state = {
             let placeholder = placeholder.clone();
             let mode = if multiline {
@@ -463,12 +464,11 @@ impl NativeWidget for TextInputWidget {
                 .h(px(field_metrics::TEXT_HEIGHT))
                 .px(px(space::M))
                 .when(multiline, |field| {
+                    let input = input.read(app);
                     let lines = input
-                        .read(app)
-                        .text()
-                        .split('\n')
-                        .count()
-                        .clamp(min_lines, 40);
+                        .wrapped_rows(window)
+                        .unwrap_or_else(|| input.text().split('\n').count())
+                        .clamp(min_lines, max_lines);
                     field
                         .w_full()
                         .min_w_0()
