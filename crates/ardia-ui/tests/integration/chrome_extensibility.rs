@@ -688,6 +688,74 @@ fn ardia_widgets_render_inside_a_shell_view_that_replaces_window_root(cx: &mut T
     assert!(runtime.shutdown(SHELL_TIMEOUT));
 }
 
+const MARKDOWN_LIST_SHELL: &str = r##"
+import { Markdown } from "ardia/widgets";
+export default function Notes(_props: any, _cx: any) {
+  return (
+    <div class="flex flex-row size-full">
+      <div class="w-64 h-full flex flex-col">
+        <Markdown source={"- Post box with a text field and a Post button for writing a new post to everyone who follows you"} />
+      </div>
+    </div>
+  );
+}
+"##;
+
+#[gpui::test]
+fn a_long_markdown_list_item_wraps_inside_its_column(cx: &mut TestAppContext) {
+    let opened = Opened::open(cx, |_| {});
+    let source = MemorySource::new();
+    source.insert("notes.tsx", MARKDOWN_LIST_SHELL);
+    let runtime =
+        ShellRuntime::spawn(RuntimeConfig::memory(source).widgets(Arc::new(ardia_widgets())))
+            .expect("the shell runtime starts");
+    let shell = cx.update(|cx| {
+        cx.new(|cx| ShellView::manual(runtime.clone(), MountSpec::new("notes.tsx"), cx))
+    });
+    let root = cx.update(|cx| {
+        chrome_slots::register(
+            view_contribution(
+                "notes",
+                SlotId::WindowRoot,
+                Composition::Replace,
+                shell.clone().into(),
+            ),
+            cx,
+        )
+    });
+    let deadline = Instant::now() + SHELL_TIMEOUT;
+    loop {
+        let live = cx.update(|cx| {
+            shell.update(cx, |view, cx| {
+                view.flush(SHELL_TIMEOUT, cx);
+                view.snapshot().is_some() || view.failure().is_some()
+            })
+        });
+        opened.settle(cx);
+        if live {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the shell view never rendered");
+    }
+    let column = opened
+        .bounds(cx, "shell-markdown")
+        .expect("the markdown renders");
+    let item = opened
+        .bounds(cx, "shell-markdown-item")
+        .expect("the list item renders");
+    assert!(
+        item.right() <= column.right(),
+        "the item {item:?} runs past its column {column:?}"
+    );
+    assert!(
+        item.size.height > px(30.0),
+        "the item wraps onto more lines: {item:?}"
+    );
+    cx.update(|cx| assert!(root.dispose(cx)));
+    opened.settle(cx);
+    assert!(runtime.shutdown(SHELL_TIMEOUT));
+}
+
 const FACES_SHELL: &str = r##"
 import { NativeSlot, PinnedFolder, PinnedTile, StripTab, TabGroup, TabHoverCard, TabRow } from "ardia/widgets";
 export default function Faces(_props: any, cx: any) {
