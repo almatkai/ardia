@@ -1274,6 +1274,14 @@ pub trait UiHost: Send + Sync + 'static {
         let _ = record;
     }
 
+    fn first_space_pending(&self) -> bool {
+        false
+    }
+
+    fn save_first_space_pending(&self, pending: bool) {
+        let _ = pending;
+    }
+
     fn onboarding_system(&self) -> OnboardingSystem {
         OnboardingSystem::default()
     }

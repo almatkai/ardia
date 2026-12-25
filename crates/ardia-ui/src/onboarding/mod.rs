@@ -791,6 +791,7 @@ impl OnboardingWindowView {
                     "toggleSidebar",
                 ))
             });
+            self.host.save_first_space_pending(true);
             crate::profiles::layer::request_first_space(target, then_tour, cx);
         } else if tour && let Some(target) = self.target.clone() {
             let keys = crate::keybindings::hint(&self.state, "toggleSidebar");

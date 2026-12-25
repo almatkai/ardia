@@ -1288,6 +1288,19 @@ impl UiHost for AppCoordinator {
         }
     }
 
+    fn first_space_pending(&self) -> bool {
+        self.config
+            .data_dir
+            .as_deref()
+            .is_some_and(crate::onboarding_doc::first_space_pending)
+    }
+
+    fn save_first_space_pending(&self, pending: bool) {
+        if let Some(dir) = self.config.data_dir.as_deref() {
+            crate::onboarding_doc::save_first_space_pending(dir, pending);
+        }
+    }
+
     fn open_meadow(&self, night: bool, creeper: bool) -> Option<ardia_engine::NativeViewHandle> {
         self.open_meadow_view(night, creeper)
     }
