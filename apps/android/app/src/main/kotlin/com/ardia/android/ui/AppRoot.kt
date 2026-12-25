@@ -52,10 +52,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
@@ -146,6 +148,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
     var previousSurface by remember(browser) { mutableStateOf(surface) }
     val deckTransition = rememberDeckTransitionController()
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
     val deckLift = remember(browser) { DeckLift(scope, deckTransition, browser::pictureShownTab) { browser.showDeck(pictured = true) } }
     val deckBackdrop = remember { GlassBackdrop() }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
@@ -275,7 +278,10 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
                     DeckStage(leavingTab, DeckTransitionPose(pageFrame, cardFrame, cardCornerDp = cardCornerDp, statusPx = statusBarPx), cardElevationDp)
                 }
             }
-            SideEffect { deckLift.stage = { if (surface == Surface.Browsing) stage() else null } }
+            SideEffect {
+                deckLift.stage = { if (surface == Surface.Browsing) stage() else null }
+                deckLift.thud = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+            }
             if (previousSurface == Surface.Browsing && surface == Surface.Deck && !deckTransition.isEnteringDeck) {
                 stage()?.let { deckTransition.prepareEnterDeck(it.tab, it.pose.pageFrame, it.pose.cardFrame, it.pose.cardCornerDp, it.cardElevationDp, statusBarPx) }
             } else if (surface == Surface.Start) {

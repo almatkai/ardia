@@ -52,6 +52,23 @@ class DeckLiftTest {
     }
 
     @Test
+    fun aFastFlickLandsHoweverShort() {
+        assertTrue(DeckLiftPhysics.flicked(-900f, 2.625f))
+        assertFalse(DeckLiftPhysics.flicked(-400f, 2.625f))
+        assertFalse(DeckLiftPhysics.flicked(900f, 2.625f))
+        assertFalse(DeckLiftPhysics.lands(0.05f, 1.5f))
+        assertTrue(DeckLiftPhysics.lands(0.05f, 1.5f, flicked = true))
+    }
+
+    @Test
+    fun aPullBuzzesOnceUntilItIsPulledWellBack() {
+        assertFalse(DeckLiftPhysics.thuds(0.4f, thudded = false))
+        assertTrue(DeckLiftPhysics.thuds(0.45f, thudded = false))
+        assertTrue(DeckLiftPhysics.thuds(0.35f, thudded = true))
+        assertFalse(DeckLiftPhysics.thuds(0.25f, thudded = true))
+    }
+
+    @Test
     fun aPageShortenedByABottomTrayIsNotZoomed() {
         val slot = Size(720f, 1500f)
         assertEquals(1.5f, PageScale.computeScaleFactor(Size(480f, 1000f), slot).scaleX, 0.001f)

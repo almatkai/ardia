@@ -410,6 +410,8 @@ fun Modifier.tabSwipeGesture(
             val slop = viewConfiguration.touchSlop
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                tracker.resetTracking()
+                tracker.addPosition(down.uptimeMillis, down.position)
                 var totalX = 0f
                 var totalY = 0f
                 var intent = BarGestureKind.NONE
@@ -444,7 +446,13 @@ fun Modifier.tabSwipeGesture(
                             }
                             BarGestureKind.DECK_PULL -> {
                                 val velocity = tracker.calculateVelocity()
-                                lifted?.end(Offset(velocity.x, velocity.y)) ?: run { if (-totalY > upAt) currentSwipeUp?.invoke() }
+                                val flicked = DeckLiftPhysics.flicked(velocity.y, density.density)
+                                lifted?.end(Offset(velocity.x, velocity.y), flicked) ?: run {
+                                    if (-totalY > upAt || flicked) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        currentSwipeUp?.invoke()
+                                    }
+                                }
                             }
                             BarGestureKind.NONE -> {}
                         }
@@ -471,7 +479,6 @@ fun Modifier.tabSwipeGesture(
                                 }
                                 BarGestureKind.DECK_PULL -> {
                                     change.consume()
-                                    tracker.resetTracking()
                                     tracker.addPosition(change.uptimeMillis, change.position)
                                     lifted = currentLift?.takeIf { it.begin() }
                                 }

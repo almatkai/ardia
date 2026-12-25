@@ -43,7 +43,9 @@ object DeckLiftPhysics {
     private const val SIDE_FOLLOW = 0.6f
     private const val PROJECTION = 0.16f
     private const val LANDS_AT = 0.42f
+    private const val REARMS_AT = 0.3f
     private const val FALLS = 0.6f
+    private const val FLICK_DP = 260f
     private const val LEAST_TRAVEL = 0.18f
     private const val MOST_TRAVEL = 0.35f
     const val PICTURE_WAIT_MS = 500L
@@ -68,7 +70,12 @@ object DeckLiftPhysics {
 
     fun pullAt(progress: Float, travel: Float): Float = progress.coerceIn(0f, 1f) * travel
 
-    fun lands(progress: Float, speed: Float): Boolean = speed > -FALLS && progress + speed * PROJECTION > LANDS_AT
+    fun flicked(velocityY: Float, density: Float): Boolean = -velocityY > FLICK_DP * density
+
+    fun lands(progress: Float, speed: Float, flicked: Boolean = false): Boolean =
+        flicked || (speed > -FALLS && progress + speed * PROJECTION > LANDS_AT)
+
+    fun thuds(progress: Float, thudded: Boolean): Boolean = if (thudded) progress > REARMS_AT else progress > LANDS_AT
 }
 
 @Stable
@@ -79,6 +86,8 @@ class DeckLift(
     private val enter: () -> Unit,
 ) {
     var stage: () -> DeckStage? = { null }
+    var thud: () -> Unit = {}
+    private var thudded = false
     private var travel = 0f
     private var pull = 0f
     private var side = 0f
@@ -99,6 +108,7 @@ class DeckLift(
         travel = DeckLiftPhysics.travel(pose)
         pull = if (held == null) 0f else DeckLiftPhysics.pullAt(transition.currentProgress(), travel)
         side = 0f
+        thudded = DeckLiftPhysics.thuds(transition.currentProgress(), held != null)
         pulling = true
         return true
     }
@@ -110,15 +120,23 @@ class DeckLift(
         transition.active?.let { travel = DeckLiftPhysics.travel(it.pose) }
         val to = DeckLiftPhysics.progress(pull, travel)
         val at = DeckLiftPhysics.offset(pull, side, travel)
+        val near = DeckLiftPhysics.thuds(to, thudded)
+        if (near && !thudded) thud()
+        thudded = near
         scope.launch { transition.progress.snapTo(to) }
         scope.launch { transition.offset.snapTo(at) }
     }
 
-    fun end(velocity: Offset) {
+    fun end(velocity: Offset, flicked: Boolean) {
         if (!pulling) return
         pulling = false
         val speed = -velocity.y / travel
-        if (DeckLiftPhysics.lands(DeckLiftPhysics.progress(pull, travel), speed)) land(speed, velocity) else fall(speed)
+        if (DeckLiftPhysics.lands(DeckLiftPhysics.progress(pull, travel), speed, flicked)) {
+            if (!thudded) thud()
+            land(speed, velocity)
+        } else {
+            fall(speed)
+        }
     }
 
     fun cancel() {
