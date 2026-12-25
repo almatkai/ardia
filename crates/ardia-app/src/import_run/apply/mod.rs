@@ -80,6 +80,7 @@ impl AppCoordinator {
         let mut arc_home: Option<ProfileId> = None;
         let mut arc_routing = None;
         let mut arc_archive = None;
+        let mut arc_boosts = None;
         let mut arc_glyphs = 0usize;
         let mut arc_cached = 0usize;
         let zen = definition(&plan.source_id)
@@ -103,6 +104,9 @@ impl AppCoordinator {
             }
             if arc_archive.is_none() {
                 arc_archive = profile.arc_archive.take();
+            }
+            if arc_boosts.is_none() {
+                arc_boosts = profile.arc_boosts.take();
             }
             arc_cached += profile.arc_cached_icons;
             ardia_telemetry::counts::add("import_secrets_left", profile.secrets_left as u64);
@@ -403,6 +407,12 @@ impl AppCoordinator {
                 }
                 Err(problem) => tally.problems.push(problem),
             }
+        }
+        if let Some(boosts) = arc_boosts {
+            let brought = self.import_arc_boosts(&boosts);
+            batch.tallies.entry("boosts").or_default().done += brought.sites;
+            notes.extend(crate::import_apply::boost_notes(&brought));
+            ardia_telemetry::counts::add("import_arc_boosts", brought.sites as u64);
         }
         if arc {
             notes.extend(crate::import_apply::arc_notes(

@@ -93,7 +93,7 @@ pub fn read_source(source: &ImportSource) -> Result<BookmarkNode, String> {
     }
 }
 
-pub const DATA_LABELS: [(&str, &str); 13] = [
+pub const DATA_LABELS: [(&str, &str); 14] = [
     ("bookmarks", "Bookmarks"),
     ("history", "History"),
     ("passwords", "Passwords"),
@@ -106,10 +106,11 @@ pub const DATA_LABELS: [(&str, &str); 13] = [
     ("favorites", "Favorites"),
     ("linkRules", "Air Traffic Control"),
     ("archive", "Archived tabs"),
+    ("boosts", "Boosts"),
     ("extensions", "Extensions"),
 ];
 
-pub const SUPPORTED_KINDS: [&str; 13] = [
+pub const SUPPORTED_KINDS: [&str; 14] = [
     "autofill",
     "tabs",
     "spaces",
@@ -117,6 +118,7 @@ pub const SUPPORTED_KINDS: [&str; 13] = [
     "favorites",
     "linkRules",
     "archive",
+    "boosts",
     "bookmarks",
     "history",
     "passwords",

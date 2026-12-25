@@ -187,6 +187,14 @@ pub struct ArchiveImported {
     pub clean_up: SettingOutcome,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct BoostsImported {
+    pub sites: usize,
+    pub already: usize,
+    pub skipped: usize,
+    pub scripts: usize,
+}
+
 fn plural(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }
@@ -237,6 +245,34 @@ pub fn arc_notes(
         if a.clean_up == SettingOutcome::Kept {
             notes.push("Arc's archive timing wasn't imported, because you've already set when Ardia cleans up tabs.".into());
         }
+    }
+    notes
+}
+
+pub fn boost_notes(brought: &BoostsImported) -> Vec<String> {
+    let mut notes = Vec::new();
+    if brought.scripts > 0 {
+        notes.push(format!(
+            "{} from Arc came with JavaScript, which stays off until you turn it on in the site's Boost.",
+            plural(brought.scripts, "Boost")
+        ));
+    }
+    if brought.already > 0 {
+        notes.push(format!(
+            "{} stayed in Arc: you already have a Boost for {}.",
+            plural(brought.already, "Boost"),
+            if brought.already == 1 {
+                "that site"
+            } else {
+                "those sites"
+            }
+        ));
+    }
+    if brought.skipped > 0 {
+        notes.push(format!(
+            "{} stayed in Arc: Ardia keeps one Boost for each site.",
+            plural(brought.skipped, "Boost")
+        ));
     }
     notes
 }
@@ -343,6 +379,34 @@ impl AppCoordinator {
             },
         };
         let _ = self.dispatch_quietly(ardia_state::Action::SetAirTraffic { config });
+        out
+    }
+
+    pub(crate) fn import_arc_boosts(
+        &self,
+        found: &crate::import_readers::arc_boosts::ArcBoosts,
+    ) -> BoostsImported {
+        let mut out = BoostsImported {
+            skipped: found.skipped,
+            ..BoostsImported::default()
+        };
+        for brought in &found.boosts {
+            match self.kept_boosts().get(&brought.site) {
+                Some(known) if *known == brought.boost => continue,
+                Some(_) => {
+                    out.already += 1;
+                    continue;
+                }
+                None => {}
+            }
+            ardia_ui::boosts::store(self, &brought.site, Some(brought.boost.clone()));
+            if self.kept_boosts().get(&brought.site).is_none() {
+                out.skipped += 1;
+                continue;
+            }
+            out.sites += 1;
+            out.scripts += usize::from(!brought.boost.js.is_empty());
+        }
         out
     }
 

@@ -1068,6 +1068,58 @@ fn arc_rules_archive_and_theme_come_over() {
 }
 
 #[test]
+fn arc_boosts_come_over_once_and_never_replace_your_own() {
+    use crate::import_readers::arc_boosts::{ArcBoost, ArcBoosts};
+    use ardia_state::boosts::Boost;
+    let look = |css: &str, js: &str| Boost {
+        css: css.into(),
+        js: js.into(),
+        ..Boost::default()
+    };
+    let boost = |site: &str, css: &str, js: &str| ArcBoost {
+        site: site.into(),
+        boost: look(css, js),
+    };
+    let app = coordinator(|_| {});
+    ardia_ui::boosts::store(&*app, "mine.example", Some(look("a {}", "")));
+    let read = || {
+        vec![ReadProfile {
+            arc_boosts: Some(ArcBoosts {
+                boosts: vec![
+                    boost("mine.example", "b {}", ""),
+                    boost("new.example", "c {}", "d()"),
+                ],
+                skipped: 1,
+            }),
+            ..ReadProfile::default()
+        }]
+    };
+    let mut plan = arc_plan(&[]);
+    plan.kinds = vec!["boosts".into()];
+    apply(&app, plan.clone(), read());
+    let kept = app.kept_boosts();
+    assert_eq!(kept.get("mine.example").unwrap().css, "a {}");
+    let brought = kept.get("new.example").unwrap();
+    assert_eq!((brought.css.as_str(), brought.js.as_str()), ("c {}", "d()"));
+    assert!(!brought.js_enabled);
+    let progress = app.import_progress().unwrap();
+    assert_eq!(progress.stage("boosts").map(|s| s.done), Some(1));
+    assert_eq!(
+        progress
+            .notes
+            .iter()
+            .filter(|note| note.contains("Boost"))
+            .count(),
+        3,
+        "{:?}",
+        progress.notes
+    );
+    apply(&app, plan, read());
+    let again = app.import_progress().unwrap();
+    assert_eq!(again.stage("boosts").map(|s| s.done), Some(0));
+}
+
+#[test]
 fn favicons_are_stored_for_the_pages_that_came_over() {
     use std::sync::atomic::AtomicUsize;
     let stored = Arc::new(AtomicUsize::new(0));

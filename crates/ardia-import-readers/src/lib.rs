@@ -1,6 +1,7 @@
 #[cfg(unix)]
 pub use ardia_fs::beneath;
 
+pub mod arc_boosts;
 pub mod arc_extras;
 pub mod arc_sidebar;
 pub mod chromium_autofill;
@@ -15,6 +16,7 @@ pub mod extensions;
 pub mod favicons;
 pub mod firefox;
 pub mod firefox_logins;
+mod leveldb;
 pub use ardia_fs::opened_file;
 pub mod plist;
 pub mod sqlite;
