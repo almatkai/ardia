@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.ardia.android.BuildConfig
 import com.ardia.android.update.AppUpdates
 import com.ardia.android.browse.Browser
+import com.ardia.android.browse.SwipeLine
 import com.ardia.android.filtering.AndroidBlocking
 import com.ardia.android.filtering.BlockingOverview
 import com.ardia.android.reading.ModelReadiness
@@ -177,9 +178,20 @@ internal fun TabsPane(browser: Browser) {
             if (next) NativeTelemetry.countPublic(Counted.DeckGridShown, browser.incognito.value)
         }
     }
+    val staysInPlace = SwipeLine.staysInPlace(values)
+    val keepInPlace: (Boolean) -> Unit = { next ->
+        if (next != staysInPlace) {
+            browser.store.setFlag(SettingKey.TABS_STAY_IN_PLACE, next)
+            if (next) NativeTelemetry.countPublic(Counted.TabsKeptInPlace, browser.incognito.value)
+        }
+    }
     SettingsGroup(header = "Tab view", footer = "How your open tabs are laid out. Swipe up on the bottom bar to see them.") {
         item { SettingsCheckRow("Stack", !grid) { showGrid(false) } }
         item { SettingsCheckRow("Grid", grid) { showGrid(true) } }
+    }
+    SettingsGroup(header = "Tab order", footer = "Recently used keeps the tab you just left one swipe away. Stay in place keeps every tab where you opened it.") {
+        item { SettingsCheckRow("Recently used", !staysInPlace) { keepInPlace(false) } }
+        item { SettingsCheckRow("Stay in place", staysInPlace) { keepInPlace(true) } }
     }
     SettingsGroup(header = "Clean up", footer = "Moves tabs you haven't used in this long to the Archive.") {
         item {

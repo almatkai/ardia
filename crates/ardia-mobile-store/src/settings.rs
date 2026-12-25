@@ -170,6 +170,7 @@ settings! {
     ArchiveCardShown = "tabs.archiveCardShown", Kind::Flag, SettingValue::Bool(false);
     SwipeHintShown = "tabs.swipeHintShown", Kind::Flag, SettingValue::Bool(false);
     DeckGrid = "tabs.deckGrid", Kind::Flag, SettingValue::Bool(false);
+    TabsStayInPlace = "tabs.stayInPlace", Kind::Flag, SettingValue::Bool(false);
     Color = "settings.color", Kind::OptionalChoice(COLORS), SettingValue::Unset;
     CustomTheme = "settings.customTheme", Kind::Json { longest: 16 * 1024 }, SettingValue::Unset;
     PresetThemes = "settings.presetThemes", Kind::Json { longest: 64 * 1024 }, SettingValue::Text("{}".into());

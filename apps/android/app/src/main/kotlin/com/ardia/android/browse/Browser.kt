@@ -619,6 +619,7 @@ class Browser(
     fun swipeLine(privately: Boolean): List<Tab> {
         val snapshot = store.snapshot.value
         val live = runCatching { store.tabs.deckOrder() }.getOrDefault(snapshot.open + snapshot.privates).filter { it.isPrivate == privately }
+        if (SwipeLine.staysInPlace(store.settingValues.value)) return SwipeLine.inPlace(live, store.groups.value)
         return SwipeLine.frozen(live, frozenSwipeState.value) { it.id }
     }
 

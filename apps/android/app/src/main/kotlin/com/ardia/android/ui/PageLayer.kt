@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.Surface
+import com.ardia.android.browse.SwipeLine
 import com.ardia.android.browse.selected
 import com.ardia.android.browse.parseTone
 import com.ardia.android.glass.LocalGlassBackdrop
@@ -97,7 +98,10 @@ fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlayerView, d
     val reduceMotion = LocalReduceMotion.current
     val pager = rememberTabSwipeController()
     val frozenSwipe by browser.frozenSwipe.collectAsState()
-    val line = remember(snapshot, selected?.isPrivate, frozenSwipe) {
+    val tabGroups by browser.store.groups.collectAsState()
+    val settingValues by browser.store.settingValues.collectAsState()
+    val staysInPlace = SwipeLine.staysInPlace(settingValues)
+    val line = remember(snapshot, selected?.isPrivate, frozenSwipe, staysInPlace, tabGroups) {
         selected?.let { browser.swipeLine(it.isPrivate) }.orEmpty()
     }
     val index = remember(line, selected?.id) {

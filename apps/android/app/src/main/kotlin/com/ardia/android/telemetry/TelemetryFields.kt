@@ -102,6 +102,7 @@ enum class Counted(val wire: String) {
     VideoAssistantGestures("video_assistant_gestures"),
     VideoAssistantControls("video_assistant_controls"),
     DeckGridShown("deck_grid_shown"),
+    TabsKeptInPlace("tabs_kept_in_place"),
     SpacesSwitched("spaces_switched"),
     ProfilesSwitched("profiles_switched"),
     SpacesCreated("spaces_created"),

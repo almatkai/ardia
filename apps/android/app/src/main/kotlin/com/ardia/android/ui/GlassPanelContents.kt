@@ -273,7 +273,7 @@ internal fun TabsPanel(browser: Browser, state: GlassBarState, dark: Boolean) {
     LaunchedEffect(browser) { browser.pictureShownTab() }
     val place = rememberBarPlace(browser)
     val incognito = place.space.id == Incognito.ID
-    val tabs = remember(snapshot, incognito) { browser.swipeLine(incognito) }
+    val tabs = remember(snapshot, incognito, groups) { browser.swipeLine(incognito) }
     val cells = remember(tabs, groups) { cellsOf(TabGroupLayout.arranged(tabs, groups)) }
     val sync = syncStateOf(rememberAndroidSync())
     val pins = remember(sync, place.space) { syncedView(sync)?.profiles?.firstOrNull { it.syncId == place.space.id }?.pinned?.tiles.orEmpty().take(4) }
