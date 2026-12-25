@@ -146,6 +146,7 @@ fun GlassBar(browser: Browser, model: PageBarModel?, tabCount: Int, pager: TabSw
     }
     LaunchedEffect(place.space) { state.settleTone(toneOf(place.space), still) }
     val anchors = LocalSearchAnchors.current
+    val lift = LocalDeckLift.current
     Row(modifier.fillMaxWidth().height(Bar.height), horizontalArrangement = Arrangement.spacedBy(GlassBarSize.gap)) {
         GlassPiece(GlassPart.Spaces, dark, vertical = true, passing, modifier = Modifier.width(GlassBarSize.left)) {
             Row(Modifier.fillMaxSize().padding(horizontal = GlassBarSize.side)) {
@@ -185,7 +186,7 @@ fun GlassBar(browser: Browser, model: PageBarModel?, tabCount: Int, pager: TabSw
                         browser.newTab()
                     }
                 }
-                DotsButton(tabCount, dark, onTabs = { state.open(GlassPanel.Tabs) }, onDeck = browser::showDeck)
+                DotsButton(tabCount, dark, onTabs = { state.open(GlassPanel.Tabs) }, onDeck = { if (lift?.open() != true) browser.showDeck() })
             }
         }
         GlassPiece(GlassPart.Plus, dark, vertical = false, passing, modifier = Modifier.width(Bar.height)) {
@@ -341,7 +342,8 @@ private fun <T> Reel(
 private fun AddressFace(browser: Browser, model: PageBarModel?, pager: TabSwipeController?, dark: Boolean, modifier: Modifier, onOpen: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     var width by remember { mutableFloatStateOf(0f) }
-    val swipe = if (pager != null) Modifier.tabSwipeGesture(pager, browser::step, browser::showDeck) else Modifier
+    val lift = LocalDeckLift.current
+    val swipe = if (pager != null) Modifier.tabSwipeGesture(pager, browser::step, browser::showDeck, lift) else Modifier
     val label = model?.let { "Address, ${it.host}" } ?: GlassBarWords.SEARCH
     fun shift(): Float = pager?.let { if (it.settlingTab != null || it.width <= 0f) 0f else it.offset.value / it.width * width } ?: 0f
     Box(

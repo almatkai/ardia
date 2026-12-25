@@ -270,6 +270,7 @@ private fun GridTile(
     }
     val title = tab.title.ifBlank { shownHost(tab.url).ifBlank { "Untitled Tab" } }
     val tone = parseTone(tab.themeColor)?.let { Color(it) }
+    val floor = pageFloor(browser, tab) ?: scheme.surfaceContainerLow
     val corner = Corners.of(g.corner.dp)
     Column(
         modifier
@@ -340,7 +341,7 @@ private fun GridTile(
                         shape = corner
                         clip = true
                     }
-                    .background(tone ?: scheme.surfaceContainerLow)
+                    .background(floor)
                     .semantics {
                         contentDescription = "$title, ${shownHost(tab.url)}"
                         this.selected = selected
@@ -364,7 +365,7 @@ private fun GridTile(
             ) {
                 val shown = picture
                 if (shown != null) {
-                    Image(bitmap = shown, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+                    PagePicture(shown, Modifier.fillMaxSize())
                 } else {
                     TabFace(tab, title, tone)
                 }

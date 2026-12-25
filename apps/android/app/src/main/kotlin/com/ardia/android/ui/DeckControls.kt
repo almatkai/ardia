@@ -37,6 +37,8 @@ import com.ardia.design.ArdiaSymbols
 import com.ardia.design.LocalReduceMotion
 import com.ardia.design.Radius
 import com.ardia.mobile.Tab
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.padding
 
 @Composable
 internal fun DeckControls(
@@ -85,18 +87,28 @@ internal fun DeckControls(
     }
 }
 
+private val CLOSE_HEIGHT = 32.dp
+
 @Composable
 private fun DeckClose(enabled: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     val touch = rememberGlassTouch()
     Box(
         Modifier
-            .size(176.dp, Bar.height)
-            .glassFade { if (enabled) 1f else 0.5f }
-            .glassTouch(touch, LocalReduceMotion.current, vertical = false)
-            .glassPanel(Radius.panel, blur = 8.dp, panel = false, touch = touch)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .height(Bar.height)
+            .clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(DeckMenuWords.closeAll, style = MaterialType.titleMedium, color = MaterialTheme.colorScheme.onSurface) }
+    ) {
+        Box(
+            Modifier
+                .height(CLOSE_HEIGHT)
+                .glassFade { if (enabled) 1f else 0.5f }
+                .glassTouch(touch, LocalReduceMotion.current, vertical = false)
+                .glassPanel(CLOSE_HEIGHT / 2, blur = 8.dp, panel = false, touch = touch)
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(DeckMenuWords.closeAll, style = MaterialType.labelMedium, color = MaterialTheme.colorScheme.error) }
+    }
 }
 
 @Composable

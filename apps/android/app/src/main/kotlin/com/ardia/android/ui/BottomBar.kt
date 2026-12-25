@@ -142,8 +142,10 @@ fun BarPill(
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
     onStep: ((Int) -> Unit)? = null,
+    onDeck: (() -> Unit)? = null,
     pager: TabSwipeController? = null,
 ) {
+    val lift = LocalDeckLift.current
     val haptics = LocalHapticFeedback.current
     val dark = glassDark()
     val state = LocalGlassBar.current
@@ -157,7 +159,7 @@ fun BarPill(
     ) {
         Box(
             Modifier
-                .then(if (pager != null && onStep != null) Modifier.tabSwipeGesture(pager, onStep) else Modifier)
+                .then(if (pager != null && onStep != null) Modifier.tabSwipeGesture(pager, onStep, onDeck, lift) else Modifier)
                 .combinedClickableCompat(onClick = onExpand, onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onMenu()
@@ -194,6 +196,7 @@ fun FoldingPageBar(
     onMenu: () -> Unit,
     beside: @Composable () -> Unit = {},
     onStep: ((Int) -> Unit)? = null,
+    onDeck: (() -> Unit)? = null,
     pager: TabSwipeController? = null,
 ) {
     val reduceMotion = LocalReduceMotion.current
@@ -237,7 +240,7 @@ fun FoldingPageBar(
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BarPill(model, onExpand, onMenu, Modifier.weight(1f, fill = false), onStep = onStep, pager = pager)
+                BarPill(model, onExpand, onMenu, Modifier.weight(1f, fill = false), onStep = onStep, onDeck = onDeck, pager = pager)
                 beside()
             }
         }

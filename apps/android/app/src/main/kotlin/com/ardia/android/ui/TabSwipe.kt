@@ -70,6 +70,7 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sign
 import kotlin.math.truncate
+import androidx.compose.ui.geometry.Offset
 
 data class OutgoingPose(val x: Float, val scale: Float, val dim: Float)
 
@@ -389,11 +390,13 @@ fun Modifier.tabSwipeGesture(
     pager: TabSwipeController,
     onStep: (Int) -> Unit,
     onSwipeUp: (() -> Unit)? = null,
+    lift: DeckLift? = null,
 ): Modifier = composed {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val currentStep by rememberUpdatedState(onStep)
     val currentSwipeUp by rememberUpdatedState(onSwipeUp)
+    val currentLift by rememberUpdatedState(lift)
     var dragSpan by remember { mutableFloatStateOf(0f) }
     val rubberLimit = with(density) { TabSwipePhysics.RUBBER_LIMIT_DP.dp.toPx() }
     val opposingVelocity = with(density) { TabSwipePhysics.OPPOSING_VELOCITY_DP.dp.toPx() }
@@ -411,15 +414,18 @@ fun Modifier.tabSwipeGesture(
                 var totalY = 0f
                 var intent = BarGestureKind.NONE
                 var active = true
+                var lifted: DeckLift? = null
                 while (active) {
                     val event = awaitPointerEvent()
                     val change = event.changes.firstOrNull { it.id == down.id }
                     if (change == null) {
                         if (intent == BarGestureKind.PAGER) pager.cancelDrag()
+                        lifted?.cancel()
                         break
                     }
                     if (change.isConsumed) {
                         if (intent == BarGestureKind.PAGER) pager.cancelDrag()
+                        lifted?.cancel()
                         break
                     }
                     if (!change.pressed) {
@@ -437,7 +443,8 @@ fun Modifier.tabSwipeGesture(
                                 )
                             }
                             BarGestureKind.DECK_PULL -> {
-                                if (-totalY > upAt) currentSwipeUp?.invoke()
+                                val velocity = tracker.calculateVelocity()
+                                lifted?.end(Offset(velocity.x, velocity.y)) ?: run { if (-totalY > upAt) currentSwipeUp?.invoke() }
                             }
                             BarGestureKind.NONE -> {}
                         }
@@ -462,7 +469,12 @@ fun Modifier.tabSwipeGesture(
                                     tracker.addPosition(change.uptimeMillis, change.position)
                                     pager.dragBy(totalX, rubberLimit)
                                 }
-                                BarGestureKind.DECK_PULL -> change.consume()
+                                BarGestureKind.DECK_PULL -> {
+                                    change.consume()
+                                    tracker.resetTracking()
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    lifted = currentLift?.takeIf { it.begin() }
+                                }
                                 BarGestureKind.NONE -> active = false
                             }
                         }
@@ -472,6 +484,8 @@ fun Modifier.tabSwipeGesture(
                         pager.dragBy(delta.x, rubberLimit)
                     } else if (intent == BarGestureKind.DECK_PULL) {
                         change.consume()
+                        tracker.addPosition(change.uptimeMillis, change.position)
+                        lifted?.drag(delta.x, delta.y)
                     }
                 }
             }

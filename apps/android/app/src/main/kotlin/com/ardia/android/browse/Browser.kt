@@ -340,10 +340,12 @@ class Browser(
         engine.show(page.id)
     }
 
-    fun showDeck() {
+    fun showDeck() = showDeck(pictured = false)
+
+    fun showDeck(pictured: Boolean) {
         endPeek(lingers = false)
         val page = shownPageState.value
-        if (page != null) capture(page)
+        if (page != null && !pictured) capture(page)
         closeTransient()
         searchState.value = null
         frozenSwipeState.value = null
@@ -836,13 +838,11 @@ class Browser(
         scope.launch { runCatching { store.tabs.saveState(id, bytes) } }
     }
 
-    fun pictureShownTab() {
-        shownPageState.value?.let(::capture)
-    }
+    fun pictureShownTab(): Job? = shownPageState.value?.let(::capture)
 
-    private fun capture(page: Page) {
+    private fun capture(page: Page): Job {
         val id = page.id
-        scope.launch {
+        return scope.launch {
             val width = TabPictures.captureWidth(page.view.value)
             val shot = runCatching { page.snapshot(width, true) }.getOrNull() ?: return@launch
             val file = pictures.save(id, shot.bitmap) ?: return@launch

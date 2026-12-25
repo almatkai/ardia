@@ -90,6 +90,8 @@ import com.ardia.mobile.SettingKey
 import com.ardia.mobile.SettingValue
 import com.ardia.mobile.Tab
 import com.ardia.android.glass.GlassButton
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.zIndex
 
 @Composable
 fun AppRoot(app: ArdiaRustApp, chooseFiles: (PageRequest) -> Unit) {
@@ -143,6 +145,9 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
     val selected = snapshot.selected()
     var previousSurface by remember(browser) { mutableStateOf(surface) }
     val deckTransition = rememberDeckTransitionController()
+    val scope = rememberCoroutineScope()
+    val deckLift = remember(browser) { DeckLift(scope, deckTransition, browser::pictureShownTab) { browser.showDeck(pictured = true) } }
+    val deckBackdrop = remember { GlassBackdrop() }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val statusBarPx = WindowInsets.statusBars.getTop(density).toFloat()
@@ -221,7 +226,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
                 val activeDeck = deckTransition.active
                 val deckProgress = deckTransition.currentProgress()
                 when (activeDeck?.phase) {
-                    DeckTransitionPhase.EnteringDeck -> deckProgress < 0.5f
+                    DeckTransitionPhase.Pulling, DeckTransitionPhase.EnteringDeck -> deckProgress < 0.5f
                     DeckTransitionPhase.OpeningTab -> deckProgress <= 0.5f
                     DeckTransitionPhase.SettlingTab -> true
                     null -> surface == Surface.Browsing
@@ -250,9 +255,11 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
                 .onSizeChanged { rootSize = it }
                 .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier),
         ) {
-            if (previousSurface == Surface.Browsing && surface == Surface.Deck && !deckTransition.isEnteringDeck && !reduceMotion && rootSize.width > 0 && rootSize.height > 0) {
+            val stage: () -> DeckStage? = {
                 val leavingTab = selected
-                if (leavingTab != null && browser.visibleTabs(incognito).any { it.id == leavingTab.id }) {
+                if (reduceMotion || rootSize.width <= 0 || rootSize.height <= 0 || leavingTab == null || browser.visibleTabs(incognito).none { it.id == leavingTab.id }) {
+                    null
+                } else {
                     val pageFrame = DeckRect(0f, 0f, rootSize.width.toFloat(), rootSize.height.toFloat())
                     val grid = (values[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true
                     val (cardFrame, cardCornerDp, cardElevationDp) = if (grid) {
@@ -265,17 +272,22 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
                         val g = DeckGeometry.on(rootSize.width.toFloat(), rootSize.height.toFloat(), statusBarPx, navBarPx, room, density.density)
                         Triple(DeckRect(g.focusLeading, g.cardTop, g.cardWidth, g.cardHeight), DeckGeometry.CORNER, 10f)
                     }
-                    deckTransition.prepareEnterDeck(leavingTab, pageFrame, cardFrame, cardCornerDp, cardElevationDp)
+                    DeckStage(leavingTab, DeckTransitionPose(pageFrame, cardFrame, cardCornerDp = cardCornerDp, statusPx = statusBarPx), cardElevationDp)
                 }
+            }
+            SideEffect { deckLift.stage = { if (surface == Surface.Browsing) stage() else null } }
+            if (previousSurface == Surface.Browsing && surface == Surface.Deck && !deckTransition.isEnteringDeck) {
+                stage()?.let { deckTransition.prepareEnterDeck(it.tab, it.pose.pageFrame, it.pose.cardFrame, it.pose.cardCornerDp, it.cardElevationDp, statusBarPx) }
             } else if (surface == Surface.Start) {
                 deckTransition.cancel()
-            } else if (surface == Surface.Browsing && deckTransition.active != null && !deckTransition.isHandling(selected?.id)) {
+            } else if (surface == Surface.Browsing && deckTransition.active != null && !deckTransition.lifting && !deckTransition.isHandling(selected?.id)) {
                 deckTransition.cancel()
             }
+            if (surface != Surface.Browsing && deckTransition.lifting) deckTransition.reachDeck()
             SideEffect { previousSurface = surface }
             val activeTransition = deckTransition.active
             LaunchedEffect(activeTransition?.serial) {
-                val current = activeTransition ?: return@LaunchedEffect
+                val current = activeTransition?.takeIf { it.phase != DeckTransitionPhase.Pulling } ?: return@LaunchedEffect
                 deckTransition.syncTo(current)
                 when (current.phase) {
                     DeckTransitionPhase.EnteringDeck -> {
@@ -289,29 +301,33 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
                         deckTransition.overlayAlpha.animateTo(0f, DeckTransitionController.SettleFade)
                         deckTransition.finish(current.serial)
                     }
-                    DeckTransitionPhase.SettlingTab -> Unit
+                    DeckTransitionPhase.Pulling, DeckTransitionPhase.SettlingTab -> Unit
                 }
             }
             val openTabFromDeck: (Tab, DeckRect, Float, Float) -> Unit = { tab, cardFrame, cardCornerDp, cardElevationDp ->
                 if (!reduceMotion && rootSize.width > 0 && rootSize.height > 0) {
                     val pageFrame = DeckRect(0f, 0f, rootSize.width.toFloat(), rootSize.height.toFloat())
-                    deckTransition.startOpenTab(tab, pageFrame, cardFrame, cardCornerDp, cardElevationDp)
+                    deckTransition.startOpenTab(tab, pageFrame, cardFrame, cardCornerDp, cardElevationDp, statusBarPx)
                 }
                 browser.showTab(tab.id)
             }
             Box(Modifier.fillMaxSize().then(if (browsing && peek != null) Modifier.clearAndSetSemantics {} else Modifier)) {
                 if (surface == Surface.Browsing) {
-                    BrowsingSurface(browser, page, miniPlayer, deckTransition, trayColor)
+                    Box(Modifier.fillMaxSize().zIndex(if (deckTransition.lifting) 1f else 0f)) {
+                        CompositionLocalProvider(LocalDeckLift provides deckLift) { BrowsingSurface(browser, page, miniPlayer, deckTransition, trayColor) }
+                    }
                 }
                 if (surface == Surface.Deck || deckTransition.keepDeckVisible) {
-                    TabDeck(
-                        browser = browser,
-                        exiting = surface == Surface.Browsing,
-                        overlayVisible = overlayVisible,
-                        playerRoom = miniPlayerRoom(miniPlayer, Surface.Deck, false),
-                        transition = deckTransition,
-                        onOpenTab = openTabFromDeck,
-                    )
+                    CompositionLocalProvider(LocalGlassBackdrop provides if (deckTransition.lifting) deckBackdrop else backdrop) {
+                        TabDeck(
+                            browser = browser,
+                            exiting = surface == Surface.Browsing,
+                            overlayVisible = overlayVisible,
+                            playerRoom = miniPlayerRoom(miniPlayer, Surface.Deck, false),
+                            transition = deckTransition,
+                            onOpenTab = openTabFromDeck,
+                        )
+                    }
                 }
                 AnimatedVisibility(
                     visible = surface == Surface.Start,

@@ -2,17 +2,15 @@ package com.ardia.android.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,46 +21,45 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.parseTone
 import com.ardia.android.theme.LocalBarLook
 import com.ardia.browser.PageState
-import com.ardia.design.Corners
 import com.ardia.mobile.Tab
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 data class DeckRect(
     val left: Float,
     val top: Float,
     val width: Float,
     val height: Float,
-)
+) {
+    val bottom: Float get() = top + height
+}
 
 data class DeckTransitionPose(
     val pageFrame: DeckRect,
     val cardFrame: DeckRect,
     val pageCornerDp: Float = 0f,
     val cardCornerDp: Float,
+    val statusPx: Float = 0f,
 ) {
     fun frame(progress: Float): DeckRect {
         val t = if (progress.isFinite()) progress else 0f
-        return DeckRect(
-            left = pageFrame.left + (cardFrame.left - pageFrame.left) * t,
-            top = pageFrame.top + (cardFrame.top - pageFrame.top) * t,
-            width = max(pageFrame.width + (cardFrame.width - pageFrame.width) * t, 0f),
-            height = max(pageFrame.height + (cardFrame.height - pageFrame.height) * t, 0f),
-        )
+        val width = max(pageFrame.width + (cardFrame.width - pageFrame.width) * t, 0f)
+        val shrink = if (pageFrame.width > 0f) width / pageFrame.width else 1f
+        val full = if (pageFrame.width > 0f) cardFrame.width / pageFrame.width * (pageFrame.height - statusPx) else cardFrame.height
+        val height = max(shrink * (pageFrame.height - hiddenTop(t)) + (cardFrame.height - full) * t, 0f)
+        val bottom = pageFrame.bottom + (cardFrame.bottom - pageFrame.bottom) * t
+        return DeckRect(left = pageFrame.left + (cardFrame.left - pageFrame.left) * t, top = bottom - height, width = width, height = height)
     }
+
+    fun hiddenTop(progress: Float): Float = if (progress.isFinite()) statusPx * progress.coerceIn(0f, 1f) else 0f
 
     fun cornerDp(progress: Float): Float {
         val t = if (progress.isFinite()) progress else 0f
@@ -72,6 +69,11 @@ data class DeckTransitionPose(
     fun chromeAlpha(progress: Float): Float =
         ((progress - CHROME_START) / (1f - CHROME_START)).coerceIn(0f, 1f)
 
+    fun pageBarAlpha(progress: Float): Float = 1f - controlsAlpha(progress)
+
+    fun controlsAlpha(progress: Float): Float =
+        ((progress - CONTROLS_START) / (CONTROLS_END - CONTROLS_START)).coerceIn(0f, 1f)
+
     fun backdropAlpha(progress: Float): Float =
         (progress / BACKDROP_END).coerceIn(0f, 1f)
 
@@ -79,12 +81,16 @@ data class DeckTransitionPose(
         (cardElevationDp * progress.coerceIn(0f, 1f)).coerceAtLeast(0f)
 
     companion object {
-        private const val CHROME_START = 0.35f
+        private const val CHROME_START = 0.5f
         private const val BACKDROP_END = 0.45f
+        private const val CONTROLS_START = 0.15f
+        private const val CONTROLS_END = 0.7f
+        const val CHROME_RISE = 18f
     }
 }
 
 enum class DeckTransitionPhase {
+    Pulling,
     EnteringDeck,
     OpeningTab,
     SettlingTab,
@@ -104,7 +110,11 @@ class DeckTransitionController {
     var active by mutableStateOf<ActiveDeckTransition?>(null)
         private set
     val progress = Animatable(0f)
+    val offset = Animatable(Offset.Zero, Offset.VectorConverter)
+    val reveal = Animatable(1f)
     val overlayAlpha = Animatable(1f)
+    var lifting by mutableStateOf(false)
+        private set
     private var serial by mutableLongStateOf(0L)
     private var syncedSerial by mutableLongStateOf(0L)
 
@@ -115,6 +125,44 @@ class DeckTransitionController {
         return if (syncedSerial == current.serial) progress.value else current.initialProgress
     }
 
+    fun currentFrame(): DeckRect? {
+        val frame = active?.pose?.frame(currentProgress()) ?: return null
+        val away = offset.value
+        return if (away == Offset.Zero) frame else frame.copy(left = frame.left + away.x, top = frame.top + away.y)
+    }
+
+    fun beginPull(stage: DeckStage) {
+        serial += 1L
+        lifting = true
+        active = ActiveDeckTransition(
+            serial = serial,
+            phase = DeckTransitionPhase.Pulling,
+            tab = stage.tab,
+            pose = stage.pose,
+            cardElevationDp = stage.cardElevationDp,
+            initialProgress = 0f,
+        )
+    }
+
+    suspend fun syncPull() {
+        val current = active?.takeIf { it.phase == DeckTransitionPhase.Pulling } ?: return
+        progress.snapTo(current.initialProgress)
+        offset.snapTo(Offset.Zero)
+        reveal.snapTo(0f)
+        syncedSerial = current.serial
+    }
+
+    fun land(expectedSerial: Long): Boolean {
+        val current = active ?: return false
+        if (current.serial != expectedSerial || current.phase != DeckTransitionPhase.Pulling) return false
+        active = current.copy(phase = DeckTransitionPhase.EnteringDeck)
+        return true
+    }
+
+    fun reachDeck() {
+        lifting = false
+    }
+
     fun currentOverlayAlpha(): Float {
         val current = active ?: return 0f
         return if (syncedSerial == current.serial) overlayAlpha.value else 1f
@@ -122,6 +170,8 @@ class DeckTransitionController {
 
     suspend fun syncTo(transition: ActiveDeckTransition) {
         progress.snapTo(transition.initialProgress)
+        offset.snapTo(Offset.Zero)
+        reveal.snapTo(1f)
         overlayAlpha.snapTo(1f)
         syncedSerial = transition.serial
     }
@@ -133,11 +183,11 @@ class DeckTransitionController {
     val isSettlingTab: Boolean get() = active?.phase == DeckTransitionPhase.SettlingTab
 
     val keepDeckVisible: Boolean
-        get() = active?.phase == DeckTransitionPhase.OpeningTab
+        get() = lifting || active?.phase == DeckTransitionPhase.OpeningTab
 
     val hiddenTabId: String?
         get() = when (active?.phase) {
-            DeckTransitionPhase.EnteringDeck, DeckTransitionPhase.OpeningTab -> active?.tab?.id
+            DeckTransitionPhase.Pulling, DeckTransitionPhase.EnteringDeck, DeckTransitionPhase.OpeningTab -> active?.tab?.id
             DeckTransitionPhase.SettlingTab, null -> null
         }
 
@@ -153,6 +203,7 @@ class DeckTransitionController {
         cardFrame: DeckRect,
         cardCornerDp: Float,
         cardElevationDp: Float,
+        statusPx: Float = 0f,
     ) {
         val continuing = active?.let { it.tab.id == tab.id && it.phase == DeckTransitionPhase.OpeningTab } == true
         val start = if (continuing) progress.value.coerceIn(0f, 1f) else 0f
@@ -166,6 +217,7 @@ class DeckTransitionController {
                 cardFrame = cardFrame,
                 pageCornerDp = 0f,
                 cardCornerDp = cardCornerDp,
+                statusPx = statusPx,
             ),
             cardElevationDp = cardElevationDp,
             initialProgress = start,
@@ -178,6 +230,7 @@ class DeckTransitionController {
         cardFrame: DeckRect,
         cardCornerDp: Float,
         cardElevationDp: Float,
+        statusPx: Float = 0f,
     ) {
         val continuing = active?.let { it.tab.id == tab.id && it.phase == DeckTransitionPhase.EnteringDeck } == true
         val start = if (continuing) progress.value.coerceIn(0f, 1f) else 1f
@@ -191,6 +244,7 @@ class DeckTransitionController {
                 cardFrame = cardFrame,
                 pageCornerDp = 0f,
                 cardCornerDp = cardCornerDp,
+                statusPx = statusPx,
             ),
             cardElevationDp = cardElevationDp,
             initialProgress = start,
@@ -199,7 +253,7 @@ class DeckTransitionController {
 
     fun retargetCard(tabId: String, cardFrame: DeckRect, cardCornerDp: Float) {
         val current = active ?: return
-        if (current.phase != DeckTransitionPhase.EnteringDeck || current.tab.id != tabId) return
+        if ((current.phase != DeckTransitionPhase.EnteringDeck && current.phase != DeckTransitionPhase.Pulling) || current.tab.id != tabId) return
         if (current.pose.cardFrame == cardFrame && current.pose.cardCornerDp == cardCornerDp) return
         active = current.copy(
             pose = current.pose.copy(cardFrame = cardFrame, cardCornerDp = cardCornerDp),
@@ -213,17 +267,18 @@ class DeckTransitionController {
     }
 
     fun finish(expectedSerial: Long) {
-        if (active?.serial == expectedSerial) active = null
+        if (active?.serial == expectedSerial) cancel()
     }
 
     fun cancel() {
         if (active != null) active = null
+        if (lifting) lifting = false
     }
 
     companion object {
         val MotionSpring = spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = 750f,
+            stiffness = 420f,
             visibilityThreshold = 0.005f,
         )
         val SettleFade = tween<Float>(durationMillis = 50)
@@ -237,8 +292,7 @@ fun rememberDeckTransitionController(): DeckTransitionController = remember { De
 fun DeckFlyingCard(
     browser: Browser,
     transition: ActiveDeckTransition,
-    progress: Float,
-    statusBarHeightPx: Float,
+    controller: DeckTransitionController,
     pictureRevision: Long,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -248,44 +302,19 @@ fun DeckFlyingCard(
     LaunchedEffect(tab.id, tab.snapshotFile, pictureRevision) {
         picture = browser.pictures.load(tab.id, tab.snapshotFile) ?: picture
     }
-    val frame = transition.pose.frame(progress)
-    val cornerDp = transition.pose.cornerDp(progress)
-    val elevationDp = transition.pose.shadowElevationDp(progress, transition.cardElevationDp)
-    val statusHeightPx = (statusBarHeightPx * (1f - progress.coerceIn(0f, 1f))).coerceAtLeast(0f)
     val title = tab.title.ifBlank { shownHost(tab.url).ifBlank { "Untitled Tab" } }
     val liveState = browser.pageOf(tab.id)?.state?.collectAsState()?.value
     val tone = (liveState?.let { it.themeColor ?: it.backgroundColor } ?: parseTone(tab.themeColor))?.let { Color(it) }
-    val widthDp = with(density) { frame.width.toDp() }
-    val heightDp = with(density) { frame.height.toDp() }
-    val statusHeightDp = with(density) { statusHeightPx.toDp() }
-    Box(
-        Modifier
-            .offset { IntOffset(frame.left.roundToInt(), frame.top.roundToInt()) }
-            .size(widthDp, heightDp)
-            .graphicsLayer {
-                shadowElevation = elevationDp.dp.toPx()
-                shape = Corners.of(cornerDp.dp)
-                clip = cornerDp > 0.1f
-            }
-            .background(tone ?: scheme.surfaceContainerLow),
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            if (statusHeightPx > 0.5f) {
-                Box(Modifier.fillMaxWidth().height(statusHeightDp).background(tone ?: scheme.surface))
-            }
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                val shown = picture
-                if (shown != null) {
-                    Image(
-                        bitmap = shown,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        alignment = Alignment.TopCenter,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    TabFace(tab, title, tone)
-                }
+    val floor = pageFloor(browser, tab) ?: scheme.surface
+    val status = with(density) { transition.pose.statusPx.toDp() }
+    Column(Modifier.fillMaxSize().lifted(controller, { true }, { floor })) {
+        Box(Modifier.fillMaxWidth().height(status).background(tone ?: scheme.surface))
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            val shown = picture
+            if (shown != null) {
+                PagePicture(shown, Modifier.fillMaxSize())
+            } else {
+                Box(Modifier.fillMaxSize().unscaled(controller)) { TabFace(tab, title, tone) }
             }
         }
     }
