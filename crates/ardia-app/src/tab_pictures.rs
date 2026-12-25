@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::coordinator::AppCoordinator;
 
-pub const KEEP: usize = 40;
+pub const KEEP: usize = DECODED_KEEP + 4;
 pub const DECODED_KEEP: usize =
     ardia_ui::sidebar::tab_switcher::MAX_ASKED_CARDS * ardia_state::splits::MAX_SPLIT_PANES;
 pub const PICTURE_SCALE: f64 = 0.25;
