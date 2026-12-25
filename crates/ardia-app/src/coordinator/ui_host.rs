@@ -1025,8 +1025,13 @@ impl UiHost for AppCoordinator {
         self.drop_site_script(id);
     }
 
-    fn zap_elements(&self, tab: &TabId, site: &str) -> Option<ardia_ui::host::ZapSession> {
-        self.zap_in(tab, site)
+    fn pick_elements(
+        &self,
+        tab: &TabId,
+        site: &str,
+        aim: ardia_ui::host::PickAim,
+    ) -> Option<ardia_ui::host::ZapSession> {
+        self.zap_in(tab, site, aim)
     }
 
     fn arc_themes(&self) -> futures::channel::oneshot::Receiver<Vec<ardia_ui::ArcThemeChoice>> {
