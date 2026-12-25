@@ -55,7 +55,6 @@ impl AppCoordinator {
         }
         self.start_site_boosts(&manager);
         self.watch_space_behind();
-        self.watch_closed_tabs();
         let safe_mode = crate::plugins::v3::launch_safe_mode(self, &manager, data_dir);
         crate::plugins::v3::start_in_background(&manager, safe_mode);
     }
@@ -127,6 +126,7 @@ impl AppCoordinator {
         crate::peek_links::watch_mouse();
         crate::content_blocker::menu_pick::watch_menu_picks(self.weak());
         self.install_page_swipes();
+        self.watch_closed_tabs();
         let state = self.store.snapshot();
         let has_browser = state.windows.values().any(|w| w.kind.has_tabs());
         if !has_browser {
