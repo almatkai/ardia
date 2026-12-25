@@ -29,6 +29,7 @@ use crate::window::layout::Rect;
 
 mod code;
 mod element;
+mod look;
 mod menu;
 mod parts;
 mod reset;
@@ -1154,6 +1155,7 @@ impl Render for BoostPanel {
         let zap = self.zap_section(&boost, window, cx);
         let code = self.code_section(&boost, window, cx);
         let elements = self.element_section(&boost, window, cx);
+        let looks = whole.then(|| self.look_section(&boost, window, cx));
         let menu = self.open_menu(window, cx);
         crate::content::web_slot::page_hole_shell(div().id("boost-panel"), radius::panel())
             .debug_selector(|| "boost-panel".into())
@@ -1208,6 +1210,7 @@ impl Render for BoostPanel {
                     .flex_col()
                     .gap(px(PAD))
                     .children(bar.map(|bar| div().flex_none().opacity(dim).child(bar)))
+                    .children(looks.map(|looks| looks.opacity(dim)))
                     .child(div().flex_none().opacity(dim).child(parts))
                     .child(self.resettable(pad, tint_reset).flex_none().opacity(dim))
                     .children(shade.map(|rows| div().flex_none().opacity(dim).child(rows)))

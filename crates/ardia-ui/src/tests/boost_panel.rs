@@ -1,4 +1,4 @@
-use ardia_state::boosts::{Boost, Shade, TextCase};
+use ardia_state::boosts::{Boost, Look, Shade, TextCase};
 use ardia_state::windows::WindowKind;
 use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
 
@@ -119,6 +119,25 @@ fn every_control_updates_the_stored_boost_and_the_injected_css(cx: &mut TestAppC
     assert_eq!(matches, ardia_state::boosts::matches_for(SITE));
 }
 
+#[gpui::test]
+fn a_look_is_picked_swapped_and_taken_off_with_one_press(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    browser.click(cx, "boost-look-soft");
+    assert_eq!(boost(&browser).look, Some(Look::Soft));
+    let painted = browser.host.site_paint(SITE).unwrap().1;
+    assert_eq!((painted.look, painted.dark), (Some(Look::Soft), false));
+    browser.click(cx, "boost-look-night");
+    let painted = browser.host.site_paint(SITE).unwrap().1;
+    assert_eq!((painted.look, painted.dark), (Some(Look::Night), true));
+    assert!(
+        !boost(&browser).dark,
+        "the Dark switch stays the user's own"
+    );
+    browser.click(cx, "boost-look-night");
+    assert!(browser.host.boosts().get(SITE).is_none());
+    assert!(browser.host.site_paint(SITE).is_none());
+}
 #[gpui::test]
 fn dragging_the_pad_follows_the_pointer_and_arrows_move_the_knob(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
