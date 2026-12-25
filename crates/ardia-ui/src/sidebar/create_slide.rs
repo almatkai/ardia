@@ -3,11 +3,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{
-    GLOW_ROOM, PAGE_SNAPSHOTS, TILES_TO_LIST, drag, folders, grid_height, model, page, page_active,
-    pinned_shown, sidebar_inner_width, sidebar_top_gap, tile_grid, top_apps_fit,
+    GLOW_ROOM, TILES_TO_LIST, drag, folders, grid_height, model, page, page_active, pinned_shown,
+    sidebar_inner_width, sidebar_top_gap, tile_grid, top_apps_fit,
 };
 use crate::scale::px;
 use crate::window::chrome::Chrome;
+use crate::window::ink_ground::inked;
 use ardia_state::{BrowserState, ProfileId};
 use ardia_theme::ProfileColor;
 use ardia_theme::layout::sidebar;
@@ -55,6 +56,7 @@ impl DraftLook {
 struct Slide {
     original: ProfileId,
     person: bool,
+    required: bool,
     color: DraftLook,
     icon: Option<String>,
     committed: Option<ProfileId>,
@@ -119,6 +121,7 @@ pub fn open(
     window: &str,
     original: ProfileId,
     person: bool,
+    required: bool,
     color: ProfileColor,
     order: Vec<ProfileId>,
     cx: &mut Context<PeopleLayer>,
@@ -152,6 +155,7 @@ pub fn open(
         states.entry(window.to_owned()).or_default().slide = Some(Slide {
             original,
             person,
+            required,
             color: color.into(),
             icon: None,
             committed: None,
@@ -208,7 +212,7 @@ pub fn swipe(
         let Some(slide) = states
             .get_mut(window)
             .and_then(|s| s.slide.as_mut())
-            .filter(|s| s.committed.is_none() && width > 0.0)
+            .filter(|s| s.committed.is_none() && !s.required && width > 0.0)
         else {
             return Swiped::default();
         };
@@ -287,7 +291,7 @@ pub fn cancel(window: &str, destination: Option<ProfileId>, still: bool) -> bool
             return false;
         };
         slide.motion.position(super::motion_clock::now());
-        if slide.committed.is_some() {
+        if slide.committed.is_some() || slide.required {
             return true;
         }
         slide.closing = true;
@@ -419,11 +423,16 @@ pub fn commit(window: &str, profile: &ProfileId) {
     });
 }
 
-pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
+pub(super) fn pages(c: &Chrome, window: &Window, draft: Frame, page_height: f32) -> AnyElement {
+    let width = c.layout.sidebar_width;
+    let slid = |ground: Option<gpui::InkScope>, by: f32| {
+        ground.map(|ground| ground.moved(gpui::point(px(by), px(0.0))))
+    };
     let sections = model::shared_sections_for(c.state, c.window.id.as_str(), Some(&draft.original));
     let look = c.look.of_profile(c.state, &draft.original);
     let c = &Chrome {
         drag_source: Default::default(),
+        memo: Default::default(),
         sections: &sections,
         look: look.ink(),
         p: &look.ink().p,
@@ -435,17 +444,24 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
         let look = c.look.of_profile(c.state, profile);
         let chrome = Chrome {
             drag_source: Default::default(),
+            memo: Default::default(),
             sections: &sections,
             look: look.ink(),
             p: &look.ink().p,
             active: page_active(c, profile),
             ..*c
         };
-        page(&chrome, profile, page_height, !draft.person)
+        inked(
+            slid(
+                chrome.sidebar_ink_ground(window),
+                (1.0 - draft.progress) * width,
+            ),
+            page(&chrome, profile, page_height, !draft.person, None),
+        )
+        .into_any_element()
     } else {
-        draft.view.clone().into_any_element()
+        inked(None, draft.view.clone().into_any_element()).into_any_element()
     };
-    let width = c.layout.sidebar_width;
     let cells = folders::cell_count(&c.sections.tiles);
     let docked = super::docked_for(&format!("{}:{}", c.window.id, draft.original));
     let player = crate::media::sidebar_player::player_height(c, &draft.original, docked);
@@ -460,8 +476,6 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
     } else {
         0.0
     };
-    PAGE_SNAPSHOTS
-        .with(|m| crate::window::forget::forget_in(&mut *m.borrow_mut(), c.window.id.as_str()));
     div()
         .id("sidebar-pages")
         .debug_selector(|| "sidebar-pages".into())
@@ -481,7 +495,10 @@ pub(super) fn pages(c: &Chrome, draft: Frame, page_height: f32) -> AnyElement {
                 .left(px(-draft.progress * width))
                 .w(px(width))
                 .px(px(sidebar::INSET))
-                .child(page(c, &draft.original, page_height, anchored)),
+                .child(inked(
+                    slid(c.sidebar_ink_ground(window), -draft.progress * width),
+                    page(c, &draft.original, page_height, anchored, None),
+                )),
         )
         .child(
             div()

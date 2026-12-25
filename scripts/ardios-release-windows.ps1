@@ -61,6 +61,17 @@ function Get-NativeLines([scriptblock]$Command) {
 
 function Say([string]$Message) { Write-Host "==> $Message" }
 
+function Send-ReleaseFiles([string]$Tag, [string]$Repo, [string[]]$Files, [int]$Attempts = 4) {
+  for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+    if ((Invoke-Native { & gh release upload $Tag -R $Repo @Files --clobber }) -eq 0) { return $true }
+    if ($attempt -lt $Attempts) {
+      Write-Host "upload to $Tag failed (try $attempt of $Attempts), trying again in $(15 * $attempt)s"
+      Start-Sleep -Seconds (15 * $attempt)
+    }
+  }
+  $false
+}
+
 function Read-ArdiosEnv([string]$Path) {
   $values = @{}
   foreach ($line in Get-Content -LiteralPath $Path) {
@@ -124,8 +135,28 @@ if (-not (Test-Path -LiteralPath $Key -PathType Leaf)) {
 }
 if ($Publish) {
   if ((Invoke-Native { & gh auth status *> $null }) -ne 0) { throw "gh isn't signed in: run gh auth login" }
-  & git -C $root fetch -q origin
+  & git -C $root fetch -q --prune origin
   if (-not (& git -C $root branch -r --contains $commit)) { throw "push $commit first: the release points at it on GitHub" }
+  $python = (Get-Command python -ErrorAction SilentlyContinue).Source
+  if (-not $python) { throw "publishing checks the release train with scripts/ardios-release-train.py: install Python 3" }
+  $trainScript = Join-Path $root "scripts\ardios-release-train.py"
+  $releaseBranch = "$(& $python -I $trainScript branch $version)".Trim()
+  $onBranch = "$(& git -C $root symbolic-ref --quiet --short HEAD)".Trim()
+  if ($onBranch -ne $releaseBranch) {
+    $here = if ($onBranch) { $onBranch } else { "a detached HEAD" }
+    throw "Ardios $version ships only from $releaseBranch, and this is $here (.agents/skills/ardios-release-train/SKILL.md)"
+  }
+  if ("$(& git -C $root rev-parse "origin/$releaseBranch")".Trim() -ne $commit) {
+    throw "$releaseBranch here isn't origin's tip: pull or push it first, so the release carries everything merged into it"
+  }
+  if ($Lane) {
+    $mainVersion = (Get-NativeLines { & git -C $root show origin/main:ardios.env } | Where-Object { $_ -match '^ARDIOS_VERSION=' }) -replace '^ARDIOS_VERSION=', ''
+    $releaseRefs = Get-NativeLines { & git -C $root for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/release/ardios-*' }
+    $open = @($releaseRefs | & $python -I $trainScript open "$mainVersion".Trim() | Where-Object { $_ })
+    if ($open.Count -ne 1 -or $open[0].Trim() -ne $releaseBranch) {
+      throw "the open release branch is $($open -join ', '), not ${releaseBranch}: releases go out in version order"
+    }
+  }
   $listed = Get-NativeLines { & gh release view $tag -R $repo --json assets -q ".assets[].name" }
   if ($listed -match "windows-x64-setup\.exe$") { throw "$tag already has a Windows installer" }
 }
@@ -176,9 +207,14 @@ if (-not $UboDir) {
   if ($code -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $UboDir "manifest.json"))) { throw "uBlock Origin didn't vendor" }
 }
 
+Say "Easel page"
+$easel = Join-Path $work "easel"
+$code = Invoke-Native { & node (Join-Path $root "scripts/build-easel.mjs") --out $easel 2>&1 | Out-Host }
+if ($code -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $easel "manifest.json"))) { throw "the easel page didn't build" }
+
 Say "Assemble"
 $app = Join-Path $dist "app"
-& (Join-Path $windows "assemble-gpui.ps1") -Engine $Engine -AppDll $appDll -UboDir $UboDir -UpdateVerify $verify -Out $app -Shippable -Version $version -Build $build
+& (Join-Path $windows "assemble-gpui.ps1") -Engine $Engine -AppDll $appDll -UboDir $UboDir -EaselDir $easel -UpdateVerify $verify -Out $app -Shippable -Version $version -Build $build
 Copy-Item -LiteralPath $publicPem -Destination (Join-Path $app "windows-update.pem") -Force
 
 Say "Installer"
@@ -219,7 +255,7 @@ if ((Invoke-Native { & gh release view $tag -R $repo *> $null }) -ne 0) {
   if ($channel -eq "nightly") { $create += "--prerelease" }
   if ((Invoke-Native { & gh @create }) -ne 0) { throw "couldn't make $tag" }
 }
-if ((Invoke-Native { & gh release upload $tag -R $repo $setup "$setup.sha256" --clobber }) -ne 0) { throw "couldn't upload $setupName" }
+if (-not (Send-ReleaseFiles $tag $repo @($setup, "$setup.sha256"))) { throw "couldn't upload $setupName" }
 $body = (Get-NativeLines { & gh release view $tag -R $repo --json body -q .body }) -join "`n"
 if ($body -notmatch "## Windows") {
   $notes = Join-Path $dist "notes-with-windows.md"
@@ -238,7 +274,7 @@ if ($body -notmatch "## Windows") {
 if ((Invoke-Native { & gh release view $ardios.ARDIOS_FEED_TAG -R $repo *> $null }) -ne 0) {
   throw "$($ardios.ARDIOS_FEED_TAG) doesn't exist on ${repo}: publish the Mac half once first"
 }
-if ((Invoke-Native { & gh release upload $ardios.ARDIOS_FEED_TAG -R $repo @feeds --clobber }) -ne 0) { throw "couldn't upload the update feed" }
+if (-not (Send-ReleaseFiles $ardios.ARDIOS_FEED_TAG $repo $feeds)) { throw "couldn't upload the update feed" }
 
 if ($Lane) {
   Say "Record $version in ardios.env"

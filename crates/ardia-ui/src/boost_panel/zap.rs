@@ -188,7 +188,7 @@ impl BoostPanel {
             .p(px(FONT_INSET))
             .border(px(1.0))
             .border_color(p.control_border)
-            .rounded(px(radius::tile()))
+            .rounded(px(radius::control()))
             .bg(p.control)
             .flex()
             .flex_col()

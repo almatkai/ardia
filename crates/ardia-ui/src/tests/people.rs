@@ -1,7 +1,9 @@
 use ardia_state::ProfileId;
+use ardia_state::live::{LiveCommand, LiveFolderKind, LiveState};
 use gpui::TestAppContext;
 
 use super::support::{Browser, InWindow, SteppedClock, send_and_park as send};
+use crate::mock::HostCall;
 use crate::msg::Msg;
 use crate::profiles::layer::{PeopleMsg, ProfilePlace};
 
@@ -74,6 +76,138 @@ fn rename_sheet_commits_a_trimmed_name(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn custom_filter_sheet_names_a_bad_term_then_sets_and_clears_the_query(cx: &mut TestAppContext) {
+    let staged = |query: &str| {
+        let mut live = LiveState::default();
+        live.create_folder(
+            "lf".into(),
+            "default",
+            LiveFolderKind::PullRequests,
+            None,
+            0,
+        );
+        live.set_query("lf", query);
+        live
+    };
+    let asked = |browser: &Browser| -> Vec<String> {
+        browser
+            .host
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                HostCall::Live(LiveCommand::SetQuery { query, .. }) => Some(query),
+                _ => None,
+            })
+            .collect()
+    };
+    let browser = Browser::open(cx);
+    browser.host.set_live(staged(""));
+    let open = Msg::People(PeopleMsg::FilterLiveFolder("lf".into()));
+    send(&browser, cx, open.clone());
+    let resting = browser
+        .bounds(cx, "filter-live-folder")
+        .expect("the filter sheet");
+    browser.typed(cx, "label:bug");
+    browser.keys(cx, "enter");
+    let explained = browser
+        .bounds(cx, "filter-live-folder")
+        .expect("the sheet stays open");
+    assert!(explained.size.height > resting.size.height);
+    assert_eq!(asked(&browser), Vec::<String>::new());
+    browser.keys(cx, "cmd-a");
+    browser.typed(cx, " draft:false ");
+    assert_eq!(
+        browser
+            .bounds(cx, "filter-live-folder")
+            .map(|sheet| sheet.size.height),
+        Some(resting.size.height)
+    );
+    browser.keys(cx, "enter");
+    assert!(!people(&browser, cx, |layer| layer.is_open()));
+    assert_eq!(asked(&browser), ["draft:false"]);
+    browser.host.set_live(staged("draft:false"));
+    send(&browser, cx, open);
+    browser.keys(cx, "backspace");
+    browser.keys(cx, "enter");
+    assert_eq!(asked(&browser), ["draft:false", ""]);
+}
+
+struct SmartServices;
+
+impl crate::primitives::text_editing::TextFieldServices for SmartServices {
+    fn show_menu(
+        &self,
+        _: Vec<crate::host::NativeMenuItem>,
+    ) -> Option<futures::channel::oneshot::Receiver<Option<String>>> {
+        None
+    }
+    fn can_paste(&self) -> bool {
+        false
+    }
+    fn misspelled_ranges(&self, _: &str) -> Vec<std::ops::Range<usize>> {
+        Vec::new()
+    }
+    fn guesses(&self, _: &str, _: std::ops::Range<usize>) -> Vec<String> {
+        Vec::new()
+    }
+    fn ignore_word(&self, _: &str) {}
+    fn learn_word(&self, _: &str) {}
+    fn look_up(&self, _: crate::primitives::text_editing::LookUp) {}
+    fn search_web(&self, _: &str) {}
+    fn speak(&self, _: &str) {}
+    fn stop_speaking(&self) {}
+    fn is_speaking(&self) -> bool {
+        false
+    }
+    fn set_secure_input(&self, _: bool) {}
+    fn substitution_defaults(&self) -> crate::primitives::text_editing::Substitutions {
+        crate::primitives::text_editing::Substitutions {
+            quotes: true,
+            dashes: true,
+            replacement: true,
+            ..Default::default()
+        }
+    }
+}
+
+#[gpui::test]
+fn custom_filter_keeps_straight_quotes_with_smart_quotes_on(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        crate::primitives::text_editing::TextServices::install(
+            std::sync::Arc::new(SmartServices),
+            cx,
+        )
+    });
+    let browser = Browser::open(cx);
+    let mut live = LiveState::default();
+    live.create_folder(
+        "lf".into(),
+        "default",
+        LiveFolderKind::PullRequests,
+        None,
+        0,
+    );
+    browser.host.set_live(live);
+    send(
+        &browser,
+        cx,
+        Msg::People(PeopleMsg::FilterLiveFolder("lf".into())),
+    );
+    browser.typed(cx, "author:\"sam\"");
+    browser.keys(cx, "enter");
+    let asked: Vec<String> = browser
+        .host
+        .calls()
+        .into_iter()
+        .filter_map(|call| match call {
+            HostCall::Live(LiveCommand::SetQuery { query, .. }) => Some(query),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, ["author:\"sam\""]);
+}
+
+#[gpui::test]
 fn icon_picker_searches_and_sets_the_profile_icon(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     let id = ProfileId::default_profile();
@@ -89,8 +223,9 @@ fn icon_picker_searches_and_sets_the_profile_icon(cx: &mut TestAppContext) {
         people(&browser, cx, |layer| layer.picking_for().cloned()),
         Some(id.clone())
     );
-    assert!(browser.bounds(cx, "icon-picker").is_some());
-    assert!(browser.bounds(cx, "icon-grid").is_some());
+    let panel = browser.drawn(cx, "icon-picker");
+    let grid = browser.drawn(cx, "icon-grid");
+    assert_eq!(grid.left() - panel.left(), panel.right() - grid.right());
     browser.typed(cx, "rocket");
     browser.keys(cx, "enter");
     assert_eq!(
@@ -187,6 +322,10 @@ fn switcher_cell_width(browser: &Browser, cx: &mut TestAppContext, id: &ProfileI
 #[gpui::test]
 fn the_active_profile_keeps_its_icon_when_the_others_fall_back_to_dots(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
+    browser.patch(
+        cx,
+        ardia_state::settings::SettingsPatch::new().set("sidebarWidth", 250.0),
+    );
     for name in ["Work", "Home", "Gym", "Music", "Travel", "Games", "Study"] {
         browser.act(
             cx,

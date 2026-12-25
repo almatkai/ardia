@@ -1,7 +1,8 @@
 param(
   [Parameter(Mandatory = $true)][ValidateSet("x64", "arm64")][string]$Cpu,
   [Parameter(Mandatory = $true)][string]$Out,
-  [string]$Repository = "ardia-browser/ardia"
+  [string]$Repository = "ardia-browser/ardia",
+  [string]$Archive = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,9 +19,14 @@ if (Test-Path -LiteralPath $Out) {
 $scratch = Join-Path ([System.IO.Path]::GetTempPath()) ("ardia-engine-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $scratch -Force | Out-Null
 try {
-  & gh release download $prebuilt.release --repo $Repository --pattern $entry.asset --dir $scratch
-  if ($LASTEXITCODE -ne 0) { throw "gh could not download $($entry.asset) from the release $($prebuilt.release) of $Repository" }
-  $archive = Join-Path $scratch $entry.asset
+  if ($Archive) {
+    if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) { throw "the engine archive '$Archive' is not a file" }
+    $archive = (Resolve-Path -LiteralPath $Archive).Path
+  } else {
+    & gh release download $prebuilt.release --repo $Repository --pattern $entry.asset --dir $scratch
+    if ($LASTEXITCODE -ne 0) { throw "gh could not download $($entry.asset) from the release $($prebuilt.release) of $Repository" }
+    $archive = Join-Path $scratch $entry.asset
+  }
   $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($hash -ne $entry.sha256.ToLowerInvariant()) { throw "$($entry.asset) has SHA-256 $hash, not $($entry.sha256)" }
   $unpacked = Join-Path $scratch "unpacked"

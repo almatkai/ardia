@@ -67,6 +67,7 @@ fn the_create_menu_lists_people_then_page_tools_then_windows(cx: &mut TestAppCon
             "New Folder",
             "-",
             "New Boost",
+            "New Easel",
             "New Split",
             "New Tab",
             "-",
@@ -101,6 +102,7 @@ fn incognito_create_menu_has_no_space_or_profile_entries(cx: &mut TestAppContext
     assert!(find(&entries, &["New Space…"]).is_none());
     assert!(find(&entries, &["New Profile…"]).is_none());
     assert!(find(&entries, &["New Boost"]).is_none());
+    assert!(find(&entries, &["New Easel"]).is_none());
     assert!(find(&entries, &["New Tab"]).is_some());
     assert!(find(&entries, &["New Folder"]).is_some());
 }

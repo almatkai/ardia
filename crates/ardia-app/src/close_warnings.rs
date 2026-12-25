@@ -1,16 +1,21 @@
 use std::cell::Cell;
-use std::path::{Path, PathBuf};
 
 use ardia_state::actions::Action;
+use ardia_state::easels;
 use ardia_state::group_names::{Member, group_label};
 use ardia_state::groups;
 use ardia_state::settings::SettingsPatch;
 use ardia_state::windows::WindowKind;
 use ardia_state::{BrowserState, ProfileId, TabId, WindowId};
 use futures::channel::oneshot;
-use serde_json::json;
 
 use crate::coordinator::AppCoordinator;
+
+mod dialog_test;
+mod membership;
+use crate::platform::close_warnings as platform;
+
+pub use dialog_test::{read_pick, test_answer};
 
 pub const MIN_WINDOW_TABS: usize = 2;
 pub const QUIT_TITLE: &str = "Are you sure you want to quit Ardia?";
@@ -19,6 +24,10 @@ pub const ASK_AGAIN: &str = "Don\u{2019}t ask me again";
 pub const QUIT_ASK_AGAIN: &str = "Don't ask again";
 pub const MOVE_ASK_AGAIN: &str = "Don't warn me again";
 pub const MOVE_MESSAGE: &str = "Moving tabs between profiles could result in some data being lost.";
+pub const EASEL_KEEP: &str = "Keep in Easels";
+pub const EASEL_DELETE: &str = "Delete Easel";
+pub const EASEL_ASK_AGAIN: &str = "Always keep without asking";
+pub const EASEL_MESSAGE: &str = "Keep it and it stays in Easels, ready to open again. Delete it and everything on it is gone for good.";
 pub const CANCEL: &str = "Cancel";
 
 pub(crate) fn quit_question_tag(attempt: u64) -> String {
@@ -30,6 +39,7 @@ pub enum WarningKind {
     Quitting,
     ClosingWindow,
     ClosingLastTab,
+    ClosingEasel,
     ClosingTabGroup,
     MovingTabsToProfile,
 }
@@ -40,6 +50,7 @@ impl WarningKind {
             WarningKind::Quitting => "warnBeforeQuitting",
             WarningKind::ClosingWindow => "warnBeforeClosingWindow",
             WarningKind::ClosingLastTab => "warnBeforeClosingLastTab",
+            WarningKind::ClosingEasel => "warnBeforeClosingEasel",
             WarningKind::ClosingTabGroup => "warnBeforeClosingTabGroup",
             WarningKind::MovingTabsToProfile => "warnBeforeMovingTabsToProfile",
         }
@@ -57,6 +68,7 @@ pub struct Warning {
     pub title: String,
     pub message: String,
     pub confirm: String,
+    pub alternative: Option<String>,
     pub suppression: &'static str,
     pub closing: Vec<TabId>,
 }
@@ -64,6 +76,7 @@ pub struct Warning {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WarningAnswer {
     pub confirmed: bool,
+    pub alternative: bool,
     pub suppressed: bool,
     pub dismissed: bool,
 }
@@ -71,17 +84,16 @@ pub struct WarningAnswer {
 #[derive(Clone, Default)]
 pub struct WarningAsk(std::sync::Arc<std::sync::atomic::AtomicU64>);
 
-const NO_SHEET: u64 = u64::MAX;
+pub(crate) const NO_SHEET: u64 = u64::MAX;
 
 impl WarningAsk {
-    #[cfg(target_os = "macos")]
-    fn showing(&self, request: Option<u64>) {
+    pub(crate) fn showing(&self, request: Option<u64>) {
         self.0
             .store(request.unwrap_or(0), std::sync::atomic::Ordering::Release);
     }
 
-    fn had_none(&self) {
-        self.0.store(NO_SHEET, std::sync::atomic::Ordering::Release);
+    pub(crate) fn had_none(&self) {
+        self.showing(Some(NO_SHEET));
     }
 
     fn request(&self) -> u64 {
@@ -93,18 +105,7 @@ impl WarningAsk {
     }
 
     pub fn take_away(&self) -> bool {
-        let request = self.request();
-        #[cfg(target_os = "macos")]
-        {
-            request != 0
-                && request != NO_SHEET
-                && ardia_engine::macos::dialogs::Alert::take_away(request).is_ok()
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = request;
-            false
-        }
+        platform::take_away(self.request())
     }
 }
 
@@ -264,6 +265,7 @@ pub fn close_window_warning(state: &BrowserState, window: &WindowId, closing: &[
         } else {
             "Close All Tabs".to_owned()
         },
+        alternative: None,
         suppression: ASK_AGAIN,
         closing: closing.to_vec(),
     }
@@ -314,6 +316,36 @@ fn last_tab_warning(state: &BrowserState, next: &BrowserState, tabs: &[TabId]) -
     })
 }
 
+fn easel_warning(state: &BrowserState, next: &BrowserState, tabs: &[TabId]) -> Option<Warning> {
+    let [closing] = tabs else {
+        return None;
+    };
+    let tab = state.tab(closing.as_str())?;
+    if !state.settings.warn_before_closing_easel
+        || tab.live.peek
+        || tab.profile_id.is_incognito()
+        || next.tab(closing.as_str()).is_some()
+        || easels::board_of(&tab.url).is_none()
+        || easels::shown_elsewhere(state, closing)
+    {
+        return None;
+    }
+    let name = match tab.title.trim() {
+        "" => "Untitled Easel",
+        title => title,
+    };
+    Some(Warning {
+        kind: WarningKind::ClosingEasel,
+        window: Some(tab.window_id.clone()),
+        title: format!("Close \u{201c}{name}\u{201d}?"),
+        message: EASEL_MESSAGE.to_owned(),
+        confirm: EASEL_KEEP.to_owned(),
+        alternative: Some(EASEL_DELETE.to_owned()),
+        suppression: EASEL_ASK_AGAIN,
+        closing: vec![closing.clone()],
+    })
+}
+
 pub fn group_title(state: &BrowserState, group: &groups::TabGroup) -> String {
     let members: Vec<Member> = group
         .tab_ids
@@ -354,8 +386,9 @@ fn group_warning(state: &BrowserState, group: &str) -> Option<Warning> {
             )
         },
         confirm: "Close Group".to_owned(),
+        alternative: None,
         suppression: ASK_AGAIN,
-        closing: Vec::new(),
+        closing: membership::group_members(&g.tab_ids),
     })
 }
 
@@ -383,6 +416,7 @@ fn move_warning(state: &BrowserState, tabs: &[TabId], profile: &ProfileId) -> Op
         },
         message: MOVE_MESSAGE.to_owned(),
         confirm: if many { "Move Tabs" } else { "Move Tab" }.to_owned(),
+        alternative: None,
         suppression: MOVE_ASK_AGAIN,
         closing: Vec::new(),
     })
@@ -406,15 +440,18 @@ fn group_move_warning(
         title: format!("Move Group to {name}?"),
         message: MOVE_MESSAGE.to_owned(),
         confirm: "Move Group".to_owned(),
+        alternative: None,
         suppression: MOVE_ASK_AGAIN,
-        closing: Vec::new(),
+        closing: membership::group_members(&g.tab_ids),
     })
 }
 
 pub fn warning_for(state: &BrowserState, next: &BrowserState, action: &Action) -> Option<Warning> {
     match action {
         Action::CloseWindow { window } => window_warning(state, next, window),
-        Action::CloseTabs { tabs, .. } => last_tab_warning(state, next, tabs),
+        Action::CloseTabs { tabs, .. } => {
+            easel_warning(state, next, tabs).or_else(|| last_tab_warning(state, next, tabs))
+        }
         Action::CloseGroup { group } => group_warning(state, group.as_str()),
         Action::MoveTabsToProfile { tabs, profile, .. }
         | Action::DropTabsInProfile { tabs, profile, .. } => move_warning(state, tabs, profile),
@@ -435,7 +472,7 @@ pub fn closes_unnamed_tabs(
         return false;
     };
     warning_for(state, &next, action)
-        .is_some_and(|fresh| fresh.closing.iter().any(|tab| !named.contains(tab)))
+        .is_some_and(|fresh| membership::has_unnamed(named, &fresh.closing))
 }
 
 pub fn home_after_declined_move(
@@ -459,47 +496,10 @@ pub fn quit_warning(state: &BrowserState) -> Option<Warning> {
         title: QUIT_TITLE.to_owned(),
         message: QUIT_MESSAGE.to_owned(),
         confirm: "Quit".to_owned(),
+        alternative: None,
         suppression: QUIT_ASK_AGAIN,
         closing: Vec::new(),
     })
-}
-
-pub fn read_pick(pick: &str) -> WarningAnswer {
-    let words: Vec<&str> = pick
-        .split([',', '\n'])
-        .map(str::trim)
-        .filter(|w| !w.is_empty())
-        .collect();
-    WarningAnswer {
-        confirmed: words.contains(&"confirm"),
-        suppressed: words.contains(&"suppress"),
-        dismissed: false,
-    }
-}
-
-pub fn test_answer(warning: &Warning, file: &Path) -> Option<WarningAnswer> {
-    let dump = json!({
-        "kind": "confirm",
-        "warning": warning.kind.setting(),
-        "title": warning.title,
-        "message": warning.message,
-        "confirmTitle": warning.confirm,
-        "cancelTitle": CANCEL,
-        "suppression": warning.suppression,
-        "windowId": warning.window.as_ref().map(|w| w.as_str()),
-    });
-    if let Ok(bytes) = serde_json::to_vec_pretty(&dump) {
-        let staged = file.with_extension("json.tmp");
-        if std::fs::write(&staged, bytes).is_ok() {
-            let _ = std::fs::rename(&staged, file);
-        }
-    }
-    let mut pick_name = file.as_os_str().to_owned();
-    pick_name.push(".pick");
-    let pick_file = PathBuf::from(pick_name);
-    let pick = std::fs::read_to_string(&pick_file).ok();
-    let _ = std::fs::remove_file(&pick_file);
-    pick.map(|pick| read_pick(&pick))
 }
 
 impl AppCoordinator {
@@ -539,88 +539,7 @@ impl AppCoordinator {
             let _ = answer.send(picked);
             return (reply, ask);
         }
-        #[cfg(target_os = "macos")]
-        {
-            use ardia_engine::macos::dialogs::Alert;
-            let mut alert =
-                Alert::confirm(&warning.title, &warning.message, &warning.confirm, CANCEL)
-                    .suppression(warning.suppression);
-            if let Some(tag) = &dismissable_as {
-                alert = alert.dismissable_as(tag);
-            }
-            let parent = warning
-                .window
-                .as_ref()
-                .filter(|_| self.config.hosts_native_windows)
-                .and_then(|window| self.engine_window(window))
-                .and_then(|engine_window| {
-                    self.engine()
-                        .and_then(|engine| engine.native_window_handle(engine_window).ok())
-                });
-            let sheet = parent.is_some();
-            if sheet_only && !sheet {
-                ask.had_none();
-                let _ = answer.send(WarningAnswer::default());
-                return (reply, ask);
-            }
-            let shown = alert.show(parent.as_ref());
-            ask.showing(shown.request());
-            let asked = ask.clone();
-            let kind = warning.kind;
-            self.spawn(async move {
-                let mut response = shown.await;
-                if sheet_only && response.is_err() {
-                    asked.had_none();
-                } else if sheet && let Err(problem) = &response {
-                    log::info!(
-                        "{kind:?} couldn't attach to its window ({problem}), so it asks app-wide"
-                    );
-                    let app_wide = alert.show(None);
-                    asked.showing(app_wide.request());
-                    response = app_wide.await;
-                }
-                let answered = match response {
-                    Ok(response) => WarningAnswer {
-                        confirmed: response.chose(0),
-                        suppressed: response.suppressed,
-                        dismissed: response.dismissed,
-                    },
-                    Err(problem) => {
-                        log::warn!("{kind:?} couldn't be shown ({problem}), so nothing changes");
-                        WarningAnswer::default()
-                    }
-                };
-                let _ = answer.send(answered);
-            });
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = dismissable_as;
-            let seen = warning.kind == WarningKind::Quitting || self.a_person_can_see_questions();
-            if !sheet_only && seen {
-                let confirmed = self.ask_confirm_with(
-                    warning.window.clone(),
-                    warning.title.clone(),
-                    warning.message.clone(),
-                    warning.confirm.clone(),
-                    CANCEL,
-                );
-                self.spawn(async move {
-                    let _ = answer.send(WarningAnswer {
-                        confirmed: confirmed.await.unwrap_or_default(),
-                        suppressed: false,
-                        dismissed: false,
-                    });
-                });
-            } else {
-                ask.had_none();
-                log::info!(
-                    "{:?} needs a sheet or a person to see it, and has neither here",
-                    warning.kind
-                );
-                let _ = answer.send(WarningAnswer::default());
-            }
-        }
+        self.show_warning(warning, sheet_only, dismissable_as.as_deref(), &ask, answer);
         (reply, ask)
     }
 
@@ -668,6 +587,10 @@ impl AppCoordinator {
                     patch: kind.silenced(),
                     from_sync: false,
                 });
+            }
+            if answer.alternative && kind == WarningKind::ClosingEasel {
+                me.delete_closing_easel(&named, action).await;
+                return;
             }
             if !answer.confirmed {
                 if let Some((window, profile)) =
@@ -905,6 +828,45 @@ mod tests {
     }
 
     #[test]
+    fn closing_the_only_tab_of_an_easel_offers_to_keep_or_delete_it() {
+        const TRIP: &str = "0f3c2d1e-aaaa-4bbb-8ccc-123456789abc";
+        let board = easels::board_url(TRIP);
+        let mut w = World::new();
+        let window = w.window(&["https://a.example", &board, "https://b.example"]);
+        let tabs = w.tabs(&window);
+        let easel = tabs
+            .iter()
+            .find(|tab| w.state.tab(tab.as_str()).unwrap().url == board)
+            .unwrap()
+            .clone();
+        let close = |tabs: Vec<TabId>| Action::CloseTabs {
+            tabs,
+            last_closes_window: true,
+        };
+        let asked = w.warning(&close(vec![easel.clone()])).expect("asks");
+        assert_eq!(asked.kind, WarningKind::ClosingEasel);
+        assert_eq!(asked.confirm, EASEL_KEEP);
+        assert_eq!(asked.alternative.as_deref(), Some(EASEL_DELETE));
+        assert_eq!(asked.closing, std::slice::from_ref(&easel));
+        assert_eq!(w.warning(&close(tabs)), None, "several tabs just close");
+        let second = w
+            .act(Action::NewTab {
+                window,
+                tab: NewTab {
+                    url: Some(board),
+                    ..NewTab::default()
+                },
+            })
+            .tab
+            .unwrap();
+        assert_eq!(w.warning(&close(vec![second.clone()])), None);
+        w.act(close(vec![second]));
+        assert!(w.warning(&close(vec![easel.clone()])).is_some());
+        w.set("warnBeforeClosingEasel", false);
+        assert_eq!(w.warning(&close(vec![easel])), None);
+    }
+
+    #[test]
     fn a_yes_covers_only_the_tabs_its_warning_named() {
         let mut w = World::new();
         w.window(&["https://a.example"]);
@@ -926,6 +888,68 @@ mod tests {
             closes_unnamed_tabs(&w.state, &w.ids, &close, &named),
             "a tab opened while the warning was up is asked about"
         );
+    }
+
+    #[test]
+    fn group_replies_cover_only_members_present_when_asked() {
+        for moving in [false, true] {
+            for remove in [false, true] {
+                for add in [false, true] {
+                    let mut w = World::new();
+                    let window = w.window(&[
+                        "https://a.example",
+                        "https://b.example",
+                        "https://c.example",
+                        "https://d.example",
+                    ]);
+                    let tabs = w.tabs(&window);
+                    let group = w
+                        .act(Action::CreateGroup {
+                            tabs: tabs[..3].to_vec(),
+                            name: "Work".into(),
+                        })
+                        .group
+                        .unwrap();
+                    let action = if moving {
+                        let profile = w
+                            .act(Action::CreateProfile {
+                                name: "Other".into(),
+                                color: None,
+                                icon: None,
+                            })
+                            .profile
+                            .unwrap();
+                        Action::MoveGroupToProfile {
+                            group: group.clone(),
+                            profile,
+                            background: false,
+                            place: None,
+                        }
+                    } else {
+                        Action::CloseGroup {
+                            group: group.clone(),
+                        }
+                    };
+                    let named = w.warning(&action).unwrap().closing;
+                    if remove {
+                        w.act(Action::RemoveFromGroups {
+                            tabs: vec![tabs[0].clone()],
+                        });
+                    }
+                    if add {
+                        w.act(Action::AddToGroup {
+                            group,
+                            tabs: vec![tabs[3].clone()],
+                        });
+                    }
+                    assert_eq!(
+                        closes_unnamed_tabs(&w.state, &w.ids, &action, &named),
+                        add,
+                        "{action:?}, remove={remove}, add={add}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -1094,15 +1118,24 @@ mod tests {
             read_pick("confirm,suppress\n"),
             WarningAnswer {
                 confirmed: true,
+                alternative: false,
                 suppressed: true,
                 dismissed: false
             }
         );
         assert_eq!(read_pick("cancel"), WarningAnswer::default());
         assert_eq!(
+            read_pick("alternative"),
+            WarningAnswer {
+                alternative: true,
+                ..WarningAnswer::default()
+            }
+        );
+        assert_eq!(
             read_pick("suppress"),
             WarningAnswer {
                 confirmed: false,
+                alternative: false,
                 suppressed: true,
                 dismissed: false
             }
@@ -1131,6 +1164,7 @@ mod tests {
             test_answer(&warning, &file),
             Some(WarningAnswer {
                 confirmed: true,
+                alternative: false,
                 suppressed: false,
                 dismissed: false
             })

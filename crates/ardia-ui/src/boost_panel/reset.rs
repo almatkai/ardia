@@ -31,7 +31,7 @@ impl BoostPanel {
         .size(px(SIDE))
         .cursor_default()
         .tooltip(tooltip(label.into(), &self.p))
-        .child(icon(Icon::ResetArrow, 9.0, self.p.text_secondary))
+        .child(icon(Icon::Reset, 9.0, self.p.text_secondary))
         .into_any_element()
     }
 

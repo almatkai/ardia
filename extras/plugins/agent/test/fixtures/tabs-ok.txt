@@ -1,0 +1,81 @@
+{
+  "profiles": [
+    {
+      "id": "default",
+      "name": "Personal"
+    }
+  ],
+  "windows": [
+    {
+      "id": "w-my1512agm778-1",
+      "kind": "normal",
+      "focused": true,
+      "profile": "default",
+      "profileName": "Personal",
+      "activeTab": "tab-my1512agm778-3",
+      "spaces": [
+        {
+          "profile": "default",
+          "profileName": "Personal",
+          "shown": true,
+          "activeTab": "tab-my1512agm778-3",
+          "topApps": [],
+          "pinned": [],
+          "tabs": [
+            {
+              "type": "tab",
+              "id": "tab-my1512agm778-2",
+              "url": "",
+              "title": "",
+              "customTitle": null,
+              "icon": null,
+              "pin": null,
+              "pinned": false,
+              "folder": null,
+              "group": null,
+              "split": null,
+              "active": false,
+              "muted": false,
+              "asleep": false,
+              "index": 0
+            },
+            {
+              "type": "tab",
+              "id": "tab-my1512agm778-3",
+              "url": "http://127.0.0.1:18765/form.html",
+              "title": "Checkout",
+              "customTitle": null,
+              "icon": null,
+              "pin": null,
+              "pinned": false,
+              "folder": null,
+              "group": null,
+              "split": null,
+              "active": true,
+              "muted": false,
+              "asleep": false,
+              "index": 1
+            },
+            {
+              "type": "tab",
+              "id": "tab-my1512agm778-4",
+              "url": "http://127.0.0.1:18765/feed.html",
+              "title": "Home / X",
+              "customTitle": null,
+              "icon": null,
+              "pin": null,
+              "pinned": false,
+              "folder": null,
+              "group": null,
+              "split": null,
+              "active": false,
+              "muted": false,
+              "asleep": false,
+              "index": 2
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+mod intent;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -158,12 +159,10 @@ impl ProfilePager {
         if !self.tracking {
             return PagerOutcome::None;
         }
-        if self.horizontal.is_none() && (dx != 0.0 || dy != 0.0) {
-            self.horizontal = Some(dx.abs() > dy.abs());
-        }
-        if self.horizontal != Some(true) {
-            let resolved = self.horizontal == Some(false) || phase == TouchPhase::Ended;
-            if phase == TouchPhase::Ended {
+        let (page, finished) = intent::resolve(&mut self.horizontal, phase, dx, dy);
+        if !page {
+            let resolved = self.horizontal == Some(false) || finished;
+            if finished {
                 self.tracking = false;
             }
             if resolved && self.settle.is_none() && self.offset.abs() > f32::EPSILON {
@@ -181,7 +180,7 @@ impl ProfilePager {
             self.previous.is_some(),
             self.next.is_some(),
         );
-        if phase != TouchPhase::Ended {
+        if !finished {
             return PagerOutcome::Moved;
         }
         self.tracking = false;

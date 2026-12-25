@@ -146,7 +146,7 @@ fn a_pick_from_a_page_that_is_no_longer_the_site_is_dropped() {
     let mut session = app.zap_in(&tab, SITE, PickAim::Hide).expect("zap mode");
     settle(&app);
     app.dispatch_action(Action::Navigate {
-        tab: tab.clone(),
+        tab,
         input: "https://example.com/".into(),
     })
     .expect("navigates");

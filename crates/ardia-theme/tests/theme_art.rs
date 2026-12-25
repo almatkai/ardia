@@ -205,7 +205,7 @@ fn classic_stops_are_taken_from_the_art() {
 }
 
 #[test]
-#[ignore]
+#[ignore = "@almatkai until 2027-06-30: opt-in theme art renderer timing, cargo test --release -p ardia-theme --test theme_art renderer_timing -- --ignored --nocapture"]
 fn renderer_timing() {
     let mut art = art();
     art.points = (0..10)
@@ -286,4 +286,22 @@ fn the_sidebar_ink_reads_over_the_unshaded_art_and_keeps_ink_near_a_tie() {
     neutral.points[0].color = ThemeColor::new(0.46, 0.46, 0.46, 1.0);
     assert!(neutral.sidebar(1.5, 0.3, 0.16, Some(true)).dark_ink);
     assert!(!neutral.sidebar(1.5, 0.3, 0.16, Some(false)).dark_ink);
+}
+
+#[test]
+fn the_sidebar_ink_follows_the_brightness_the_art_is_shown_with() {
+    let mut art = art();
+    for point in &mut art.points {
+        point.color = ThemeColor::new(0.85, 0.85, 0.85, 1.0);
+    }
+    assert!(art.sidebar(1.5, 0.3, 0.16, None).dark_ink);
+    art.effects.brightness = -70.0;
+    let dimmed = art.sidebar(1.5, 0.3, 0.16, None);
+    assert!(!dimmed.dark_ink);
+    assert!(
+        dimmed
+            .tint
+            .into_iter()
+            .all(|surface| ardia_theme::RgbaColor::WHITE.contrast_ratio(surface) >= 4.5)
+    );
 }

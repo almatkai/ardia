@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use ardia_state::{Action, ProfileId, ProfilePatch, WindowId};
 use ardia_theme::ProfileColor;
-use ardia_theme::tokens::{radius, space};
+use ardia_theme::tokens::{space, swatch};
 use gpui::{
     AnyElement, Context, Entity, IntoElement, MouseButton, ParentElement, Render, SharedString,
     Styled, Subscription, Window, deferred, div, prelude::*,
@@ -15,14 +15,18 @@ use crate::icon_picker::{
     tokens as picker,
 };
 use crate::look::{Look, Palette};
-use crate::primitives::controls::{ButtonKind, PushButton};
+use crate::primitives::controls::{ButtonKind, PushButton, profile_swatch, text_field};
+use crate::primitives::sheets::{dialog_actions, dialog_title};
 use crate::primitives::text_input::{InputEvent, TextInput, focus_input};
-use crate::profiles::create::{
-    self, CreateForm, SHEET_WIDTH, SUBTITLE, SWATCH_GAP, TITLE, chosen_name, selected_group,
-};
+use crate::primitives::tokens::SheetSize;
+use crate::profiles::create::{self, CreateForm, SUBTITLE, TITLE, chosen_name, selected_group};
 use crate::profiles::create_page;
 use crate::profiles::{PROFILE_SYMBOLS, unused_profile_color};
 use crate::scale::px;
+
+mod filter;
+
+use filter::FilterSheet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProfilePlace {
@@ -36,6 +40,9 @@ pub enum PeopleMsg {
     CreatePerson,
     CreatePersonIn(ProfileId),
     CreateSpace(String),
+    CreateFirstSpace {
+        then_tour: Option<TourAfter>,
+    },
     CreateProfileMovingTabs(Vec<ardia_state::TabId>),
     Rename(ProfileId),
     RenamePerson(String),
@@ -47,6 +54,7 @@ pub enum PeopleMsg {
     OpenPersonIconPicker(String),
     AnchorAt(Option<Anchor>),
     RenameLiveFolder(String),
+    FilterLiveFolder(String),
     OpenLiveIconPicker(String),
 }
 
@@ -55,6 +63,19 @@ enum CreateKind {
     Person,
     PersonIn(ProfileId),
     Space(String),
+    FirstSpace(ProfileId),
+}
+
+impl CreateKind {
+    fn page(&self) -> create_page::PageKind {
+        match self {
+            CreateKind::Space(_) => create_page::PageKind::Space,
+            CreateKind::FirstSpace(_) => create_page::PageKind::FirstSpace,
+            CreateKind::Legacy | CreateKind::Person | CreateKind::PersonIn(_) => {
+                create_page::PageKind::Person
+            }
+        }
+    }
 }
 
 struct CreateSheet {
@@ -89,8 +110,45 @@ pub struct PeopleLayer {
     anchor: Option<Anchor>,
     create: Option<CreateSheet>,
     rename: Option<RenameSheet>,
+    filter: Option<FilterSheet>,
     picker: Option<Picker>,
     opener: Option<gpui::FocusHandle>,
+    tour_after_first_space: Option<TourAfter>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TourAfter(pub Option<String>);
+
+#[derive(Default)]
+pub struct FirstSpaceRequest(Option<(WindowId, Option<TourAfter>)>);
+
+impl gpui::Global for FirstSpaceRequest {}
+
+pub fn request_first_space(window: WindowId, then_tour: Option<TourAfter>, cx: &mut gpui::App) {
+    cx.set_global(FirstSpaceRequest(Some((window, then_tour))));
+}
+
+pub fn take_first_space_request(
+    window: &WindowId,
+    cx: &mut gpui::App,
+) -> Option<Option<TourAfter>> {
+    let pending = cx.try_global::<FirstSpaceRequest>()?.0.as_ref()?;
+    if &pending.0 != window {
+        return None;
+    }
+    cx.global_mut::<FirstSpaceRequest>()
+        .0
+        .take()
+        .map(|(_, then_tour)| then_tour)
+}
+
+pub fn first_space_starter(state: &ardia_state::BrowserState) -> Option<ProfileId> {
+    let [only] = state.profile_order.as_slice() else {
+        return None;
+    };
+    let profile = state.profile(only.as_str())?;
+    let starter = ardia_state::profiles::Profile::default_profile();
+    (profile.name == starter.name && profile.icon.is_none()).then(|| only.clone())
 }
 
 pub fn picker_actions(place: ProfilePlace, current: Option<&str>) -> Vec<PickerAction> {
@@ -113,9 +171,17 @@ impl PeopleLayer {
             anchor: None,
             create: None,
             rename: None,
+            filter: None,
             picker: None,
             opener: None,
+            tour_after_first_space: None,
         }
+    }
+
+    fn requires_first_space(&self) -> bool {
+        self.create
+            .as_ref()
+            .is_some_and(|sheet| !sheet.kind.page().cancellable())
     }
 
     fn remember_opener(&mut self, window: &Window, cx: &gpui::App) {
@@ -127,7 +193,10 @@ impl PeopleLayer {
     }
 
     pub fn is_open(&self) -> bool {
-        self.create.is_some() || self.rename.is_some() || self.picker.is_some()
+        self.create.is_some()
+            || self.rename.is_some()
+            || self.filter.is_some()
+            || self.picker.is_some()
     }
 
     pub fn creating(&self) -> bool {
@@ -144,6 +213,7 @@ impl PeopleLayer {
             .as_ref()
             .map(|sheet| &sheet.input)
             .or_else(|| self.rename.as_ref().map(|sheet| &sheet.input))
+            .or_else(|| self.filter.as_ref().map(|sheet| &sheet.input))
     }
 
     pub fn picking_for(&self) -> Option<&ProfileId> {
@@ -164,6 +234,9 @@ impl PeopleLayer {
             }
             PeopleMsg::CreateSpace(person) => {
                 self.open_named(CreateKind::Space(person), window, cx)
+            }
+            PeopleMsg::CreateFirstSpace { then_tour } => {
+                self.open_first_space(then_tour, window, cx)
             }
             PeopleMsg::CreateProfileMovingTabs(tabs) => self.open_create(tabs, window, cx),
             PeopleMsg::Rename(profile) => self.open_rename(profile, window, cx),
@@ -188,12 +261,18 @@ impl PeopleLayer {
             PeopleMsg::OpenPersonIconPicker(key) => self.open_person_picker(key, window, cx),
             PeopleMsg::AnchorAt(anchor) => self.anchor = anchor,
             PeopleMsg::RenameLiveFolder(folder) => self.open_live_rename(folder, window, cx),
+            PeopleMsg::FilterLiveFolder(folder) => self.open_live_filter(folder, window, cx),
             PeopleMsg::OpenLiveIconPicker(folder) => self.open_live_picker(folder, window, cx),
         }
         cx.notify();
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        if self.requires_first_space() {
+            self.picker = None;
+            cx.notify();
+            return;
+        }
         if crate::sidebar::create_slide::cancel(self.window_id.as_str(), None, cx.reduce_motion()) {
             self.picker = None;
             cx.notify();
@@ -201,6 +280,7 @@ impl PeopleLayer {
         }
         self.create = None;
         self.rename = None;
+        self.filter = None;
         self.picker = None;
         cx.notify();
     }
@@ -234,11 +314,7 @@ impl PeopleLayer {
         let Some(sheet) = self.create.as_ref() else {
             return div().into_any_element();
         };
-        let kind = if matches!(sheet.kind, CreateKind::Space(_)) {
-            create_page::PageKind::Space
-        } else {
-            create_page::PageKind::Person
-        };
+        let kind = sheet.kind.page();
         let state = self.host.store().snapshot();
         let draft = crate::sidebar::create_slide::draft_state(
             &state,
@@ -325,12 +401,19 @@ impl PeopleLayer {
         }
         self.open_create(Vec::new(), window, cx);
         if let Some(sheet) = self.create.as_mut() {
-            let (page, person) = match &kind {
-                CreateKind::Space(person) => (create_page::PageKind::Space, Some(person.clone())),
-                _ => (create_page::PageKind::Person, None),
+            let page = kind.page();
+            let person = match &kind {
+                CreateKind::Space(person) => Some(person.clone()),
+                _ => None,
             };
             sheet.form.person =
                 person.or_else(|| create_page::default_person(&state, self.window_id.as_str()));
+            if let CreateKind::FirstSpace(starter) = &kind
+                && let Some(profile) = state.profile(starter.as_str())
+                && let ardia_state::profiles::ColorChoice::Preset(color) = &profile.color
+            {
+                sheet.form.color = *color;
+            }
             let placeholder = create_page::copy(page).placeholder;
             sheet
                 .input
@@ -347,11 +430,64 @@ impl PeopleLayer {
                 self.window_id.as_str(),
                 browser.profile_id.clone(),
                 matches!(sheet.kind, CreateKind::Person | CreateKind::PersonIn(_)),
+                !sheet.kind.page().cancellable(),
                 sheet.form.color,
                 ardia_state::people::space_order(&state, &browser.profile_id),
                 cx,
             );
         }
+    }
+
+    fn open_first_space(
+        &mut self,
+        then_tour: Option<TourAfter>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = self.host.store().snapshot();
+        let Some(starter) = first_space_starter(&state) else {
+            if let Some(TourAfter(keys)) = then_tour {
+                crate::onboarding::tour::start(self.window_id.clone(), keys, cx);
+            }
+            return;
+        };
+        self.tour_after_first_space = then_tour;
+        self.open_named(CreateKind::FirstSpace(starter), window, cx);
+    }
+
+    fn submit_first_space(
+        &mut self,
+        sheet: CreateSheet,
+        starter: ProfileId,
+        typed: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let name = typed.trim();
+        if name.is_empty() {
+            self.create = Some(sheet);
+            cx.notify();
+            return;
+        }
+        ardia_telemetry::counts::count("first_spaces_created");
+        self.host.dispatch(Action::UpdateProfile {
+            profile: starter.clone(),
+            patch: ProfilePatch {
+                name: Some(name.to_owned()),
+                color: Some(sheet.form.color),
+                icon: Some(sheet.form.icon.clone()),
+                theme: sheet.form.draft().theme().map(Some),
+                ..ProfilePatch::default()
+            },
+        });
+        if crate::sidebar::create_slide::active(self.window_id.as_str()) {
+            crate::sidebar::create_slide::commit(self.window_id.as_str(), &starter);
+            crate::sidebar::create_slide::land(self.window_id.as_str(), &starter, 0);
+        }
+        self.picker = None;
+        if let Some(TourAfter(keys)) = self.tour_after_first_space.take() {
+            crate::onboarding::tour::start(self.window_id.clone(), keys, cx);
+        }
+        cx.notify();
     }
 
     fn delete_space(&mut self, space: ProfileId, window: &mut Window, cx: &mut Context<Self>) {
@@ -515,6 +651,11 @@ impl PeopleLayer {
             return;
         };
         let typed = sheet.input.read(cx).text().to_owned();
+        if let CreateKind::FirstSpace(starter) = &sheet.kind {
+            let starter = starter.clone();
+            self.submit_first_space(sheet, starter, &typed, cx);
+            return;
+        }
         let state = self.host.store().snapshot();
         let action = match &sheet.kind {
             CreateKind::Legacy => Action::CreateProfile {
@@ -525,6 +666,10 @@ impl PeopleLayer {
             CreateKind::Person | CreateKind::PersonIn(_) | CreateKind::Space(_)
                 if typed.trim().is_empty() =>
             {
+                self.create = Some(sheet);
+                return;
+            }
+            CreateKind::FirstSpace(_) => {
                 self.create = Some(sheet);
                 return;
             }
@@ -902,10 +1047,7 @@ impl PeopleLayer {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if !matches!(sheet.kind, CreateKind::Legacy) {
-            let kind = match sheet.kind {
-                CreateKind::Space(_) => create_page::PageKind::Space,
-                _ => create_page::PageKind::Person,
-            };
+            let kind = sheet.kind.page();
             let state = self.host.store().snapshot();
             let sidebar = state.sidebar_width(None);
             return create_page::render(
@@ -923,10 +1065,10 @@ impl PeopleLayer {
             );
         }
         let form = sheet.form.clone();
-        let swatches = div().flex().flex_wrap().gap(px(SWATCH_GAP)).children(
+        let swatches = div().flex().flex_wrap().gap(px(swatch::GAP)).children(
             ProfileColor::ALL.into_iter().map(|color| {
-                create::swatch(color, form.color == color)
-                    .id(SharedString::from(format!("create-color:{}", color.key())))
+                let id = format!("create-color:{}", color.key());
+                profile_swatch(id, color, form.color == color)
                     .debug_selector(move || format!("create-color:{}", color.key()))
                     .on_click(cx.listener(move |layer, _, _, cx| {
                         if let Some(sheet) = layer.create.as_mut() {
@@ -945,13 +1087,13 @@ impl PeopleLayer {
                     .flex()
                     .flex_col()
                     .gap(px(space::XL))
-                    .child(create::title_block(TITLE, Some(SUBTITLE), p))
+                    .child(dialog_title(TITLE, Some(SUBTITLE.into()), None, p))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .gap(px(space::L))
-                            .child(create::field(&sheet.input, p))
+                            .child(text_field(&sheet.input, p, false))
                             .child(swatches),
                     )
                     .into_any_element(),
@@ -981,7 +1123,7 @@ impl PeopleLayer {
                     .flex()
                     .flex_col()
                     .gap(px(space::L))
-                    .child(create::title_block(
+                    .child(dialog_title(
                         if sheet.live_folder.is_some() {
                             "Rename Live Folder"
                         } else if sheet.person.is_some() {
@@ -990,9 +1132,10 @@ impl PeopleLayer {
                             "Rename Space"
                         },
                         None,
+                        None,
                         p,
                     ))
-                    .child(create::field(&sheet.input, p))
+                    .child(text_field(&sheet.input, p, false))
                     .into_any_element(),
                 actions(
                     p,
@@ -1006,8 +1149,6 @@ impl PeopleLayer {
     }
 }
 
-type ClickHandler = Box<dyn Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static>;
-
 fn actions(
     p: &Palette,
     cancel: (&'static str, &'static str),
@@ -1015,27 +1156,23 @@ fn actions(
     on_cancel: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
     on_confirm: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> AnyElement {
-    let on_cancel: ClickHandler = Box::new(on_cancel);
-    let on_confirm: ClickHandler = Box::new(on_confirm);
-    div()
-        .mt(px(space::XL))
-        .flex()
-        .items_center()
-        .gap(px(space::M))
-        .child(div().flex_1())
-        .child(
-            div()
-                .debug_selector(move || cancel.0.into())
-                .child(PushButton::new(cancel.0, cancel.1, p).on_click(on_cancel)),
-        )
-        .child(
-            div().debug_selector(move || confirm.0.into()).child(
-                PushButton::new(confirm.0, confirm.1, p)
-                    .kind(ButtonKind::Primary)
-                    .on_click(on_confirm),
-            ),
-        )
-        .into_any_element()
+    dialog_actions(
+        None,
+        None,
+        [
+            PushButton::new(cancel.0, cancel.1, p)
+                .selector(cancel.0)
+                .on_click(on_cancel)
+                .into_any_element(),
+            PushButton::new(confirm.0, confirm.1, p)
+                .selector(confirm.0)
+                .kind(ButtonKind::Primary)
+                .on_click(on_confirm)
+                .into_any_element(),
+        ],
+        p,
+    )
+    .into_any_element()
 }
 
 fn sheet_frame(
@@ -1044,41 +1181,18 @@ fn sheet_frame(
     cx: &mut Context<PeopleLayer>,
     body: Vec<AnyElement>,
 ) -> AnyElement {
-    div()
-        .id(SharedString::new_static(id))
-        .absolute()
-        .inset_0()
-        .bg(p.scrim)
-        .flex()
-        .items_center()
-        .justify_center()
-        .occlude()
-        .child(crate::content::web_slot::page_cover())
-        .on_click(cx.listener(|layer, _, _, cx| layer.close(cx)))
-        .child(
-            crate::primitives::sheets::SheetFocus::new(
-                SharedString::from(format!("{id}-sheet")),
-                crate::primitives::sheets::panel_surface(
-                    p,
-                    radius::sheet(),
-                    crate::primitives::tokens::shadow::DIALOG,
-                )
-                .id(SharedString::from(format!("{id}-sheet")))
-                .debug_selector(move || id.into())
-                .w(px(SHEET_WIDTH))
-                .max_h(gpui::relative(0.9))
-                .p(px(space::XXL))
-                .on_click(|_, _, cx| cx.stop_propagation())
-                .children(body),
-            )
-            .on_dismiss({
-                let layer = cx.entity().downgrade();
-                move |_, cx| {
-                    let _ = layer.update(cx, |layer, cx| layer.close(cx));
-                }
-            }),
-        )
-        .into_any_element()
+    let layer = cx.entity().downgrade();
+    crate::primitives::sheets::Dialog::sheet(
+        SharedString::from(format!("{id}-sheet")),
+        SheetSize::S,
+        p,
+    )
+    .selector(id)
+    .on_dismiss(move |_, cx| {
+        let _ = layer.update(cx, |layer, cx| layer.close(cx));
+    })
+    .children(body)
+    .into_any_element()
 }
 
 impl Render for PeopleLayer {
@@ -1135,6 +1249,7 @@ impl Render for PeopleLayer {
             .rename
             .as_ref()
             .map(|sheet| self.render_rename(sheet, &p, cx));
+        let filter = self.render_filter(&p, cx);
         let picker = self.picker.as_ref().map(|picker| {
             div()
                 .id("icon-picker-layer")
@@ -1157,6 +1272,7 @@ impl Render for PeopleLayer {
                 .inset_0()
                 .children(create)
                 .children(rename)
+                .children(filter)
                 .children(picker),
         )
         .with_priority(3)

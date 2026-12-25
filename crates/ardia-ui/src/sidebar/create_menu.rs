@@ -16,7 +16,7 @@ use crate::primitives::controls::tooltip;
 use crate::primitives::icons::{Icon, icon};
 use crate::profiles::layer::PeopleMsg;
 use crate::scale::px;
-use crate::sidebar::header::{DOWNLOADS_GLYPH, DOWNLOADS_RADIUS, DOWNLOADS_SIZE};
+use crate::sidebar::header::{DOWNLOADS_GLYPH, DOWNLOADS_SIZE};
 use crate::window::caption_buttons::platform;
 use crate::window::chrome::Chrome;
 
@@ -70,6 +70,13 @@ pub fn menu(state: &BrowserState, window: &BrowserWindow) -> Vec<MenuEntry> {
                 .msg(Msg::command(NEW_BOOST))
                 .entry(),
         );
+        tabs.push(
+            MenuItem::new("create:newEasel", "New Easel")
+                .icon(Icon::Paintbrush)
+                .shortcut(hint(state, "newEasel"))
+                .msg(Msg::command("newEasel"))
+                .entry(),
+        );
     }
     tabs.push(
         MenuItem::new("create:newSplit", "New Split")
@@ -119,7 +126,7 @@ pub fn button(c: &Chrome) -> AnyElement {
         .a11y(Role::Button, crate::i18n::t("Create"))
         .flex_none()
         .size(px(DOWNLOADS_SIZE))
-        .rounded(px(DOWNLOADS_RADIUS))
+        .rounded(px(ardia_theme::tokens::radius::toolbar()))
         .flex()
         .items_center()
         .justify_center()

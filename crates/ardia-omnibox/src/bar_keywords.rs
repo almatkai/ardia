@@ -134,6 +134,14 @@ pub const BAR_KEYWORDS: &[(&str, &[&str])] = &[
     ("addExtension", &["install extension"]),
     ("newLittleArdia", &["little arc", "mini window"]),
     ("showHistory", &["show history"]),
+    (
+        "newEasel",
+        &["whiteboard", "excalidraw", "drawing", "canvas", "sketch"],
+    ),
+    (
+        "showEasels",
+        &["easels", "whiteboards", "excalidraw", "drawings"],
+    ),
     ("manageBookmarks", &["manage bookmarks", "show bookmarks"]),
     ("openSettings", &["preferences", "prefs", "options"]),
     (
