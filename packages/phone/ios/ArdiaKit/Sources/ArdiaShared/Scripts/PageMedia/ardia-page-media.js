@@ -205,7 +205,7 @@
     }
   };
 
-  const fullscreenHolds = (element) => { try { const shown = document.fullscreenElement; return !!shown && (shown === element || shown.contains(element)); } catch (_) { return false; } }; ["fullscreenchange", "webkitfullscreenchange"].forEach((name) => document.addEventListener(name, () => schedule(), true));
+  const fullscreenHolds = (element) => { try { const shown = document.fullscreenElement; return !!shown && controls.isInside(element, shown); } catch (_) { return false; } }; ["fullscreenchange", "webkitfullscreenchange", "ardiaplayerchange"].forEach((name) => document.addEventListener(name, (event) => { if (name === "ardiaplayerchange") controls.shownInPlayer(event.detail); schedule(); }, true));
   const inPictureInPicture = (element) => {
     try {
       if (element.webkitPresentationMode === "picture-in-picture") return true;
@@ -349,7 +349,7 @@
     ["play", "playing", "pause", "ended", "emptied", "error", "seeking", "durationchange", "loadedmetadata", "volumechange", "ratechange", "seeked", "resize", "enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged", "webkitbeginfullscreen", "webkitendfullscreen"].forEach((name) => element.addEventListener(name, changed, { passive: true }));
     return null;
   };
-  ["waiting", "progress", "canplay"].forEach((name) => document.addEventListener(name, (event) => { if (event.target === document.fullscreenElement) schedule(); }, { capture: true, passive: true }));
+  ["waiting", "progress", "canplay"].forEach((name) => document.addEventListener(name, (event) => { if (event.target instanceof HTMLVideoElement && fullscreenHolds(event.target)) schedule(); }, { capture: true, passive: true }));
   ["play", "playing", "volumechange", "loadedmetadata", "webkitbeginfullscreen", "webkitendfullscreen"].forEach((name) => document.addEventListener(name, (event) => {
     const target = event.target;
     if (!(target instanceof Media) || wired.has(target)) return;

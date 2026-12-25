@@ -132,12 +132,12 @@ internal class FullscreenPlayer(
     private val float: (() -> Boolean)?,
     private val exit: () -> Unit = {},
     private val used: () -> Unit = {},
+    private var turned: Boolean = false,
 ) : VideoPlayerActions {
     private val state = VideoPlayerState()
     private val taps = PlayerTaps()
     private var rateBefore: Double? = null
     private var waitingSince = 0L
-    private var turned = false
     private val toggleChrome = Runnable { flipChrome() }
     private val endBurst = Runnable { state.burstSide = 0 }
     private val endNote = Runnable { state.note = null }
@@ -440,16 +440,24 @@ internal class FullscreenPlayerWatch(
     private var player: FullscreenPlayer? = null
     private var floated = false
     private var looks = 0
+    private var shownBefore = false
+    private var missed = 0
     private val look = object : Runnable {
         override fun run() {
             val clock = playback?.clock()
             if (player == null && playback != null && clock?.inPlayer == true) {
-                player = FullscreenPlayer(activity, frame, video, playback, gestures, float, exit, used).also { frame.addView(it.view, frame.indexOfChild(video) + 1) }
+                player = FullscreenPlayer(activity, frame, video, playback, gestures, float, exit, used, shownBefore).also { frame.addView(it.view, frame.indexOfChild(video) + 1) }
+                shownBefore = true
+            }
+            missed = if (player != null && clock?.inPlayer == false) missed + 1 else 0
+            if (missed >= MOST_MISSED) {
+                player?.release()
+                player = null
+                missed = 0
             }
             if (!floated && clock?.popOut == true && float != null) floated = float.invoke()
             looks += 1
-            val waiting = player == null || (clock?.popOut == true && !floated)
-            if (waiting && looks < MOST_LOOKS) frame.postDelayed(this, LOOK_MS)
+            frame.postDelayed(this, if (looks < QUICK_LOOKS) QUICK_LOOK_MS else LOOK_MS)
         }
     }
 
@@ -464,7 +472,9 @@ internal class FullscreenPlayerWatch(
     }
 
     private companion object {
-        const val LOOK_MS = 100L
-        const val MOST_LOOKS = 50
+        const val QUICK_LOOK_MS = 100L
+        const val LOOK_MS = 250L
+        const val QUICK_LOOKS = 50
+        const val MOST_MISSED = 2
     }
 }
