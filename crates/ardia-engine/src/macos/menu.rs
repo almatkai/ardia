@@ -430,6 +430,7 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
             sep(),
             command("New Easel", "newEasel").item(),
             command("Show Easels", "showEasels").item(),
+            command("Show Archive", "showArchive").item(),
             sep(),
             command("Close Window", "closeWindow")
                 .key("w", SHIFT | CMD)

@@ -142,6 +142,10 @@ pub const BAR_KEYWORDS: &[(&str, &[&str])] = &[
         "showEasels",
         &["easels", "whiteboards", "excalidraw", "drawings"],
     ),
+    (
+        "showArchive",
+        &["archive", "archived tabs", "closed tabs", "old tabs"],
+    ),
     ("manageBookmarks", &["manage bookmarks", "show bookmarks"]),
     ("openSettings", &["preferences", "prefs", "options"]),
     (

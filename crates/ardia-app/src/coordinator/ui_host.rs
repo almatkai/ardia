@@ -993,6 +993,14 @@ impl UiHost for AppCoordinator {
         crate::theme_photo::path(self.config.data_dir.as_deref()?, file)
     }
 
+    fn tab_archive(&self) -> Arc<ardia_state::tab_archive::TabArchive> {
+        self.kept_archive()
+    }
+
+    fn forget_archived(&self, tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {
+        self.forget_archived_tabs(&tabs);
+    }
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         self.kept_boosts()
     }

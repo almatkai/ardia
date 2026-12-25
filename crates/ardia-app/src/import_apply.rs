@@ -224,9 +224,8 @@ pub fn arc_notes(
     if let Some(a) = archived {
         if a.over_quota > 0 {
             notes.push(format!(
-                "{} stayed in Arc: Recently Cleaned keeps the newest {} for a week.",
-                plural(a.over_quota, "archived tab"),
-                ardia_state::closed::MAX_CLEANED
+                "{} from Arc can be found in the Archive.",
+                plural(a.over_quota, "older archived tab")
             ));
         }
         if a.unresolved > 0 {
@@ -432,6 +431,7 @@ impl AppCoordinator {
             dropped: archive.dropped,
             ..ArchiveImported::default()
         };
+        let mut archived = Vec::new();
         for tab in &archive.tabs {
             let profile = if tab.space_id.is_some() || tab.space_name.is_some() {
                 home_of(tab.space_id.as_deref(), tab.space_name.as_deref(), homes)
@@ -452,6 +452,12 @@ impl AppCoordinator {
             if !seen.insert(k.clone()) {
                 continue;
             }
+            archived.extend(ardia_state::tab_archive::ArchivedTab::new(
+                &tab.url,
+                tab.custom_title.as_deref().unwrap_or(&tab.title),
+                &profile,
+                ardia_state::json::as_millis(&json!(tab.archived_at)).unwrap_or(now),
+            ));
             if entries.len() + out.already >= ardia_state::closed::MAX_CLEANED {
                 continue;
             }
@@ -494,8 +500,10 @@ impl AppCoordinator {
             cleaned.drain(..over);
             closed.cleaned_tabs = cleaned;
             next.closed = std::sync::Arc::new(closed);
+            self.already_archived(&next);
             self.store.replace(next);
         }
+        self.archive_tabs(archived);
         out.tabs = added;
         out.over_quota = seen.len().saturating_sub(added + out.already);
         out.clean_up = match archive.clean_up_after_minutes {

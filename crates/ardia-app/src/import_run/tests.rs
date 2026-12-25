@@ -1062,6 +1062,14 @@ fn arc_rules_archive_and_theme_come_over() {
         "an Arc space's theme becomes its profile's theme"
     );
     assert!(!state.closed.cleaned_tabs.is_empty());
+    let archive = app.kept_archive();
+    for closed in &state.closed.cleaned_tabs {
+        let listed = archive
+            .newest_first(&closed.tab.profile_id)
+            .find(|tab| tab.url == closed.tab.url)
+            .unwrap();
+        assert_eq!(Some(listed.archived_at), closed.tab.last_active_at);
+    }
     let progress = app.import_progress().unwrap();
     assert!(progress.stage("linkRules").is_some_and(|s| s.done > 0));
     assert!(progress.stage("archive").is_some_and(|s| s.done > 0));

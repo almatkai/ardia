@@ -1054,6 +1054,13 @@ fn footer_links(c: &Chrome, easels: bool, tucked: bool) -> AnyElement {
         .when(easels, |this| {
             this.child(div().flex_none().child(footer_link(
                 c,
+                "downloads-archive",
+                "Archive",
+                Msg::command("showArchive"),
+                tucked,
+            )))
+            .child(div().flex_none().child(footer_link(
+                c,
                 "downloads-easels",
                 "Easels",
                 Msg::command("showEasels"),
