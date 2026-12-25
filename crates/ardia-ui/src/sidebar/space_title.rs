@@ -15,10 +15,7 @@ use gpui::{
 };
 
 pub const TITLE_GAP: f32 = sidebar::DIA_ROW_TITLE_GAP;
-
-pub fn title_to_rows() -> f32 {
-    sidebar::pinned_to_list()
-}
+pub const TITLE_TO_ROWS: f32 = sidebar::PINNED_TO_LIST;
 
 pub fn wanted(space_count: usize, incognito: bool, quiet: bool, profile_hidden: bool) -> bool {
     space_count >= 1 && !incognito && !quiet && !profile_hidden

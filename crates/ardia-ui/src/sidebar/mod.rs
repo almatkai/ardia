@@ -928,7 +928,11 @@ fn native_rows(
         ))
         .children(active_glide)
         .when(tiles_above == Some(false), |this| {
-            let gap = sidebar::gap_under_scrolling_pins(pinned_rows);
+            let gap = match (space_title::shown(c, profile), pinned_rows) {
+                (false, _) => sidebar::gap_under_scrolling_pins(pinned_rows),
+                (true, true) => sidebar::PINNED_TO_LIST,
+                (true, false) => 0.0,
+            };
             this.child(div().flex_none().h(px(gap)))
         })
         .when(pinned_rows, |this| {
@@ -1327,7 +1331,7 @@ fn page(
                                         .when(has_tiles && !fixed, |this| {
                                             this.mt(px(sidebar::pinned_to_list()))
                                         })
-                                        .mb(px(space_title::title_to_rows()))
+                                        .mb(px(space_title::TITLE_TO_ROWS))
                                         .child(title)
                                 }))
                                 .child(crate::window::parts::inline_while(scrolling, || {

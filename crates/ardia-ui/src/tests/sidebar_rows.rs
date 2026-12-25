@@ -683,7 +683,7 @@ fn unpinned_sidebar_divider_meets_the_toolbar_hairline_or_follows_the_space_row(
                 Some(space) => (
                     divider.top()
                         - space.bottom()
-                        - crate::scale::px(crate::sidebar::space_title::title_to_rows()),
+                        - crate::scale::px(crate::sidebar::space_title::TITLE_TO_ROWS),
                     Some(space),
                 ),
                 None => (divider.center().y - toolbar.bottom(), None),
