@@ -1094,6 +1094,10 @@ impl UiHost for AppCoordinator {
         self.media_session_of(tab_id)
     }
 
+    fn media_liked(&self, tab_id: &TabId) -> Option<bool> {
+        self.media_liked_of(tab_id)
+    }
+
     fn media_spectrum(
         &self,
         tab_id: &TabId,

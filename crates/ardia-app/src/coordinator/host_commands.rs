@@ -119,6 +119,7 @@ impl AppCoordinator {
             }
             HostCommand::EnterPip(tab) => self.enter_pip(tab),
             HostCommand::ToggleMediaPip(tab) => self.toggle_pip_for(tab),
+            HostCommand::ToggleMediaLike(tab) => self.toggle_media_like(&tab),
             HostCommand::Media(tab, action) => self.run_media_action(tab, action),
             HostCommand::DismissPlayer(tab) => self.dismiss_media_player(&tab),
             HostCommand::ShareTab(tab) => self.share_tab(tab),

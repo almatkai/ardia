@@ -23,7 +23,11 @@ pub(super) const SEARCH_AFTER: [Duration; 4] = [
 ];
 const DEADLINE: Duration = crate::page_script::EVALUATE_DEADLINE;
 
-async fn open_world(engine: &dyn BrowserEngine, tab: EngineTabId) -> Option<i64> {
+pub(in crate::media) async fn open_world(
+    engine: &dyn BrowserEngine,
+    tab: EngineTabId,
+    name: &str,
+) -> Option<i64> {
     let tree = engine
         .devtools_call(tab, "Page.getFrameTree", Some(json!({})), DEADLINE)
         .await
@@ -33,7 +37,7 @@ async fn open_world(engine: &dyn BrowserEngine, tab: EngineTabId) -> Option<i64>
         .devtools_call(
             tab,
             "Page.createIsolatedWorld",
-            Some(json!({"frameId": frame, "worldName": WORLD, "grantUniveralAccess": false})),
+            Some(json!({"frameId": frame, "worldName": name, "grantUniveralAccess": false})),
             DEADLINE,
         )
         .await
@@ -41,14 +45,14 @@ async fn open_world(engine: &dyn BrowserEngine, tab: EngineTabId) -> Option<i64>
     world.get("executionContextId")?.as_i64()
 }
 
-enum Evaluation {
+pub(in crate::media) enum Evaluation {
     Value(Value),
     Gone,
     Late,
     Failed,
 }
 
-async fn evaluate(
+pub(in crate::media) async fn evaluate(
     engine: &dyn BrowserEngine,
     tab: EngineTabId,
     context: i64,
@@ -147,7 +151,7 @@ pub(super) async fn run(
             break;
         }
         if context.is_none() {
-            let opened = open_world(engine, tab).fuse();
+            let opened = open_world(engine, tab, WORLD).fuse();
             futures::pin_mut!(opened);
             context = futures::select_biased! {
                 _ = canceled => break,
