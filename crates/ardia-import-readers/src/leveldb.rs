@@ -261,7 +261,10 @@ mod tests {
     use super::*;
     use crate::arc_boosts::samples::{sized, varint};
 
-    fn log_file(sequence: u64, entries: &[(&[u8], Option<&[u8]>)]) -> Vec<u8> {
+    type LogEntry<'a> = (&'a [u8], Option<&'a [u8]>);
+    type TableEntry<'a> = (&'a [u8], u64, Option<&'a [u8]>);
+
+    fn log_file(sequence: u64, entries: &[LogEntry<'_>]) -> Vec<u8> {
         let mut batch = sequence.to_le_bytes().to_vec();
         batch.extend((entries.len() as u32).to_le_bytes());
         for (key, value) in entries {
@@ -323,7 +326,7 @@ mod tests {
         out
     }
 
-    fn table_file(entries: &[(&[u8], u64, Option<&[u8]>)]) -> Vec<u8> {
+    fn table_file(entries: &[TableEntry<'_>]) -> Vec<u8> {
         let rows: Vec<(Vec<u8>, Vec<u8>)> = entries
             .iter()
             .map(|(key, sequence, value)| {
