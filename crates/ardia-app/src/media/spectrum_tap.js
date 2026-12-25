@@ -135,7 +135,11 @@
     if (!capture || !audioTracks) return unavailableOnce("capture-unsupported");
     try {
       stream = apply(capture, next, []);
-      if (!apply(audioTracks, stream, []).length) { release(); media = next; return unavailableOnce("no-audio-track"); }
+      const heard = apply(audioTracks, stream, []);
+      if (allTracks && stopTrack) {
+        for (const track of apply(allTracks, stream, [])) if (!heard.includes(track)) apply(stopTrack, track, []);
+      }
+      if (!heard.length) { release(); media = next; return unavailableOnce("no-audio-track"); }
       context = new Context();
       source = apply(sourceFrom, context, [stream]);
       analyser = apply(analyserFrom, context, []);
