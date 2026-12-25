@@ -1521,9 +1521,9 @@
       "checks": [
         "crates/ardia-app/src/control_peer/mod.rs#pub fn approval_key(",
         "crates/ardia-app/src/control_peer/mod.rs#pub fn acts_for_others(&self)",
-        "crates/ardia-app/src/control_peer/mod.rs#a_macos_relay_or_code_host_is_never_remembered_by_identifier_team_or_cdhash",
+        "crates/ardia-app/src/control_peer/mod.rs#a_macos_relay_or_code_host_is_never_always_remembered_but_can_be_for_an_hour",
         "crates/ardia-app/tests/integration/control_doorbell.rs#a_relay_or_code_host_is_never_always_allowed_and_allow_once_asks_again_next_time",
-        "crates/ardia-app/tests/integration/macos_integration/real_peers.rs#macos_nc_reaching_the_socket_is_named_by_its_signature_and_only_ever_let_in_once"
+        "crates/ardia-app/tests/integration/macos_integration/real_peers.rs#macos_nc_reaching_the_socket_is_named_by_its_signature_and_never_always_allowed"
       ],
       "detected": false
     },

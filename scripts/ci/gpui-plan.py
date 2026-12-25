@@ -54,7 +54,7 @@ GPUI_INPUTS = (
     "engine/ardiacore-desktop/src/ardia/desktop/ac_desktop_crash.h",
     "engine/ardiacore-desktop/src/ardia/desktop/ac_desktop_tab_observer.cc",
     "engine/ardiacore-linux/src/ardia/linux/ac_linux_page_status.cc",
-    "engine/patches/build/env.sh", "apps/browser/official-plugins.json",
+    "engine/patches/build/env.sh", "apps/browser/official-plugins.json", "apps/browser/ardios-plugins.json",
     "packages/core/src/tlds.ts", "packages/core/src/bangList.json",
     "extras/plugins/opencode-sidechat/plugin.json", "extras/plugins/zen-tiling-shell/plugin.json",
     ".github/workflows/gpui.yml",

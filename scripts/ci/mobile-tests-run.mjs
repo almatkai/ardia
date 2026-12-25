@@ -121,7 +121,7 @@ function nodeTestRuns(path, repo) {
 
 function namedByARunner(path, repo) {
   const name = posix.basename(path);
-  if (commandLines(repo).some((line) => line.includes(name) || line.split(/[\s"']+/).some((word) => word.includes("*.test.") && matcher(word).test(path)))) return true;
+  if (commandLines(repo).some((line) => line.includes(name) || line.split(/[\s"']+/).some((word) => /\*\.test\.[cm]?[jt]s$/.test(word) && matcher(word).test(path)))) return true;
   if (/^(?:engine\/(?:ardiacore-linux|ardiacore-desktop|patches\/build)\/tests|engine\/chromium\/src\/chrome\/browser\/ardia\/tests)\/test_\w+\.py$/.test(path)) {
     return commandLines(repo).some((line) => line.includes("scripts/engine/linux-fixtures.sh"));
   }
