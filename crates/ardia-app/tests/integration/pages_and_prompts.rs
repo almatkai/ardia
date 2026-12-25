@@ -721,7 +721,10 @@ fn closed_tabs_stay_in_the_archive_until_they_are_cleared() {
             .collect()
     };
     assert!(listed().is_empty());
-    h.act(Action::CloseTab { tab: closed });
+    h.act(Action::CloseTabs {
+        tabs: vec![closed],
+        last_closes_window: false,
+    });
     h.pump();
     assert_eq!(listed(), ["https://closed.example/"]);
     h.app.run_command("showArchive", None).unwrap();
