@@ -187,6 +187,14 @@ pub struct ArchiveImported {
     pub clean_up: SettingOutcome,
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct BoostsImported {
+    pub sites: usize,
+    pub already: usize,
+    pub skipped: usize,
+    pub scripts: usize,
+}
+
 fn plural(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }
@@ -216,9 +224,8 @@ pub fn arc_notes(
     if let Some(a) = archived {
         if a.over_quota > 0 {
             notes.push(format!(
-                "{} stayed in Arc: Recently Cleaned keeps the newest {} for a week.",
-                plural(a.over_quota, "archived tab"),
-                ardia_state::closed::MAX_CLEANED
+                "{} from Arc can be found in the Archive.",
+                plural(a.over_quota, "older archived tab")
             ));
         }
         if a.unresolved > 0 {
@@ -237,6 +244,34 @@ pub fn arc_notes(
         if a.clean_up == SettingOutcome::Kept {
             notes.push("Arc's archive timing wasn't imported, because you've already set when Ardia cleans up tabs.".into());
         }
+    }
+    notes
+}
+
+pub fn boost_notes(brought: &BoostsImported) -> Vec<String> {
+    let mut notes = Vec::new();
+    if brought.scripts > 0 {
+        notes.push(format!(
+            "{} from Arc came with JavaScript, which stays off until you turn it on in the site's Boost.",
+            plural(brought.scripts, "Boost")
+        ));
+    }
+    if brought.already > 0 {
+        notes.push(format!(
+            "{} stayed in Arc: you already have a Boost for {}.",
+            plural(brought.already, "Boost"),
+            if brought.already == 1 {
+                "that site"
+            } else {
+                "those sites"
+            }
+        ));
+    }
+    if brought.skipped > 0 {
+        notes.push(format!(
+            "{} stayed in Arc: Ardia keeps one Boost for each site.",
+            plural(brought.skipped, "Boost")
+        ));
     }
     notes
 }
@@ -346,6 +381,34 @@ impl AppCoordinator {
         out
     }
 
+    pub(crate) fn import_arc_boosts(
+        &self,
+        found: &crate::import_readers::arc_boosts::ArcBoosts,
+    ) -> BoostsImported {
+        let mut out = BoostsImported {
+            skipped: found.skipped,
+            ..BoostsImported::default()
+        };
+        for brought in &found.boosts {
+            match self.kept_boosts().get(&brought.site) {
+                Some(known) if *known == brought.boost => continue,
+                Some(_) => {
+                    out.already += 1;
+                    continue;
+                }
+                None => {}
+            }
+            ardia_ui::boosts::store(self, &brought.site, Some(brought.boost.clone()));
+            if self.kept_boosts().get(&brought.site).is_none() {
+                out.skipped += 1;
+                continue;
+            }
+            out.sites += 1;
+            out.scripts += usize::from(!brought.boost.js.is_empty());
+        }
+        out
+    }
+
     pub(crate) fn import_arc_archive(
         &self,
         archive: &Archive,
@@ -368,6 +431,7 @@ impl AppCoordinator {
             dropped: archive.dropped,
             ..ArchiveImported::default()
         };
+        let mut archived = Vec::new();
         for tab in &archive.tabs {
             let profile = if tab.space_id.is_some() || tab.space_name.is_some() {
                 home_of(tab.space_id.as_deref(), tab.space_name.as_deref(), homes)
@@ -388,6 +452,12 @@ impl AppCoordinator {
             if !seen.insert(k.clone()) {
                 continue;
             }
+            archived.extend(ardia_state::tab_archive::ArchivedTab::new(
+                &tab.url,
+                tab.custom_title.as_deref().unwrap_or(&tab.title),
+                &profile,
+                ardia_state::json::as_millis(&json!(tab.archived_at)).unwrap_or(now),
+            ));
             if entries.len() + out.already >= ardia_state::closed::MAX_CLEANED {
                 continue;
             }
@@ -430,8 +500,10 @@ impl AppCoordinator {
             cleaned.drain(..over);
             closed.cleaned_tabs = cleaned;
             next.closed = std::sync::Arc::new(closed);
+            self.already_archived(&next);
             self.store.replace(next);
         }
+        self.archive_tabs(archived);
         out.tabs = added;
         out.over_quota = seen.len().saturating_sub(added + out.already);
         out.clean_up = match archive.clean_up_after_minutes {

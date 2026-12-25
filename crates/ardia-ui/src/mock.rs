@@ -349,6 +349,7 @@ pub struct Staged {
 struct Recorded {
     theme_photos: Option<std::path::PathBuf>,
     boosts: Arc<ardia_state::boosts::Boosts>,
+    archive: Arc<ardia_state::tab_archive::TabArchive>,
     site_styles: std::collections::BTreeMap<String, (Vec<String>, String)>,
     site_paints: std::collections::BTreeMap<String, (Vec<String>, ardia_state::boosts::Paint)>,
     site_scripts: std::collections::BTreeMap<String, (Vec<String>, String)>,
@@ -539,6 +540,10 @@ impl MockUiHost {
             .site_scripts
             .get(&ardia_state::boosts::script_id(site))
             .cloned()
+    }
+
+    pub fn archive(&self, tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {
+        Arc::make_mut(&mut self.recorded.lock().archive).add(tabs);
     }
 
     pub fn take_zaps(&self) -> Vec<ZapAsk> {
@@ -1332,6 +1337,14 @@ impl MockUiHost {
 }
 
 impl UiHost for MockUiHost {
+    fn tab_archive(&self) -> Arc<ardia_state::tab_archive::TabArchive> {
+        Arc::clone(&self.recorded.lock().archive)
+    }
+
+    fn forget_archived(&self, tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {
+        Arc::make_mut(&mut self.recorded.lock().archive).forget(&tabs);
+    }
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         Arc::clone(&self.recorded.lock().boosts)
     }

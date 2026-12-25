@@ -219,6 +219,7 @@ pub mod site;
 pub mod site_boosts;
 pub mod site_zaps;
 pub mod space_behind;
+pub mod tab_archive;
 #[cfg(test)]
 pub(crate) use ardia_fs::sparse_files;
 pub mod page_colors;

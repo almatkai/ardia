@@ -1,3 +1,4 @@
+pub mod archive;
 pub mod bookmarks;
 #[cfg(any(debug_assertions, feature = "preview"))]
 mod components;
@@ -38,6 +39,7 @@ pub enum InternalPage {
         query: String,
     },
     Downloads,
+    Archive,
     #[cfg(any(debug_assertions, feature = "preview"))]
     Components {
         section: Option<&'static str>,
@@ -110,6 +112,7 @@ impl InternalPage {
             "history" => InternalPage::History { query: text("q") },
             "bookmarks" => InternalPage::Bookmarks { query: text("q") },
             "downloads" => InternalPage::Downloads,
+            "archive" => InternalPage::Archive,
             #[cfg(any(debug_assertions, feature = "preview"))]
             "design-system" => InternalPage::Components {
                 section: components::section_anchor(rest),
@@ -130,6 +133,7 @@ impl InternalPage {
             InternalPage::History { .. } => PageKind::History,
             InternalPage::Bookmarks { .. } => PageKind::Bookmarks,
             InternalPage::Downloads => PageKind::Downloads,
+            InternalPage::Archive => PageKind::Archive,
             #[cfg(any(debug_assertions, feature = "preview"))]
             InternalPage::Components { .. } => PageKind::Components,
             InternalPage::Plugin { .. } => PageKind::Plugin,
@@ -156,6 +160,7 @@ impl InternalPage {
                 format!("ardia://bookmarks?q={}", encode_uri_component(query))
             }
             InternalPage::Downloads => "ardia://downloads".into(),
+            InternalPage::Archive => "ardia://archive".into(),
             #[cfg(any(debug_assertions, feature = "preview"))]
             InternalPage::Components { section } => match section {
                 Some(anchor) => format!("ardia://design-system#{anchor}"),
@@ -174,6 +179,7 @@ impl PageKind {
             PageKind::History => "History",
             PageKind::Bookmarks => "Bookmarks",
             PageKind::Downloads => "Downloads",
+            PageKind::Archive => "Archive",
             #[cfg(any(debug_assertions, feature = "preview"))]
             PageKind::Components => "Design System",
             PageKind::Plugin => "Plugin page",
@@ -190,6 +196,7 @@ impl PageKind {
                 query: String::new(),
             },
             PageKind::Downloads => InternalPage::Downloads,
+            PageKind::Archive => InternalPage::Archive,
             #[cfg(any(debug_assertions, feature = "preview"))]
             PageKind::Components => InternalPage::Components { section: None },
             PageKind::Plugin => InternalPage::Plugin { key: None },
@@ -262,6 +269,7 @@ pub fn internal_page(
         InternalPage::Downloads => chrome_slots::compose(SlotId::DownloadsRoot, window, id, || {
             downloads::DownloadsPage::new(c, tab).into_any_element()
         }),
+        InternalPage::Archive => archive::ArchivePage::new(c, tab).into_any_element(),
         InternalPage::Plugin { key: Some(key) } => {
             chrome_slots::compose(SlotId::PageRoot, window, Some(key), unavailable)
         }
@@ -296,6 +304,14 @@ mod tests {
         }
         #[cfg(not(any(debug_assertions, feature = "preview")))]
         assert_eq!(InternalPage::of("ardia://design-system"), None);
+    }
+
+    #[test]
+    fn the_archive_has_its_own_address() {
+        let page = InternalPage::of("ardia://archive").unwrap();
+        assert_eq!(page.kind(), PageKind::Archive);
+        assert_eq!(page.url(), "ardia://archive");
+        assert_eq!(page.title(), "Archive");
     }
 
     #[test]

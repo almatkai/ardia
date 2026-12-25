@@ -4,6 +4,7 @@ const APP_PAGES: &[&str] = &[
     "history",
     "bookmarks",
     "downloads",
+    "archive",
     "plugin",
     #[cfg(debug_assertions)]
     "design-system",
@@ -43,6 +44,16 @@ pub fn app_url_route(url: &str) -> Option<AppRoute> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_list_page_opens_from_its_address() {
+        for page in ["history", "bookmarks", "downloads", "archive"] {
+            assert_eq!(
+                app_url_route(&format!("ardia://{page}")),
+                Some(AppRoute::Page(page))
+            );
+        }
+    }
 
     #[test]
     fn component_gallery_is_a_debug_page_only() {

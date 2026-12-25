@@ -832,6 +832,12 @@ pub trait UiHost: Send + Sync + 'static {
         None
     }
 
+    fn tab_archive(&self) -> Arc<ardia_state::tab_archive::TabArchive> {
+        Arc::default()
+    }
+
+    fn forget_archived(&self, _tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {}
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         Arc::default()
     }
