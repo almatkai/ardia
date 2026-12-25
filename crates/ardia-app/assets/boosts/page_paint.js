@@ -659,7 +659,12 @@
     const channels = parts.slice(0, 3).map((part) => (color.startsWith("rgb") ? part / 255 : part));
     return channels.length === 3 ? Math.max(...channels) - Math.min(...channels) : 0;
   };
+  const backdropColor = () =>
+    [document.documentElement, document.body]
+      .map((element) => getComputedStyle(element).backgroundColor)
+      .find((color) => levelOf(color).alpha > 0.5) ?? null;
   const sampledColors = () => {
+    const backdrop = backdropColor();
     const found = [];
     for (const x of [0.15, 0.5, 0.85]) {
       for (const y of [0.1, 0.5, 0.9]) {
@@ -670,7 +675,7 @@
           if (levelOf(own).alpha > 0.5) color = own;
           element = above(element);
         }
-        found.push(color);
+        found.push(color ?? backdrop);
       }
     }
     return found;
