@@ -409,6 +409,7 @@ mod tests {
                 let mut latest = Latest {
                     wanted: b"a/",
                     found: HashMap::new(),
+                    inflated: 0,
                 };
                 let _ = latest.table(&file[..end]);
                 let _ = latest.table(&file[end..]);
