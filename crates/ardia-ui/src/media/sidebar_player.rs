@@ -15,8 +15,9 @@ use crate::HostCommand;
 use crate::icon_picker::symbols::{SymbolWeight, symbol};
 use crate::media::marquee::marquee;
 use crate::media::mini_player::{
-    animating, artwork, end_seek, mute_title, muted, next_elapsed_tick_ms, next_remaining_tick_ms,
-    now_ms, pip_control, seek_dragging, tabular_label, ticker, time_bar, toggle_mute,
+    animating, artwork, end_seek, like_control, mute_title, muted, next_elapsed_tick_ms,
+    next_remaining_tick_ms, now_ms, pip_control, seek_dragging, tabular_label, ticker, time_bar,
+    toggle_mute,
 };
 use crate::media::session::{MediaAction, Session, format_time, transport_icons};
 use crate::media::track_wave::{self, WAVE_HEIGHT, WAVE_ROW};
@@ -81,6 +82,7 @@ const AHEAD_HOLD: usize = PLAY_HOLD + 1;
 const PIP_HOLD: usize = AHEAD_HOLD + 1;
 const CLOSE_HOLD: usize = PIP_HOLD + 1;
 const PILL_HOLD: usize = CLOSE_HOLD + 1;
+const LIKE_HOLD: usize = PILL_HOLD + 1;
 const OPENER_HOLD: usize = u16::BITS as usize - 1;
 const VOLUME_HOLD: usize = OPENER_HOLD - 1;
 pub const SWITCH_MS: f32 = duration::ms(duration::BASE);
@@ -289,7 +291,7 @@ impl Motion {
         }
     }
 
-    pub fn keep_controls(&mut self, transport: bool, pip: bool) {
+    pub fn keep_controls(&mut self, transport: bool, pip: bool, like: bool) {
         if !transport {
             for index in [BACK_HOLD, PLAY_HOLD, AHEAD_HOLD] {
                 self.hold_row(index, false);
@@ -297,6 +299,9 @@ impl Motion {
         }
         if !pip {
             self.hold_row(PIP_HOLD, false);
+        }
+        if !like {
+            self.hold_row(LIKE_HOLD, false);
         }
     }
 
@@ -929,6 +934,15 @@ fn mute_button(
     )
 }
 
+fn controls_width(c: &Chrome) -> f32 {
+    (card_width(c) - 2.0 * (ROW_INSET + 2.0)).max(0.0)
+}
+
+fn shown_like(c: &Chrome, tab: &TabId, call: bool, video: bool) -> Option<bool> {
+    let fits = !video || controls_width(c) >= TRANSPORT_BUTTONS_WIDTH + BUTTON;
+    c.host.media_liked(tab).filter(|_| !call && fits)
+}
+
 fn controls(
     c: &Chrome,
     key: &str,
@@ -947,8 +961,15 @@ fn controls(
     let pip_tab = tab.id.clone();
     let open = pill_openness(key, &tab.id, crate::sidebar::motion_clock::now());
     let live = enabled && !pill_held(key, &tab.id);
-    let inner = (card_width(c) - 2.0 * (ROW_INSET + 2.0)).max(0.0);
-    let controls_gap = ((inner - TRANSPORT_BUTTONS_WIDTH) / 4.0).clamp(0.0, CONTROLS_GAP);
+    let like = shown_like(c, &tab.id, call, video);
+    let like_host = Arc::clone(c.host);
+    let like_tab = tab.id.clone();
+    let buttons = if like.is_some() && video {
+        TRANSPORT_BUTTONS_WIDTH + BUTTON
+    } else {
+        TRANSPORT_BUTTONS_WIDTH
+    };
+    let controls_gap = ((controls_width(c) - buttons) / 4.0).clamp(0.0, CONTROLS_GAP);
     let hold = |index: usize| Some((motion_key.to_owned(), index));
     div()
         .px(px(ROW_INSET + 2.0))
@@ -1010,7 +1031,22 @@ fn controls(
                             ))
                         }),
                 )
-                .child(div().opacity(r.unpinned).map(|this| {
+                .child(div().flex().flex_row().opacity(r.unpinned).map(|this| {
+                    let this = this.when_some(like, |this, liked| {
+                        let (like_icon, like_tip) = like_control(liked);
+                        this.child(icon_button(
+                            c,
+                            format!("{key}:like"),
+                            like_icon,
+                            icon_button::M,
+                            like_tip,
+                            enabled && r.unpinned > 0.0,
+                            hold(LIKE_HOLD),
+                            move |_, _| {
+                                like_host.send(HostCommand::ToggleMediaLike(like_tab.clone()))
+                            },
+                        ))
+                    });
                     if video {
                         let (pip_icon, pip_tip) = pip_control(pip);
                         this.child(icon_button(
@@ -1024,7 +1060,7 @@ fn controls(
                             move |_, _| pip_host.send(HostCommand::ToggleMediaPip(pip_tab.clone())),
                         ))
                     } else {
-                        this.child(div().w(px(BUTTON)))
+                        this.when(like.is_none(), |this| this.child(div().w(px(BUTTON))))
                     }
                 })),
         )
@@ -1581,9 +1617,10 @@ fn card(
     let opens_by_keyboard = visible && rows > 0;
     let call = session.now.is_call(c.host.media_access(&tab_id));
     let video = session.now.has_video || c.host.media_pip_open(&tab_id);
+    let like = shown_like(c, &tab_id, call, video).is_some();
     with_motion(&motion_key, |m| {
         m.keep_rows(rows, opens_by_keyboard);
-        m.keep_controls(!call, video);
+        m.keep_controls(!call, video, like);
     });
     let show_time_left = shows_time_left(c, &tab_id, &session);
     let wave = track_wave::shown(c, &tab_id, &session);
@@ -1835,7 +1872,12 @@ fn card(
                     next,
                 ))
         });
-    let pill_room = if video { BUTTON + CONTROLS_GAP } else { 0.0 };
+    let beside_pill = usize::from(video) + usize::from(like);
+    let pill_room = if beside_pill > 0 {
+        beside_pill as f32 * BUTTON + CONTROLS_GAP
+    } else {
+        0.0
+    };
     let pill_bottom = height - (top + r.controls_lift + SEEK_ROW + (CONTROLS_ROW + BUTTON) / 2.0);
     let pill = visible.then(|| {
         div()
@@ -2059,23 +2101,28 @@ mod tests {
         let mut m = Motion::default();
         m.hold_row(CLOSE_HOLD, true);
         m.keep_rows(0, false);
-        m.keep_controls(false, false);
+        m.keep_controls(false, false, false);
         assert!(m.row_focused(), "close is always shown and keeps its hold");
         m.hold_row(CLOSE_HOLD, false);
         m.hold_row(PLAY_HOLD, true);
-        m.keep_controls(true, false);
+        m.keep_controls(true, false, false);
         assert!(m.row_focused(), "a shown play button keeps its hold");
-        m.keep_controls(false, true);
+        m.keep_controls(false, true, true);
         assert!(
             !m.row_focused(),
             "a call hides the transport and drops its hold"
         );
         m.hold_row(PIP_HOLD, true);
-        m.keep_controls(true, false);
+        m.keep_controls(true, false, true);
         assert!(
             !m.row_focused(),
             "Picture in Picture no longer shown drops its hold"
         );
+        m.hold_row(LIKE_HOLD, true);
+        m.keep_controls(true, true, true);
+        assert!(m.row_focused(), "a shown like button keeps its hold");
+        m.keep_controls(true, true, false);
+        assert!(!m.row_focused(), "a like that goes away drops its hold");
         m.hold_row(VOLUME_HOLD, true);
         m.hold_row(OPENER_HOLD, true);
         m.hold_row(OPENER_HOLD, false);

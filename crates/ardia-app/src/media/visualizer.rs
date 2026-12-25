@@ -1,4 +1,4 @@
-mod cdp;
+pub(super) mod cdp;
 mod detached;
 #[cfg(test)]
 mod tests;
@@ -32,7 +32,7 @@ impl AppCoordinator {
             }
         };
         if changed {
-            self.post(|app| app.apply_spectrum());
+            self.post(|app| app.apply_page_media());
         }
     }
 

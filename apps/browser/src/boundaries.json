@@ -461,6 +461,16 @@
       ]
     },
     {
+      "id": "desktop-media:like",
+      "source": "page",
+      "guard": "crates/ardia-app/src/media/like.rs runs site_like.js in a named CDP isolated world without universal access (WebKit pages use the shared bounded page evaluator) on the tab whose player a visible window shows, at most one bounded evaluation per tab at a time. The script presses only the like button its site's adapter finds inside the player, only after the user pressed the heart, and only when the button's state differs from the wanted one. The page can answer only null or an object whose liked field is a boolean; anything else shows no heart. The answer never reaches browser state, sync or telemetry, and a site that ignores the press can at most bring its own tab forward after that press",
+      "detected": false,
+      "checks": [
+        "crates/ardia-app/src/media/like/tests.rs",
+        "crates/ardia-app/tests/site_like.test.mjs"
+      ]
+    },
+    {
       "id": "gpui-media:volume",
       "source": "page",
       "guard": "crates/ardia-ui/src/media/session.rs: the volume a page reports with its now playing state (page_script.js and the WebKit world script read the playing element's volume, 0 when the page muted it) is kept only when it is a finite number from 0 to 1 (volume_level); anything else leaves the sidebar slider at full and sends nothing back. The slider sends the page only a finite 0 to 1 level, which both page scripts check again before setting the element's volume, and dragging to 0 mutes the tab instead of sending 0",

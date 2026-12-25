@@ -323,6 +323,32 @@ fn an_audio_hover_player_has_no_picture_in_picture_until_one_is_open(cx: &mut Te
     );
 }
 
+#[gpui::test]
+fn the_hover_player_likes_the_track_when_the_site_has_a_like(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    let tab = pinned_playing(&browser, cx, "https://music.example.com/play", false);
+    rest(&browser, cx);
+    let player = open_hover_player(&browser, cx, &tab);
+    let like = leak(format!("{}:like", key(&browser, &tab)));
+    assert!(browser.bounds(cx, like).is_none());
+    browser.host.set_media_liked(&tab, Some(false));
+    tick(&browser, cx, 16);
+    let heart = browser.drawn(cx, like);
+    assert!(heart.left() >= player.left() && heart.right() <= player.right());
+    assert!(heart.top() >= player.top() && heart.bottom() <= player.bottom());
+    let mut visual = browser.visual(cx);
+    visual.simulate_click(heart.center(), Modifiers::none());
+    visual.run_until_parked();
+    assert!(
+        browser
+            .host
+            .calls()
+            .iter()
+            .any(|call| matches!(call, HostCall::ToggleLike(at) if *at == tab))
+    );
+}
+
 fn pill(browser: &Browser, cx: &mut TestAppContext) -> Bounds<Pixels> {
     browser.drawn(cx, "mini-player-volume-pill")
 }
