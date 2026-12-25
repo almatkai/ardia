@@ -274,7 +274,9 @@ pub mod samples {
                 })
                 .collect();
             batch.push(1);
-            batch.extend(sized(&[BOOST_KEYS, format!("boost-{at}").as_bytes()].concat()));
+            batch.extend(sized(
+                &[BOOST_KEYS, format!("boost-{at}").as_bytes()].concat(),
+            ));
             batch.extend(sized(&field(DOCUMENT, &body)));
         }
         assert!(batch.len() < 32_000, "one log block holds the sample");
@@ -351,13 +353,19 @@ mod tests {
                 ("hostPattern", "a.example"),
                 ("isActive", "true"),
                 ("lastModified", "2026-01-01T00:00:00Z"),
-                ("data", r#"{"css": "older {}", "zaps": [".old"], "font": {"family": "Arial"}}"#),
+                (
+                    "data",
+                    r#"{"css": "older {}", "zaps": [".old"], "font": {"family": "Arial"}}"#,
+                ),
             ],
             &[
                 ("hostPattern", "a.example"),
                 ("isActive", "true"),
                 ("lastModified", "2026-06-01T00:00:00Z"),
-                ("data", r#"{"css": "newer {}", "font": {"family": "Georgia"}}"#),
+                (
+                    "data",
+                    r#"{"css": "newer {}", "font": {"family": "Georgia"}}"#,
+                ),
             ],
             &[
                 ("hostPattern", "off.example"),
@@ -367,7 +375,11 @@ mod tests {
         ]);
         assert_eq!(found.skipped, 1);
         assert_eq!(
-            found.boosts.iter().map(|b| b.site.as_str()).collect::<Vec<_>>(),
+            found
+                .boosts
+                .iter()
+                .map(|b| b.site.as_str())
+                .collect::<Vec<_>>(),
             ["a.example", "off.example"]
         );
         let joined = &found.boosts[0].boost;
@@ -384,7 +396,10 @@ mod tests {
             &[("hostPattern", "broken.example"), ("data", "{")],
             &[("hostPattern", "nodata.example")],
             &[("hostPattern", "*"), ("data", r#"{"css": "b {}"}"#)],
-            &[("hostPattern", "a.example/path"), ("data", r#"{"css": "b {}"}"#)],
+            &[
+                ("hostPattern", "a.example/path"),
+                ("data", r#"{"css": "b {}"}"#),
+            ],
         ]);
         assert_eq!(found.boosts, []);
         assert_eq!(found.skipped, 2);

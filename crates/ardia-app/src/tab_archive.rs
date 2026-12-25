@@ -143,8 +143,7 @@ impl AppCoordinator {
             }
             Action::ClearRecentlyClosed { window } => {
                 let state = self.store().snapshot();
-                let gone =
-                    ardia_state::closed::recently_closed_to_clear(&state, window.as_ref());
+                let gone = ardia_state::closed::recently_closed_to_clear(&state, window.as_ref());
                 self.forget_archived_tabs(&tab_archive::tabs_of(&state.closed, &gone));
             }
             _ => {}

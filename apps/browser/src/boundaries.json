@@ -3078,6 +3078,16 @@
       "detected": false
     },
     {
+      "id": "import:arc-boosts-cache",
+      "source": "import",
+      "guard": "Arc's Boost cache is read without opening it as a database: only regular files inside the Arc cache folder, each file and all of them together size-capped, block, record and value lengths checked against what is left, a Snappy length capped before anything is inflated and the bytes inflated in all capped too; what a Boost holds goes through the same limits as one made in Ardia, and its JavaScript arrives switched off",
+      "checks": [
+        "crates/ardia-import-readers/src/leveldb.rs#pub(crate) fn values_under",
+        "crates/ardia-import-readers/src/arc_boosts.rs#pub fn load"
+      ],
+      "detected": false
+    },
+    {
       "id": "import:chromium-secrets-linux-windows",
       "source": "import",
       "guard": "GPUI Chromium import on Linux and Windows: Local State is read as a regular file of at most 16 MiB, its os_crypt.encrypted_key must be base64 starting with DPAPI and unseal for this user to exactly 32 bytes; v10 values on Windows open only through AES-256-GCM with a 12-byte nonce and a matching tag, v20 (app-bound) and unknown prefixes are refused, Linux v10 tries Chromium's built-in and empty keys then the keyring key and v11 only the keyring key, both as AES-128-CBC with PKCS#7 checked; a cookie's host digest must match, and keyring answers over 256 KiB are refused",

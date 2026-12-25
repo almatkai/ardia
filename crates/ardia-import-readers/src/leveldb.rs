@@ -7,6 +7,7 @@ const MAXIMUM_FILE_BYTES: u64 = 64 << 20;
 const MAXIMUM_TOTAL_BYTES: usize = 256 << 20;
 const MAXIMUM_FILES: usize = 4_096;
 const MAXIMUM_BLOCK_BYTES: usize = 32 << 20;
+const MAXIMUM_INFLATED_BYTES: usize = 1 << 30;
 const FOOTER_BYTES: usize = 48;
 const TABLE_MAGIC: [u8; 8] = [0x57, 0xFB, 0x80, 0x8B, 0x24, 0x75, 0x47, 0xDB];
 const LOG_BLOCK_BYTES: usize = 32 << 10;
@@ -127,6 +128,7 @@ fn block_entries(block: &[u8], each: &mut dyn FnMut(&[u8], &[u8])) -> Option<()>
 struct Latest<'a> {
     wanted: &'a [u8],
     found: HashMap<Vec<u8>, (u64, Option<Vec<u8>>)>,
+    inflated: usize,
 }
 
 impl Latest<'_> {
@@ -154,9 +156,13 @@ impl Latest<'_> {
         handles.varint()?;
         let index = block(file, &mut handles)?;
         block_entries(&index, &mut |_, handle| {
+            if self.inflated > MAXIMUM_INFLATED_BYTES {
+                return;
+            }
             let Some(data) = block(file, &mut Reader(handle)) else {
                 return;
             };
+            self.inflated += data.len();
             let _ = block_entries(&data, &mut |key, value| {
                 let Some((user, tag)) = key.split_last_chunk::<8>() else {
                     return;
@@ -219,6 +225,7 @@ pub(crate) fn values_under(folder: &Path, prefix: &[u8]) -> Vec<(Vec<u8>, Vec<u8
     let mut latest = Latest {
         wanted: prefix,
         found: HashMap::new(),
+        inflated: 0,
     };
     let mut total = 0;
     for path in listing.flatten().map(|e| e.path()).take(MAXIMUM_FILES) {
@@ -336,13 +343,7 @@ mod tests {
         out.extend(&index);
         out.push(0);
         out.extend([0; 4]);
-        let mut footer = [
-            varint(0),
-            varint(0),
-            varint(index_at),
-            varint(index.len()),
-        ]
-        .concat();
+        let mut footer = [varint(0), varint(0), varint(index_at), varint(index.len())].concat();
         footer.resize(FOOTER_BYTES - TABLE_MAGIC.len(), 0);
         out.extend(footer);
         out.extend(TABLE_MAGIC);

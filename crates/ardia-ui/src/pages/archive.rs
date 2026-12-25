@@ -9,7 +9,9 @@ use gpui::{
     ParentElement, RenderOnce, SharedString, Styled, Window, div, prelude::*,
 };
 
-use super::history::{HOST_MAX_WIDTH, LIST_END_PAD, ROW_INSET_X, ROW_PAD_X, TIME_WIDTH, day_header};
+use super::history::{
+    HOST_MAX_WIDTH, LIST_END_PAD, ROW_INSET_X, ROW_PAD_X, TIME_WIDTH, day_header,
+};
 use super::history_model::{
     DAY_HEADER, ROW_HEIGHT, day_label, day_start, host_label, matches_query, time_label,
 };
