@@ -34,6 +34,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -68,6 +69,8 @@ import com.ardia.android.browse.parseTone
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import com.ardia.android.glass.GlassBackdrop
+import com.ardia.android.glass.LocalGlassBackdrop
 import com.ardia.android.reading.ReadingOverlays
 import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.android.theme.ArdiaRustTheme
@@ -120,10 +123,10 @@ private fun themeChoice(browser: Browser): ThemeChoice {
 
 @Composable
 private fun syncedLook(browser: Browser): SyncedLook? {
-    val view = syncedView(syncStateOf(rememberAndroidSync())) ?: return null
+    val spaces = rememberShownSpaces(browser)
     val snapshot by browser.snapshot.collectAsState()
-    val space = shownProfile(view, snapshot.spaces)
-    val appearance = view.look?.appearance
+    val appearance = syncedView(syncStateOf(rememberAndroidSync()))?.look?.appearance
+    val space = shownAmong(spaces, snapshot.spaces.current) ?: return null
     return remember(space, appearance) { SyncedLook(space, appearance) }
 }
 
@@ -169,6 +172,9 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
         Surface.Browsing -> selected?.isPrivate == true
         else -> incognito
     }
+    val glassBar = rememberGlassBarState()
+    val backdrop = remember { GlassBackdrop() }
+    NoteSyncedSpaces(browser)
     val snackbar = remember { SnackbarHostState() }
     val dismissedCertificates = rememberDismissedCertificates()
     var voicePrivate by rememberSaveable { mutableStateOf(false) }
@@ -233,7 +239,8 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
         if (!readerVisible) {
             RootSystemBarInk(under, scheme.surface, lightIcons, trayColor, showTray, reduceMotion)
         }
-        Box(
+        LaunchedEffect(surface, covered, barCollapsed, search != null) { glassBar.close() }
+        CompositionLocalProvider(LocalGlassBar provides glassBar, LocalGlassBackdrop provides backdrop) { Box(
             Modifier
                 .fillMaxSize()
                 .background(scheme.surface)
@@ -312,6 +319,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
                 }
             }
             MiniPlayerHost(browser, miniPlayer, surface)
+            if (surface != Surface.Deck) GlassPanels(browser, glassBar, backdrop)
             PeekLayer(browser, browsing)
             search?.let { SearchSheet(browser, it, searchProgress, startVoiceSearch) }
             val tab = selected
@@ -327,7 +335,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
                 snackbar,
                 modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = Bar.height + Bar.inset * 2 + miniPlayerRoom(miniPlayer, surface, barCollapsed)),
             ) { Snackbar(it) }
-        }
+        } }
     }
     ArdiaRustTheme(choice, synced) {
         Box(Modifier.fillMaxSize()) {
