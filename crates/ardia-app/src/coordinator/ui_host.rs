@@ -1025,8 +1025,13 @@ impl UiHost for AppCoordinator {
         self.drop_site_script(id);
     }
 
-    fn zap_elements(&self, tab: &TabId, site: &str) -> Option<ardia_ui::host::ZapSession> {
-        self.zap_in(tab, site)
+    fn pick_elements(
+        &self,
+        tab: &TabId,
+        site: &str,
+        aim: ardia_ui::host::PickAim,
+    ) -> Option<ardia_ui::host::ZapSession> {
+        self.zap_in(tab, site, aim)
     }
 
     fn arc_themes(&self) -> futures::channel::oneshot::Receiver<Vec<ardia_ui::ArcThemeChoice>> {
@@ -1285,6 +1290,19 @@ impl UiHost for AppCoordinator {
     fn save_onboarding(&self, record: ardia_ui::OnboardingRecord) {
         if let Some(dir) = self.config.data_dir.clone() {
             std::thread::spawn(move || crate::onboarding_doc::write(&dir, &record));
+        }
+    }
+
+    fn first_space_pending(&self) -> bool {
+        self.config
+            .data_dir
+            .as_deref()
+            .is_some_and(crate::onboarding_doc::first_space_pending)
+    }
+
+    fn save_first_space_pending(&self, pending: bool) {
+        if let Some(dir) = self.config.data_dir.as_deref() {
+            crate::onboarding_doc::save_first_space_pending(dir, pending);
         }
     }
 

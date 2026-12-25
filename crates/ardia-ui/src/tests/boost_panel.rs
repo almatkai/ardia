@@ -4,7 +4,7 @@ use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px}
 
 use super::support::{Browser, send_and_park as send};
 use crate::boost_panel::{FONTS, SAVE_AFTER, pad_point, pad_tint};
-use crate::host::UiHost;
+use crate::host::{PickAim, UiHost};
 use crate::mock::ZapAsk;
 use crate::msg::Msg;
 use crate::sidebar::create_menu::NEW_BOOST;
@@ -313,7 +313,7 @@ fn opacity_is_offered_for_the_whole_page_and_goes_back_to_solid(cx: &mut TestApp
     let row = browser.bounds(cx, "boost-opacity-row").unwrap();
     browser.click_at(cx, point(row.left() + px(77.0), row.center().y));
     let opacity = boost(&browser).opacity;
-    assert!((10..20).contains(&opacity), "{opacity}");
+    assert!((0..10).contains(&opacity), "{opacity}");
     let paint = browser.host.site_paint(SITE).unwrap().1;
     assert_eq!(paint.opacity, Some(opacity));
     press(&browser, cx, "boost-opacity-reset");
@@ -467,8 +467,7 @@ fn stopped(ask: &mut ZapAsk) -> bool {
 }
 
 fn start_zapping(browser: &Browser, cx: &mut TestAppContext) -> ZapAsk {
-    browser.click(cx, "boost-zap");
-    browser.redraw(cx);
+    press(browser, cx, "boost-zap");
     assert!(zapping(browser, cx));
     let mut asks = browser.host.take_zaps();
     assert_eq!(asks.len(), 1);
@@ -791,4 +790,84 @@ fn the_keyboard_reaches_the_new_controls(cx: &mut TestAppContext) {
     let body = browser.bounds(cx, "boost-body").unwrap();
     let zap = browser.bounds(cx, "boost-zap").unwrap();
     assert!(zap.top() >= body.top() && zap.bottom() <= body.bottom());
+}
+
+fn start_styling(browser: &Browser, cx: &mut TestAppContext) -> ZapAsk {
+    press(browser, cx, "boost-element");
+    assert!(zapping(browser, cx));
+    let mut asks = browser.host.take_zaps();
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0].aim, PickAim::Style);
+    asks.remove(0)
+}
+
+#[gpui::test]
+fn a_picked_element_gets_its_own_color_and_can_be_fully_clear(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    open(&browser, cx);
+    let mut ask = start_styling(&browser, cx);
+    pick(&browser, cx, &ask, "#top");
+    assert!(
+        !zapping(&browser, cx) && stopped(&mut ask),
+        "one pick is enough"
+    );
+    assert!(browser.bounds(cx, "boost-target").is_some());
+    assert!(
+        browser.bounds(cx, "boost-fonts").is_none(),
+        "only what applies to it"
+    );
+    assert!(boost(&browser).is_plain(), "picking alone changes nothing");
+
+    let row = browser.bounds(cx, "boost-element-opacity-row").unwrap();
+    browser.click_at(cx, point(row.left() + px(76.0), row.center().y));
+    assert_eq!(boost(&browser).element("#top").unwrap().opacity, Some(0));
+    let wheel = browser.bounds(cx, "boost-wheel").unwrap();
+    let away = point(wheel.center().x + px(60.0), wheel.center().y);
+    browser.click_at(cx, away);
+    press(&browser, cx, "boost-layer-text");
+    assert!(browser.bounds(cx, "boost-element-opacity-row").is_none());
+    let wheel = browser.bounds(cx, "boost-wheel").unwrap();
+    browser.click_at(cx, point(wheel.center().x + px(60.0), wheel.center().y));
+    let now = boost(&browser);
+    let top = now.element("#top").unwrap();
+    assert!(top.background.tint.is_some() && top.text.tint.is_some());
+    assert!(
+        now.tint.is_none() && now.opacity == 100,
+        "the page keeps its own"
+    );
+    let paint = browser.host.site_paint(SITE).unwrap().1;
+    assert_eq!(paint.elements, now.elements);
+
+    browser.keys(cx, "escape");
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, "boost-target").is_none());
+    assert!(browser.bounds(cx, "boost-fonts").is_some());
+    press(&browser, cx, "boost-element-0");
+    assert!(browser.bounds(cx, "boost-target").is_some());
+    press(&browser, cx, "boost-element-opacity-reset");
+    assert_eq!(boost(&browser).element("#top").unwrap().opacity, None);
+    press(&browser, cx, "boost-element-reset");
+    assert!(browser.host.boosts().get(SITE).is_none());
+    assert!(browser.bounds(cx, "boost-elements").is_none());
+}
+
+#[gpui::test]
+fn only_one_picker_runs_and_a_styled_element_can_be_removed(cx: &mut TestAppContext) {
+    let browser = Browser::open(cx);
+    let mut styled = Boost::default();
+    for selector in ["#top", ".nav"] {
+        styled.style_element(selector, |element| element.opacity = Some(0));
+    }
+    seed(&browser, cx, styled);
+    open(&browser, cx);
+    let mut ask = start_styling(&browser, cx);
+    press(&browser, cx, "boost-zap");
+    assert!(stopped(&mut ask), "zapping takes over");
+    assert_eq!(browser.host.take_zaps().remove(0).aim, PickAim::Hide);
+    press(&browser, cx, "boost-forget-0");
+    let left = boost(&browser);
+    assert_eq!(left.elements.len(), 1);
+    assert_eq!(left.elements[0].selector, ".nav");
+    press(&browser, cx, "boost-reset");
+    assert!(browser.host.boosts().get(SITE).is_none());
 }

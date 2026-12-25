@@ -25,7 +25,12 @@ fn across_profiles(state: &BrowserState) -> bool {
 }
 
 pub(super) fn in_scope(state: &BrowserState, window: &BrowserWindow, tab: &Tab) -> bool {
-    tab.window_id == window.id && (tab.profile_id == window.profile_id || across_profiles(state))
+    tab.window_id == window.id
+        && (tab.profile_id == window.profile_id
+            || (across_profiles(state)
+                && !tab.url.is_empty()
+                && !tab.profile_id.is_incognito()
+                && !window.profile_id.is_incognito()))
 }
 
 pub(super) fn tabs_in_scope<'a>(

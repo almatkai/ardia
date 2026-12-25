@@ -139,6 +139,11 @@ impl FallbackBackdrop {
         self.shade(&self.base_gradient(size), at, size)
     }
 
+    pub fn colors(&self, size: [f32; 2]) -> impl Fn([f32; 2]) -> Rgba + '_ {
+        let base = self.base_gradient(size);
+        move |at| self.shade(&base, at, size)
+    }
+
     fn shade(&self, base: &BackdropGradient, at: [f32; 2], size: [f32; 2]) -> Rgba {
         let base = Premultiplied::of(gradient_color(base, at, size));
         let group = match &self.gradients.overlay {

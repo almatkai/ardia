@@ -302,7 +302,7 @@ pub fn placement(platform: Platform, spot: Spot, maximized: bool, frame: WindowF
     let sides = sides(platform, maximized, frame);
     match platform {
         Platform::Mac => Placement::default(),
-        Platform::Windows => windows_placement(sides, spot, maximized, frame),
+        Platform::Windows => windows_placement(sides, spot, frame),
         Platform::Linux if frame.full_screen => Placement {
             spot: if spot.bare() {
                 Vec::new()
@@ -315,13 +315,21 @@ pub fn placement(platform: Platform, spot: Spot, maximized: bool, frame: WindowF
     }
 }
 
-fn windows_placement(sides: Sides, spot: Spot, maximized: bool, frame: WindowFrame) -> Placement {
+fn corner_lights(sides: Sides) -> Vec<Control> {
+    let (close, rest): (Vec<Control>, Vec<Control>) = sides
+        .all()
+        .into_iter()
+        .partition(|control| *control == Control::CloseLight);
+    rest.into_iter().chain(close).collect()
+}
+
+fn windows_placement(sides: Sides, spot: Spot, frame: WindowFrame) -> Placement {
     if spot.bare() {
         return Placement {
             corner: if frame.full_screen {
                 Vec::new()
             } else {
-                native_sides(None, maximized).all()
+                corner_lights(sides)
             },
             ..Placement::default()
         };
@@ -513,6 +521,14 @@ pub fn caption_metrics_of(platform: Platform) -> Metrics {
 
 pub fn corner_metrics() -> Metrics {
     caption_metrics_of(platform())
+}
+
+fn corner_metrics_of(count: usize) -> Metrics {
+    if platform() == Platform::Windows && count >= CAPTION_COUNT {
+        LIGHT_METRICS
+    } else {
+        corner_metrics()
+    }
 }
 
 pub fn spot_metrics(frame: WindowFrame) -> Metrics {
@@ -844,13 +860,13 @@ pub const CORNER_GAP: f32 = ardia_theme::tokens::space::XS;
 pub const CORNER_PLATE_PAD: f32 = 3.0;
 
 pub fn corner_first(corner: [f32; 2], count: usize) -> [f32; 2] {
-    let m = corner_metrics();
+    let m = corner_metrics_of(count);
     let last = corner[0] - CORNER_INSET - m.button / 2.0;
     [last - count.saturating_sub(1) as f32 * m.pitch, corner[1]]
 }
 
 pub fn corner_room(count: usize) -> f32 {
-    let m = corner_metrics();
+    let m = corner_metrics_of(count);
     if count == 0 {
         0.0
     } else {
@@ -1045,18 +1061,18 @@ pub fn corner_left(
         layout.window_frame.with_full_screen(false),
     )
     .len();
-    (count > 0).then(|| corner_first(corner, count)[0] - corner_metrics().button / 2.0)
+    (count > 0).then(|| corner_first(corner, count)[0] - corner_metrics_of(count).button / 2.0)
 }
 
 pub const CAPTION_COUNT: usize = 3;
 
 pub fn corner_floor() -> f32 {
-    let m = corner_metrics();
     let most = if platform() == Platform::Linux {
         CAPTION_COUNT + 1
     } else {
         CAPTION_COUNT
     };
+    let m = corner_metrics_of(most);
     CORNER_INSET + m.button + (most - 1) as f32 * m.pitch
 }
 
@@ -1069,7 +1085,7 @@ pub fn corner_plate(
         return None;
     }
     let first = corner_first(corner, count);
-    let m = corner_metrics();
+    let m = corner_metrics_of(count);
     let top = corner[1] - m.height / 2.0 - CORNER_PLATE_PAD;
     let bottom = corner[1] + m.height / 2.0 + CORNER_PLATE_PAD;
     if layout.card.y + layout.toolbar >= bottom {
@@ -1161,7 +1177,7 @@ pub fn corner_captions(
         plate.is_some(),
         c.p,
     );
-    let m = corner_metrics();
+    let m = corner_metrics_of(shown.len());
     let left = first[0] - m.button / 2.0;
     let top = first[1] - m.height / 2.0;
     let menu_look = MenuLook {
@@ -1185,6 +1201,8 @@ pub fn corner_captions(
             if control == Control::Menu {
                 menu_element(c.emit, c.p, menu_look, center, [left, top], window, cx)
                     .into_any_element()
+            } else if control.is_light() {
+                traffic_light(control, center, c.p.dark, closes_the_browser_window(c))
             } else {
                 inked_caption_button(control, center, ink, m, closes_the_browser_window(c))
             }
@@ -1986,7 +2004,7 @@ mod tests {
                 );
                 let windows = placement(Platform::Windows, spot, false, WindowFrame::OWN);
                 if spot.bare() {
-                    assert_eq!(windows.corner, vec![Minimize, Maximize, Close]);
+                    assert_eq!(windows.corner, vec![MinimizeLight, ZoomLight, CloseLight]);
                     assert!(windows.spot.is_empty());
                 } else {
                     assert_eq!(windows.spot, lights_set, "{style:?} {spot:?}");
@@ -2205,7 +2223,12 @@ mod tests {
         );
         assert_eq!(
             placement(Platform::Windows, Spot::Bare, true, WindowFrame::OWN).corner,
-            vec![Control::Minimize, Control::Restore, Control::Close]
+            vec![
+                Control::MinimizeLight,
+                Control::ZoomLight,
+                Control::CloseLight
+            ],
+            "close stays outermost in the right corner"
         );
         assert_eq!(
             controls(Platform::Windows, false, WindowFrame::OWN)
@@ -2298,24 +2321,24 @@ mod tests {
                 .unwrap_or_else(|| panic!("{kind:?}: the caption buttons keep a spot"));
             let count = captions(Platform::Windows, false, WindowFrame::OWN).len();
             let first = corner_first(corner, count);
-            let last = [first[0] + (count - 1) as f32 * PITCH, first[1]];
+            let last = [first[0] + (count - 1) as f32 * LIGHT_PITCH, first[1]];
             let card = layout.card;
             assert!(
-                (card.right() - (last[0] + BUTTON / 2.0) - CORNER_INSET).abs() < 0.01,
+                (card.right() - (last[0] + LIGHT / 2.0) - CORNER_INSET).abs() < 0.01,
                 "{kind:?}: close sits at the card's right edge: {last:?} in {card:?}"
             );
-            assert!(first[0] - BUTTON / 2.0 > card.x + card.w / 2.0, "{kind:?}");
+            assert!(first[0] - LIGHT / 2.0 > card.x + card.w / 2.0, "{kind:?}");
             assert!(
-                first[1] - BUTTON / 2.0 >= card.y,
+                first[1] - LIGHT / 2.0 >= card.y,
                 "{kind:?}: below the window's top edge"
             );
             assert!(
-                first[1] + BUTTON / 2.0 <= card.y + ardia_theme::layout::toolbar::REGULAR.height,
+                first[1] + LIGHT / 2.0 <= card.y + ardia_theme::layout::toolbar::REGULAR.height,
                 "{kind:?}: within the toolbar row"
             );
             let room = toolbar_corner_room(&layout, Platform::Windows, card.w);
             assert!(
-                card.right() - room <= first[0] - BUTTON / 2.0 - CORNER_GAP + 0.01,
+                card.right() - room <= first[0] - LIGHT / 2.0 - CORNER_GAP + 0.01,
                 "{kind:?}: the toolbar's trailing items stop short of minimize"
             );
             assert_eq!(
@@ -2535,10 +2558,10 @@ mod tests {
         let plate = corner_plate(&arc, count).expect("over the page they need a plate");
         let corner = arc.caption_corner.expect("a corner");
         let first = corner_first(corner, count);
-        assert!(plate.x < first[0] - BUTTON / 2.0);
+        assert!(plate.x < first[0] - LIGHT / 2.0);
         assert!(plate.right() > corner[0] - CORNER_INSET);
-        assert!(plate.y < corner[1] - BUTTON / 2.0);
-        assert!(plate.y + plate.h > corner[1] + BUTTON / 2.0);
+        assert!(plate.y < corner[1] - LIGHT / 2.0);
+        assert!(plate.y + plate.h > corner[1] + LIGHT / 2.0);
         assert!(plate.right() <= arc.card.right());
         let dia = hidden_layout(EffectiveLayout::Sidebar, 0.0, 0.0, true);
         assert_eq!(
@@ -2599,7 +2622,7 @@ mod tests {
             assert_eq!(corner[0], layout.card.right(), "{kind:?}");
             let count = captions(Platform::Windows, false, WindowFrame::OWN).len();
             let first = corner_first(corner, count);
-            let close_right = first[0] + (count - 1) as f32 * PITCH + BUTTON / 2.0;
+            let close_right = first[0] + (count - 1) as f32 * LIGHT_PITCH + LIGHT / 2.0;
             assert!(
                 close_right <= layout.card.right(),
                 "{kind:?}: close stays left of the side panel at {}: {close_right}",
@@ -2772,9 +2795,9 @@ mod tests {
             layout.reserve_side_panel_room(600.0);
             let corner = layout.caption_corner.expect("a corner");
             let first = corner_first(corner, CAPTION_COUNT);
-            let close_right = first[0] + (CAPTION_COUNT - 1) as f32 * PITCH + BUTTON / 2.0;
+            let close_right = first[0] + (CAPTION_COUNT - 1) as f32 * LIGHT_PITCH + LIGHT / 2.0;
             assert!(
-                first[0] - BUTTON / 2.0 >= 0.0 && close_right <= layout.width,
+                first[0] - LIGHT / 2.0 >= 0.0 && close_right <= layout.width,
                 "{kind:?}: {first:?}..{close_right} inside 0..{}",
                 layout.width
             );
@@ -2788,7 +2811,7 @@ mod tests {
         let layout = hidden_layout(EffectiveLayout::ArcSidebar, 0.0, 0.0, true);
         let corner = layout.caption_corner.expect("a corner");
         let count = captions(Platform::Windows, false, WindowFrame::OWN).len();
-        let minimize_left = corner_first(corner, count)[0] - BUTTON / 2.0;
+        let minimize_left = corner_first(corner, count)[0] - LIGHT / 2.0;
         let edge = crate::content::developer_bar::BUTTON_INSET;
         let padded = bar_trailing_edge(&layout, Platform::Windows, layout.card.w, edge);
         assert!(

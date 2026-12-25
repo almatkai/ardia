@@ -452,6 +452,7 @@ pub fn migrate_session(doc: &mut Map<String, Value>, from: u64) -> bool {
                 container_indicator(doc);
                 without_untouched_setting(doc, "playingNowAcrossProfiles", Value::Bool(false));
                 without_untouched_setting(doc, "spaceLookFollowsProfile", Value::Bool(false));
+                without_untouched_setting(doc, "tabSwitcherProfiles", json!("current"));
             }
             _ => return false,
         }
@@ -628,6 +629,21 @@ mod tests {
         );
         assert!(doc["settings"].get("playingNowAcrossProfiles").is_none());
         assert_eq!(doc["settingsMeta"]["chosen"], json!(["theme"]));
+        let recent = migrated(
+            json!({"version": 11, "settings": {"tabSwitcherProfiles": "current"}, "settingsMeta": {"chosen": [], "inferred": []}}),
+            11,
+        );
+        assert!(recent["settings"].get("tabSwitcherProfiles").is_none());
+
+        let recent_kept = migrated(
+            json!({"version": 11, "settings": {"tabSwitcherProfiles": "current"}, "settingsMeta": {"chosen": ["tabSwitcherProfiles"], "inferred": []}}),
+            11,
+        );
+        assert_eq!(
+            recent_kept["settings"]["tabSwitcherProfiles"],
+            json!("current")
+        );
+
         let kept = migrated(
             json!({"version": 11, "settings": {"playingNowAcrossProfiles": false}, "settingsMeta": {"chosen": ["playingNowAcrossProfiles"], "inferred": []}}),
             11,

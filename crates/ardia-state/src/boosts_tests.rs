@@ -33,6 +33,7 @@ fn boost_colour_and_dark_repaint_the_page_instead_of_covering_it() {
             "accents": null,
             "photos": null,
             "opacity": null,
+            "elements": [],
         })
     );
     assert_eq!(Boost::default().paint(), None);
@@ -455,4 +456,63 @@ fn boost_opacity_is_bounded_kept_only_when_changed_and_found_by_page() {
     assert!(boosts.see_through_on("https://www.example.com/a"));
     assert!(!boosts.see_through_on("https://solid.example/"));
     assert!(!boosts.see_through_on("https://off.example/"));
+}
+
+#[test]
+fn an_element_keeps_its_own_style_and_leaves_no_trace_when_plain_again() {
+    let mut boost = Boost::default();
+    boost.style_element("#top", |_| {});
+    boost.style_element("a{}", |element| element.opacity = Some(0));
+    assert!(boost.is_plain(), "nothing chosen, nothing kept");
+    boost.style_element("#top", |element| element.opacity = Some(0));
+    boost.style_element(".nav", |element| {
+        element.text.tint = Tint::new(40.0, 0.5);
+        element.text.light = 900;
+        element.background.light = 60;
+    });
+    let paint = boost.paint().expect("paint");
+    assert_eq!(paint.opacity, None, "the page itself stays solid");
+    assert_eq!(paint.elements, boost.elements);
+    assert_eq!(boost.element("#top").unwrap().opacity, Some(0));
+    let nav = boost.element(".nav").unwrap();
+    assert_eq!(nav.text.light, ADJUST_MAX);
+    assert!(
+        nav.background.is_plain(),
+        "brightness needs a color to act on"
+    );
+    let kept = serde_json::to_value(&boost).unwrap();
+    assert_eq!(
+        kept["elements"][0],
+        json!({ "selector": "#top", "opacity": 0 })
+    );
+    assert_eq!(serde_json::from_value::<Boost>(kept).unwrap(), boost);
+    boost.style_element("#top", |element| element.opacity = None);
+    boost.style_element(".nav", |element| element.text.tint = None);
+    assert!(boost.is_plain());
+    let plain = serde_json::to_value(Boost::default()).unwrap();
+    assert!(plain.get("elements").is_none());
+}
+
+#[test]
+fn stored_elements_are_checked_and_bounded() {
+    let faded = |selector: &str| ElementStyle {
+        opacity: Some(900),
+        ..ElementStyle::new(selector)
+    };
+    let mut elements = vec![
+        faded("#a"),
+        faded("#a"),
+        faded("b{}"),
+        ElementStyle::new("#c"),
+    ];
+    elements.extend((0..MAX_ELEMENTS).map(|index| faded(&format!(".n{index}"))));
+    let boost = Boost {
+        elements,
+        ..Boost::default()
+    }
+    .sanitized();
+    assert_eq!(boost.elements.len(), MAX_ELEMENTS);
+    assert_eq!(boost.elements[0].opacity, Some(100));
+    assert_eq!(boost.elements[1].selector, ".n0");
+    assert!(!boost.has_room_for_element());
 }

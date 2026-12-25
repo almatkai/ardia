@@ -287,3 +287,21 @@ fn the_sidebar_ink_reads_over_the_unshaded_art_and_keeps_ink_near_a_tie() {
     assert!(neutral.sidebar(1.5, 0.3, 0.16, Some(true)).dark_ink);
     assert!(!neutral.sidebar(1.5, 0.3, 0.16, Some(false)).dark_ink);
 }
+
+#[test]
+fn the_sidebar_ink_follows_the_brightness_the_art_is_shown_with() {
+    let mut art = art();
+    for point in &mut art.points {
+        point.color = ThemeColor::new(0.85, 0.85, 0.85, 1.0);
+    }
+    assert!(art.sidebar(1.5, 0.3, 0.16, None).dark_ink);
+    art.effects.brightness = -70.0;
+    let dimmed = art.sidebar(1.5, 0.3, 0.16, None);
+    assert!(!dimmed.dark_ink);
+    assert!(
+        dimmed
+            .tint
+            .into_iter()
+            .all(|surface| ardia_theme::RgbaColor::WHITE.contrast_ratio(surface) >= 4.5)
+    );
+}

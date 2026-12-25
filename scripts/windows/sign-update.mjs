@@ -7,7 +7,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const USAGE = `usage: node scripts/windows/sign-update.mjs --manifest FILE (--key PEM | --ephemeral-key-out PUB_PEM) [--public-key PEM] [--verify-bin BIN] [--published-under PREFIX] [--package-dir DIR]
-       node scripts/windows/sign-update.mjs --release-dir DIR --version V (--key PEM | --ephemeral-key-out PUB_PEM) [--public-key PEM] [--verify-bin BIN] [--published-under PREFIX] [--tag-prefix P]
+       node scripts/windows/sign-update.mjs --release-dir DIR --version V (--key PEM | --ephemeral-key-out PUB_PEM) [--public-key PEM] [--verify-bin BIN] [--published-under PREFIX] [--tag-prefix P] [--app-name NAME]
 
 Signs windows-update.json into windows-update.json.sig (raw 64-byte Ed25519
 signature over the exact manifest bytes). --key is a PKCS#8 Ed25519 private key
@@ -19,8 +19,8 @@ When --verify-bin is given, self-verifies the manifest (and installers in
 
 --release-dir first writes DIR/windows-update.json for release V from the
 Release workflow's Windows files in DIR: Ardia.build.json (whose version must
-be V) and each Ardia-V-windows-<cpu>-setup.exe, listed at
-<prefix><P>V/Ardia-V-windows-<cpu>-setup.exe (P is --tag-prefix, "v" by default)
+be V) and each NAME-V-windows-<cpu>-setup.exe (NAME is --app-name, "Ardia" by
+default), listed at <prefix><P>V/ (P is --tag-prefix, "v" by default)
 with its SHA-256 and size. It then signs it as above, checking those installers with --verify-bin, and writes
 DIR/windows-update.feed: the one file installed apps read, "ardia-windows-update 1"
 and a newline, the 64-byte signature, then the manifest bytes.`;
@@ -128,8 +128,8 @@ export async function writeWindowsSignature({
   return { manifestPath, signaturePath, publicKeyPath: verifyKeyPath };
 }
 
-export function windowsInstallerName(version, cpu) {
-  return `Ardia-${version}-windows-${cpu}-setup.exe`;
+export function windowsInstallerName(version, cpu, appName = "Ardia") {
+  return `${appName}-${version}-windows-${cpu}-setup.exe`;
 }
 
 async function sha256Of(path) {
@@ -138,8 +138,9 @@ async function sha256Of(path) {
   return hash.digest("hex");
 }
 
-export async function writeWindowsManifest({ releaseDir, version, publishedUnder = DEFAULT_PUBLISHED_UNDER, tagPrefix = "v" }) {
+export async function writeWindowsManifest({ releaseDir, version, publishedUnder = DEFAULT_PUBLISHED_UNDER, tagPrefix = "v", appName = "Ardia" }) {
   if (!/^[A-Za-z0-9._-]*$/.test(tagPrefix)) throw new Error(`${tagPrefix} isn't a release tag prefix`);
+  if (!/^[A-Za-z][A-Za-z0-9]{0,31}$/.test(appName)) throw new Error(`${appName} isn't an app name`);
   if (!/^[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]+)?$/.test(version ?? "")) throw new Error(`${version} is not an Ardia version`);
   const identityPath = join(releaseDir, "Ardia.build.json");
   await regularFile(identityPath, "Ardia.build.json");
@@ -148,13 +149,13 @@ export async function writeWindowsManifest({ releaseDir, version, publishedUnder
   if (!Number.isSafeInteger(identity.build) || identity.build < 1) throw new Error(`Ardia.build.json's build ${identity.build} isn't a whole number above 0`);
   const manifest = { version, build: identity.build };
   for (const cpu of CPUS) {
-    const name = windowsInstallerName(version, cpu);
+    const name = windowsInstallerName(version, cpu, appName);
     const path = join(releaseDir, name);
     if (!existsSync(path)) continue;
     const info = await regularFile(path, name);
     manifest[cpu] = { url: `${publishedUnder}${tagPrefix}${version}/${name}`, sha256: await sha256Of(path), bytes: info.size };
   }
-  if (!CPUS.some((cpu) => manifest[cpu])) throw new Error(`${releaseDir} has no ${windowsInstallerName(version, "<cpu>")}`);
+  if (!CPUS.some((cpu) => manifest[cpu])) throw new Error(`${releaseDir} has no ${windowsInstallerName(version, "<cpu>", appName)}`);
   const manifestPath = join(releaseDir, "windows-update.json");
   await writeFile(manifestPath, `${JSON.stringify(manifest)}\n`, { mode: 0o644 });
   return manifestPath;
@@ -195,6 +196,7 @@ export function parseArguments(argv) {
     else if (flag === "--verify-bin") options.verifyBin = resolve(value());
     else if (flag === "--published-under") options.publishedUnder = value();
     else if (flag === "--tag-prefix") options.tagPrefix = value();
+    else if (flag === "--app-name") options.appName = value();
     else if (flag === "--package-dir") options.packageDir = resolve(value());
     else if (flag === "--release-dir") options.releaseDir = resolve(value());
     else if (flag === "--version") options.version = value();
