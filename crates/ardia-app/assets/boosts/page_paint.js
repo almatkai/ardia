@@ -76,7 +76,6 @@
     '[role="listbox"]',
     '[role="tooltip"]',
   ].join(",");
-  const HALO = [0.12, 0.3, 0.7].map((size) => `0 0 ${size}em var(--ab-halo)`).join(",");
   const PLATES = 'button,[role="button"],[class*="btn"],[class*="button"],input,select,textarea,summary';
   const SOURCE = "--ab-from-";
   const OWN = [
@@ -909,7 +908,7 @@
       .join(";");
     const canvas = bare ? `\n:where(html){background-color:${paint("surface", next.dark || canvasLight ? "white" : "#121212")}}` : "";
     const clear = next.opacity !== null && next.opacity !== undefined
-      ? `\n:root{--ab-ga:${next.opacity / 100};--ab-bl:${levelOf(floor).level.toFixed(4)};--ab-bc:${chromaOf(floor).toFixed(4)};--ab-veil:${paint("surface", floor, "1")};--ab-halo:oklch(from var(--ab-veil) l c h/calc(1.05 - var(--ab-ga)))}\n:root[${BEHIND_MARK}]{--ab-on:1}\n:is(${OVERLAYS}){--ab-on:0}\n[${BAND_MARK}]{--ab-most:var(--ab-ga)}\n@media screen{:where(:root[${BEHIND_MARK}]){text-shadow:${HALO}}:where(${OVERLAYS},${PLATES}){text-shadow:none}}`
+      ? `\n:root{--ab-ga:${next.opacity / 100};--ab-bl:${levelOf(floor).level.toFixed(4)};--ab-bc:${chromaOf(floor).toFixed(4)};--ab-veil:${paint("surface", floor, "1")}}\n:root[${BEHIND_MARK}]{--ab-on:1}\n:is(${OVERLAYS}){--ab-on:0}\n[${BAND_MARK}]{--ab-most:var(--ab-ga)}`
       : "";
     return `${OWN}\n:root{${values}${next.dark ? ";color-scheme:dark!important" : ""}}${canvas}${clear}\n${extra}\n${elementRules(next)}`;
   };
