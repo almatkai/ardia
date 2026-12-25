@@ -18,8 +18,9 @@ use gpui::{
 };
 
 use super::history_model::{host_label, matches_query};
+use super::library::{LibraryBar, head};
 use super::links::{OpenMode, open_url};
-use super::shell::{PAGE_WIDTH, page_frame_with, page_header};
+use super::shell::{PAGE_WIDTH, page_frame_with};
 use crate::host::{HostCommand, NativeMenuItem, UiHost};
 use crate::look::Palette;
 use crate::primitives::controls::{
@@ -389,6 +390,7 @@ impl Ctx {
 
 #[derive(IntoElement)]
 pub struct DownloadsPage {
+    library: Option<LibraryBar>,
     tab: TabId,
     window: WindowId,
     downloads: ShownDownloads,
@@ -399,12 +401,18 @@ pub struct DownloadsPage {
 impl DownloadsPage {
     pub fn new(c: &Chrome, tab: &ardia_state::tabs::Tab) -> Self {
         DownloadsPage {
+            library: None,
             tab: tab.id.clone(),
             window: tab.window_id.clone(),
             downloads: shown_downloads(c.state, &tab.window_id),
             host: Arc::clone(c.host),
             p: *c.p,
         }
+    }
+
+    pub fn in_library(mut self, bar: LibraryBar) -> Self {
+        self.library = Some(bar);
+        self
     }
 }
 
@@ -472,7 +480,13 @@ impl RenderOnce for DownloadsPage {
                 )
                 .into_any_element()
         });
-        let header = page_header("Downloads", Some(search_field_box(&search, &p)), action, &p);
+        let header = head(
+            self.library.as_ref(),
+            "Downloads",
+            search_field_box(&search, &p),
+            action,
+            &p,
+        );
         let body = if indices.is_empty() {
             list::empty_state(
                 Icon::ArrowDownCircle,

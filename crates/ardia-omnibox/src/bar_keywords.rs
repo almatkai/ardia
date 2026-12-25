@@ -146,6 +146,10 @@ pub const BAR_KEYWORDS: &[(&str, &[&str])] = &[
         "showArchive",
         &["archive", "archived tabs", "closed tabs", "old tabs"],
     ),
+    (
+        "showLibrary",
+        &["library", "show library", "my boosts", "all spaces"],
+    ),
     ("manageBookmarks", &["manage bookmarks", "show bookmarks"]),
     ("openSettings", &["preferences", "prefs", "options"]),
     (

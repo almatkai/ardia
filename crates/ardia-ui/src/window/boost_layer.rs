@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use ardia_state::Action;
 use gpui::{Context, Entity, IntoElement, Window, deferred, prelude::*};
 
 use super::browser_window::BrowserWindowView;
@@ -43,6 +44,41 @@ impl BrowserWindowView {
         window.focus(&focus, cx);
         self.boost_panel = Some(panel);
         cx.notify();
+    }
+
+    pub(crate) fn edit_boost_of(
+        &mut self,
+        site: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.host.boosts().get(site).is_none() {
+            return;
+        }
+        let profile = self.active_tab().map(|tab| tab.profile_id.clone());
+        let shown = self
+            .state
+            .window(self.window_id.as_str())
+            .into_iter()
+            .flat_map(|browser| &browser.tab_ids)
+            .filter_map(|id| self.state.tab(id.as_str()))
+            .find(|tab| {
+                Some(&tab.profile_id) == profile.as_ref()
+                    && ardia_state::boosts::covers(site, &tab.url)
+            })
+            .map(|tab| tab.id.clone());
+        let action = match shown {
+            Some(tab) => Action::ActivateTab { tab },
+            None => Action::NewTab {
+                window: self.window_id.clone(),
+                tab: ardia_state::NewTab {
+                    url: Some(crate::pages::library::site_address(site)),
+                    ..ardia_state::NewTab::default()
+                },
+            },
+        };
+        self.dispatch(action, window, cx);
+        self.open_boost_panel(window, cx);
     }
 
     pub(crate) fn close_boost_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {

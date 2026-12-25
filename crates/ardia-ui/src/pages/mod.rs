@@ -14,6 +14,7 @@ pub(crate) mod download_files;
 pub mod downloads;
 pub mod history;
 pub mod history_model;
+pub mod library;
 pub mod links;
 pub mod reader;
 mod shell;
@@ -40,6 +41,9 @@ pub enum InternalPage {
     },
     Downloads,
     Archive,
+    Library {
+        section: library::LibrarySection,
+    },
     #[cfg(any(debug_assertions, feature = "preview"))]
     Components {
         section: Option<&'static str>,
@@ -113,6 +117,9 @@ impl InternalPage {
             "bookmarks" => InternalPage::Bookmarks { query: text("q") },
             "downloads" => InternalPage::Downloads,
             "archive" => InternalPage::Archive,
+            "library" => InternalPage::Library {
+                section: library::LibrarySection::of(&rest[host_end..]),
+            },
             #[cfg(any(debug_assertions, feature = "preview"))]
             "design-system" => InternalPage::Components {
                 section: components::section_anchor(rest),
@@ -134,6 +141,7 @@ impl InternalPage {
             InternalPage::Bookmarks { .. } => PageKind::Bookmarks,
             InternalPage::Downloads => PageKind::Downloads,
             InternalPage::Archive => PageKind::Archive,
+            InternalPage::Library { .. } => PageKind::Library,
             #[cfg(any(debug_assertions, feature = "preview"))]
             InternalPage::Components { .. } => PageKind::Components,
             InternalPage::Plugin { .. } => PageKind::Plugin,
@@ -161,6 +169,7 @@ impl InternalPage {
             }
             InternalPage::Downloads => "ardia://downloads".into(),
             InternalPage::Archive => "ardia://archive".into(),
+            InternalPage::Library { section } => section.url(),
             #[cfg(any(debug_assertions, feature = "preview"))]
             InternalPage::Components { section } => match section {
                 Some(anchor) => format!("ardia://design-system#{anchor}"),
@@ -180,6 +189,7 @@ impl PageKind {
             PageKind::Bookmarks => "Bookmarks",
             PageKind::Downloads => "Downloads",
             PageKind::Archive => "Archive",
+            PageKind::Library => "Library",
             #[cfg(any(debug_assertions, feature = "preview"))]
             PageKind::Components => "Design System",
             PageKind::Plugin => "Plugin page",
@@ -197,6 +207,9 @@ impl PageKind {
             },
             PageKind::Downloads => InternalPage::Downloads,
             PageKind::Archive => InternalPage::Archive,
+            PageKind::Library => InternalPage::Library {
+                section: library::LibrarySection::default(),
+            },
             #[cfg(any(debug_assertions, feature = "preview"))]
             PageKind::Components => InternalPage::Components { section: None },
             PageKind::Plugin => InternalPage::Plugin { key: None },
@@ -270,6 +283,7 @@ pub fn internal_page(
             downloads::DownloadsPage::new(c, tab).into_any_element()
         }),
         InternalPage::Archive => archive::ArchivePage::new(c, tab).into_any_element(),
+        InternalPage::Library { section } => library::page(c, tab, *section),
         InternalPage::Plugin { key: Some(key) } => {
             chrome_slots::compose(SlotId::PageRoot, window, Some(key), unavailable)
         }

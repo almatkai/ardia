@@ -360,6 +360,7 @@ pub struct Staged {
 struct Recorded {
     theme_photos: Option<std::path::PathBuf>,
     boosts: Arc<ardia_state::boosts::Boosts>,
+    easels: Option<Vec<crate::host::EaselRow>>,
     archive: Arc<ardia_state::tab_archive::TabArchive>,
     site_styles: std::collections::BTreeMap<String, (Vec<String>, String)>,
     site_paints: std::collections::BTreeMap<String, (Vec<String>, ardia_state::boosts::Paint)>,
@@ -1195,6 +1196,10 @@ impl MockUiHost {
         self.recorded.lock().prompt_answer = answer;
     }
 
+    pub fn set_easels(&self, easels: Vec<crate::host::EaselRow>) {
+        self.recorded.lock().easels = Some(easels);
+    }
+
     pub fn set_confirm_answer(&self, answer: bool) {
         self.recorded.lock().confirm_answer = answer;
     }
@@ -1356,6 +1361,15 @@ impl UiHost for MockUiHost {
 
     fn forget_archived(&self, tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {
         Arc::make_mut(&mut self.recorded.lock().archive).forget(&tabs);
+    }
+
+    fn easels(
+        &self,
+        _profile: &ProfileId,
+    ) -> futures::channel::oneshot::Receiver<Option<Vec<crate::host::EaselRow>>> {
+        let (answer, reply) = futures::channel::oneshot::channel();
+        let _ = answer.send(self.recorded.lock().easels.clone());
+        reply
     }
 
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {

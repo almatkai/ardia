@@ -62,6 +62,7 @@ pub fn leaves_webkit_full_screen(command: Command) -> bool {
             | NewEasel
             | ShowEasels
             | ShowArchive
+            | ShowLibrary
             | Downloads
             | KeyboardShortcuts
             | ShowOnboarding

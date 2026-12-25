@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Board } from "./Board.tsx";
 import { Home } from "./Home.tsx";
 import { tell, type Note } from "./channel.ts";
-import { createEasel, deleteEasel, listEasels } from "./db.ts";
+import { createEasel, deleteEasel, listEasels, type Easel } from "./db.ts";
 import { nextUntitled } from "./names.ts";
 import { boardSearch, routeOf } from "./route.ts";
 
@@ -76,5 +76,11 @@ async function removeEasel(id: string): Promise<void> {
   everyTab.close();
 }
 
+async function easelNames(): Promise<Pick<Easel, "id" | "name" | "updatedAt">[]> {
+  const easels = await listEasels();
+  return easels.map(({ id, name, updatedAt }) => ({ id, name, updatedAt }));
+}
+
 Object.defineProperty(globalThis, "removeEasel", { value: removeEasel });
+Object.defineProperty(globalThis, "easelNames", { value: easelNames });
 void start();

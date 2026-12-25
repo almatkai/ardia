@@ -389,6 +389,7 @@ fn internal_page(url: &str) -> bool {
                 | ardia_ui::pages::InternalPage::Bookmarks { .. }
                 | ardia_ui::pages::InternalPage::Downloads
                 | ardia_ui::pages::InternalPage::Archive
+                | ardia_ui::pages::InternalPage::Library { .. }
                 | ardia_ui::pages::InternalPage::Plugin { key: Some(_) }
         )
     )
@@ -414,7 +415,7 @@ pub fn openable_url(value: &str) -> Result<String, String> {
         Some(parts) if parts.scheme == "http" || parts.scheme == "https" => Ok(url),
         Some(parts) if parts.scheme == "file" && parts.authority => Ok(url),
         _ => Err(format!(
-            "{}: the ardia command opens http, https and file URLs, about:blank and ardia://history, bookmarks, downloads, archive, plugin pages and newtab.",
+            "{}: the ardia command opens http, https and file URLs, about:blank and ardia://history, bookmarks, downloads, archive, library, plugin pages and newtab.",
             shown_value(value)
         )),
     }
@@ -890,6 +891,7 @@ pub(crate) mod tests {
             || url.starts_with("ardia://bookmarks")
             || url.starts_with("ardia://downloads")
             || url.starts_with("ardia://archive")
+            || url.starts_with("ardia://library")
             || url
                 .strip_prefix("ardia://plugin/")
                 .is_some_and(ardia_state::plugin_pages::valid_key)

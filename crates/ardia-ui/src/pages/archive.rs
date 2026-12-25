@@ -15,8 +15,9 @@ use super::history::{
 use super::history_model::{
     DAY_HEADER, ROW_HEIGHT, day_label, day_start, host_label, matches_query, time_label,
 };
+use super::library::{LibraryBar, head};
 use super::links::{OpenMode, open_mode_for, open_url};
-use super::shell::{PAGE_WIDTH, page_frame_with, page_header};
+use super::shell::{PAGE_WIDTH, page_frame_with};
 use crate::host::{Confirmation, UiHost};
 use crate::look::Palette;
 use crate::primitives::a11y::{Accessible, Role};
@@ -155,6 +156,7 @@ impl Ctx {
 
 #[derive(IntoElement)]
 pub struct ArchivePage {
+    library: Option<LibraryBar>,
     tab: TabId,
     window: WindowId,
     profile: ProfileId,
@@ -165,12 +167,18 @@ pub struct ArchivePage {
 impl ArchivePage {
     pub fn new(c: &Chrome, tab: &ardia_state::tabs::Tab) -> Self {
         ArchivePage {
+            library: None,
             tab: tab.id.clone(),
             window: tab.window_id.clone(),
             profile: tab.profile_id.clone(),
             host: Arc::clone(c.host),
             p: *c.p,
         }
+    }
+
+    pub fn in_library(mut self, bar: LibraryBar) -> Self {
+        self.library = Some(bar);
+        self
     }
 }
 
@@ -226,7 +234,13 @@ impl RenderOnce for ArchivePage {
                 )
                 .into_any_element()
         });
-        let header = page_header("Archive", Some(search_field_box(&search, &p)), clear, &p);
+        let header = head(
+            self.library.as_ref(),
+            "Archive",
+            search_field_box(&search, &p),
+            clear,
+            &p,
+        );
         let body = if items.is_empty() {
             list::empty_state(
                 Icon::Archivebox,

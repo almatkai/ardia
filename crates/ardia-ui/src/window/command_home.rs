@@ -126,6 +126,7 @@ pub fn home_on(platform: ardia_state::platform::Platform, command: Command) -> C
         | NewEasel
         | ShowEasels
         | ShowArchive
+        | ShowLibrary
         | Downloads
         | MergeAllWindows
         | SwitchProfile

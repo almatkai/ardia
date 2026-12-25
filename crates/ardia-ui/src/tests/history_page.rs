@@ -316,7 +316,7 @@ fn the_downloads_page_lists_and_clears_downloads(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn view_all_downloads_opens_the_page(cx: &mut TestAppContext) {
+fn the_library_link_opens_the_library_on_its_downloads(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     browser.upsert_download(cx, finished("d2", "notes.txt"));
     browser.redraw(cx);
@@ -327,12 +327,13 @@ fn view_all_downloads_opens_the_page(cx: &mut TestAppContext) {
         panel.bottom() - footer.bottom(),
         panel.right() - footer.right()
     );
-    browser.click(cx, "downloads-view-all");
+    browser.click(cx, "downloads-library");
     browser.redraw(cx);
     assert_eq!(
         browser.state().tab(browser.active().as_str()).unwrap().url,
-        "ardia://downloads"
+        "ardia://library"
     );
+    assert!(browser.bounds(cx, "library-sections").is_some());
     assert!(browser.bounds(cx, "downloads-page").is_some());
 }
 

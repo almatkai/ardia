@@ -36,6 +36,7 @@ const PRIVATE_WINDOW_OFF: &[&str] = &[
     "togglePin",
     "togglePinnedRow",
     "showArchive",
+    "showLibrary",
 ];
 
 const SPLIT_PANE_MOVES: &[(&str, PaneDirection)] = &[

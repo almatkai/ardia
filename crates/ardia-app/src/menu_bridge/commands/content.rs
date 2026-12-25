@@ -130,6 +130,9 @@ impl AppCoordinator {
             }
             Command::NewEasel => act(ardia_state::easels::create(state, &need_window()?)),
             Command::ShowEasels => act(ardia_state::easels::show(state, &need_window()?)),
+            Command::ShowLibrary => self
+                .open_internal_page(&need_window()?, PageKind::Library)
+                .map(|()| CommandOutcome::Ran),
             Command::ShowArchive => self
                 .open_internal_page(&need_window()?, PageKind::Archive)
                 .map(|()| CommandOutcome::Ran),

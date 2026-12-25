@@ -972,6 +972,13 @@ impl UiHost for AppCoordinator {
         self.forget_archived_tabs(&tabs);
     }
 
+    fn easels(
+        &self,
+        profile: &ProfileId,
+    ) -> futures::channel::oneshot::Receiver<Option<Vec<ardia_ui::host::EaselRow>>> {
+        self.list_easels(profile.clone())
+    }
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         self.kept_boosts()
     }

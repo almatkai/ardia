@@ -269,7 +269,8 @@ impl BrowserWindowView {
             | Command::EditBoost
             | Command::NewEasel
             | Command::ShowEasels
-            | Command::ShowArchive => incognito,
+            | Command::ShowArchive
+            | Command::ShowLibrary => incognito,
             Command::ToggleCompactToolbar => {
                 settings.minimalism_mode
                     || (self.state.tab_layout(self.window_id.as_str()) == TabLayout::Sidebar
@@ -613,6 +614,13 @@ impl BrowserWindowView {
             self.theme_styler = None;
             self.return_focus_to_page(window, cx);
             cx.notify();
+            return;
+        }
+        if let Some(site) = id
+            .strip_prefix(crate::boost_panel::EDIT_SITE)
+            .and_then(|rest| rest.strip_prefix(':'))
+        {
+            self.edit_boost_of(site, window, cx);
             return;
         }
         if id == crate::boost_panel::CLOSE {
@@ -1322,6 +1330,7 @@ impl BrowserWindowView {
             }
             Command::ManageBookmarks => self.open_internal(PageKind::Bookmarks, window, cx),
             Command::ShowArchive => self.open_internal(PageKind::Archive, window, cx),
+            Command::ShowLibrary => self.open_internal(PageKind::Library, window, cx),
             Command::NewEasel => {
                 let action = ardia_state::easels::create(&self.state, &window_id);
                 self.dispatch(action, window, cx);
