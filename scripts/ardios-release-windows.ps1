@@ -221,12 +221,12 @@ Say "Installer"
 $installer = Join-Path $dist "installer"
 & (Join-Path $windows "make-installer.ps1") -Source $app -Out $installer -Cpu x64 -Version $version -AppName Ardios -SupportUrl "https://github.com/$repo/issues"
 $release = Join-Path $dist "release"
-& (Join-Path $windows "release-files.ps1") -Installer $installer -Identity (Join-Path $app "Ardia.build.json") -Cpu x64 -Out $release
-$setupName = "Ardia-$version-windows-x64-setup.exe"
+& (Join-Path $windows "release-files.ps1") -Installer $installer -Identity (Join-Path $app "Ardia.build.json") -Cpu x64 -Out $release -AppName Ardios
+$setupName = "Ardios-$version-windows-x64-setup.exe"
 $setup = Join-Path $release $setupName
 
 Say "Sign the update feed"
-$code = Invoke-Native { & node (Join-Path $windows "sign-update.mjs") --release-dir $release --version $version --key $Key --public-key $publicPem --published-under $publishedUnder --tag-prefix "ardios-v" --verify-bin $verify }
+$code = Invoke-Native { & node (Join-Path $windows "sign-update.mjs") --release-dir $release --version $version --key $Key --public-key $publicPem --published-under $publishedUnder --tag-prefix "ardios-v" --app-name Ardios --verify-bin $verify }
 if ($code -ne 0) { throw "sign-update.mjs failed" }
 $feed = Join-Path $release "windows-update.feed"
 $feeds = @()

@@ -124,7 +124,25 @@ pub struct FirstSpaceRequest(Option<(WindowId, Option<TourAfter>)>);
 
 impl gpui::Global for FirstSpaceRequest {}
 
+#[derive(Default)]
+struct FirstSpaceLookedUp;
+
+impl gpui::Global for FirstSpaceLookedUp {}
+
+pub fn first_space_still_waits(host: &dyn UiHost, window: &WindowId, cx: &mut gpui::App) -> bool {
+    let state = host.store().snapshot();
+    let main = state
+        .window(window.as_str())
+        .is_some_and(|window| window.kind == ardia_state::windows::WindowKind::Main);
+    if !main || cx.has_global::<FirstSpaceLookedUp>() {
+        return false;
+    }
+    cx.set_global(FirstSpaceLookedUp);
+    host.first_space_pending() && first_space_starter(&state).is_some()
+}
+
 pub fn request_first_space(window: WindowId, then_tour: Option<TourAfter>, cx: &mut gpui::App) {
+    cx.set_global(FirstSpaceLookedUp);
     cx.set_global(FirstSpaceRequest(Some((window, then_tour))));
 }
 
@@ -446,6 +464,7 @@ impl PeopleLayer {
     ) {
         let state = self.host.store().snapshot();
         let Some(starter) = first_space_starter(&state) else {
+            self.host.save_first_space_pending(false);
             if let Some(TourAfter(keys)) = then_tour {
                 crate::onboarding::tour::start(self.window_id.clone(), keys, cx);
             }
@@ -469,6 +488,7 @@ impl PeopleLayer {
             return;
         }
         ardia_telemetry::counts::count("first_spaces_created");
+        self.host.save_first_space_pending(false);
         self.host.dispatch(Action::UpdateProfile {
             profile: starter.clone(),
             patch: ProfilePatch {

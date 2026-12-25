@@ -379,6 +379,7 @@ struct Recorded {
     calls: Vec<HostCall>,
     #[cfg(any(test, feature = "preview"))]
     onboarding_record: Option<crate::host::OnboardingRecord>,
+    first_space_pending: bool,
     #[cfg(test)]
     new_tab_hooks: new_tab::NewTabHooks,
     report: Option<Arc<crate::report::state::ReportView>>,
@@ -3010,6 +3011,14 @@ impl UiHost for MockUiHost {
     #[cfg(any(test, feature = "preview"))]
     fn onboarding_record(&self) -> Option<crate::host::OnboardingRecord> {
         self.recorded.lock().onboarding_record.clone()
+    }
+
+    fn first_space_pending(&self) -> bool {
+        self.recorded.lock().first_space_pending
+    }
+
+    fn save_first_space_pending(&self, pending: bool) {
+        self.recorded.lock().first_space_pending = pending;
     }
 
     fn save_onboarding(&self, record: crate::host::OnboardingRecord) {
