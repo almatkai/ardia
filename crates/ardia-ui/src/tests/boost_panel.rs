@@ -467,8 +467,7 @@ fn stopped(ask: &mut ZapAsk) -> bool {
 }
 
 fn start_zapping(browser: &Browser, cx: &mut TestAppContext) -> ZapAsk {
-    browser.click(cx, "boost-zap");
-    browser.redraw(cx);
+    press(browser, cx, "boost-zap");
     assert!(zapping(browser, cx));
     let mut asks = browser.host.take_zaps();
     assert_eq!(asks.len(), 1);
