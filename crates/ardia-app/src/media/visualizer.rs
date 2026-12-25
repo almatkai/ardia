@@ -5,20 +5,47 @@ mod tests;
 
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ardia_state::settings::MusicVisualizer;
-use ardia_state::{TabId, WindowId};
+use ardia_state::{BrowserState, TabId, WindowId};
+use ardia_ui::host::UiHost;
+use ardia_ui::media::session::Session;
+use ardia_ui::media::track_wave;
 use ardia_ui::media::visualizer::spectrum::SpectrumChannel;
 use futures::channel::oneshot;
 
 use crate::coordinator::AppCoordinator;
 
 const MOST_EQUALIZERS: usize = 4;
+const MOST_RECORDED: usize = 4;
+
+#[derive(Debug, Default)]
+pub(crate) struct TapUse {
+    drawn: AtomicBool,
+    recorded: AtomicBool,
+}
+
+impl TapUse {
+    fn set(&self, drawn: bool, recorded: bool) {
+        self.drawn.store(drawn, Ordering::Relaxed);
+        self.recorded.store(recorded, Ordering::Relaxed);
+    }
+
+    fn is_drawn(&self) -> bool {
+        self.drawn.load(Ordering::Relaxed)
+    }
+
+    fn is_recorded(&self) -> bool {
+        self.recorded.load(Ordering::Relaxed)
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct TapControl {
     generation: u64,
     cancel: Option<oneshot::Sender<()>>,
+    usage: Arc<TapUse>,
 }
 
 impl AppCoordinator {
@@ -45,7 +72,8 @@ impl AppCoordinator {
         let enabled = state.settings.music_visualizer != MusicVisualizer::Off
             || state.settings.playing_tab_equalizer
             || state.settings.player_track_wave;
-        let mut wanted = HashSet::new();
+        let recorded = self.recorded_tracks(&state);
+        let mut drawn = HashSet::new();
         {
             let mut bridge = self.bridge.lock();
             let media = &mut bridge.media;
@@ -87,7 +115,7 @@ impl AppCoordinator {
                             .is_some_and(|tab| super::can_report_media(tab))
                             && media.book.session(&tab).is_some_and(|s| s.now.is_playing())
                         {
-                            wanted.insert(tab);
+                            drawn.insert(tab);
                         }
                     }
                 }
@@ -102,43 +130,106 @@ impl AppCoordinator {
             .cloned()
             .collect();
         for tab in previous {
-            if !wanted.contains(&tab) {
+            if !drawn.contains(&tab) && !recorded.contains(&tab) {
                 self.stop_spectrum(&tab);
             }
         }
-        for tab in wanted {
-            self.start_spectrum(&tab);
+        for tab in drawn.union(&recorded) {
+            self.start_spectrum(tab, drawn.contains(tab), recorded.contains(tab));
         }
     }
 
-    fn start_spectrum(&self, tab: &TabId) {
+    fn recorded_tracks(&self, state: &BrowserState) -> HashSet<TabId> {
+        if !state.settings.player_track_wave || !state.settings.sidebar_media_controls {
+            return HashSet::new();
+        }
+        let mut playing: Vec<(TabId, Session)> = {
+            let bridge = self.bridge.lock();
+            let book = &bridge.media.book;
+            book.sessions
+                .iter()
+                .filter(|(id, session)| {
+                    session.now.is_playing()
+                        && track_wave::has_length(&session.now)
+                        && book.has_player(id)
+                        && state
+                            .tab(id.as_str())
+                            .is_some_and(|tab| super::can_report_media(tab))
+                })
+                .map(|(id, session)| (id.clone(), session.clone()))
+                .collect()
+        };
+        playing.retain(|(id, session)| !session.now.is_call(self.media_access(id)));
+        playing
+            .sort_by(|(a, x), (b, y)| y.played_at.total_cmp(&x.played_at).then_with(|| a.cmp(b)));
+        playing
+            .into_iter()
+            .take(MOST_RECORDED)
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    fn record_track_wave(&self, tab: &TabId, channel: &SpectrumChannel) {
+        if let Some(session) = self.media_session_of(tab) {
+            track_wave::record(tab, &session.now, &channel.snapshot());
+        }
+    }
+
+    fn start_spectrum(&self, tab: &TabId, drawn: bool, recorded: bool) {
         let (Some(engine), Some(engine_tab)) = (self.engine(), self.engine_tab(tab)) else {
             return;
         };
         let (cancel, canceled) = oneshot::channel();
-        let (generation, channel) = {
+        let (generation, channel, usage) = {
             let mut bridge = self.bridge.lock();
             let media = &mut bridge.media;
-            if media.spectrum_taps.contains_key(tab) {
+            if let Some(tap) = media.spectrum_taps.get(tab) {
+                tap.usage.set(drawn, recorded);
                 return;
             }
             media.spectrum_generation += 1;
             let generation = media.spectrum_generation;
+            let usage = Arc::new(TapUse::default());
+            usage.set(drawn, recorded);
             media.spectrum_taps.insert(
                 tab.clone(),
                 TapControl {
                     generation,
                     cancel: Some(cancel),
+                    usage: usage.clone(),
                 },
             );
-            (generation, media.spectrum.channel(tab))
+            (generation, media.spectrum.channel(tab), usage)
         };
         channel.set_running(true, ardia_ui::sidebar::motion_clock::now());
         let tab = tab.clone();
         let me = self.weak();
         let clock = self.clock();
         self.spawn(async move {
-            cdp::run(engine.as_ref(), engine_tab, &channel, clock, canceled).await;
+            let heard = || {
+                if usage.is_recorded()
+                    && let Some(me) = me.upgrade()
+                {
+                    me.record_track_wave(&tab, &channel);
+                }
+            };
+            let pace = || {
+                if usage.is_drawn() {
+                    cdp::POLL_EVERY
+                } else {
+                    cdp::RECORD_EVERY
+                }
+            };
+            cdp::run(
+                engine.as_ref(),
+                engine_tab,
+                &channel,
+                clock,
+                canceled,
+                pace,
+                heard,
+            )
+            .await;
             if let Some(me) = me.upgrade() {
                 me.finish_spectrum(&tab, generation);
             }
