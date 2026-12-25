@@ -151,12 +151,19 @@ struct Ask {
     asked_under: crate::counted::Carried,
 }
 
+fn names_one_program(key: Option<&str>) -> Option<&str> {
+    key.filter(|key| !is_for_others_key(key))
+}
+
 fn pause_name(key: Option<&str>, process: &str) -> String {
-    key.map_or_else(|| format!("process:{process}"), str::to_owned)
+    names_one_program(key).map_or_else(|| format!("process:{process}"), str::to_owned)
 }
 
 fn tool_of(key: Option<&str>, peer: &ControlPeer) -> Option<String> {
-    let path = peer.path.as_deref().filter(|_| key.is_none())?;
+    let path = peer
+        .path
+        .as_deref()
+        .filter(|_| names_one_program(key).is_none())?;
     Some(format!("tool:{}:{path}", peer.name()))
 }
 
