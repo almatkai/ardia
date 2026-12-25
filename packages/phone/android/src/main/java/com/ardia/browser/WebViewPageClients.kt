@@ -256,7 +256,7 @@ internal class WebViewPageChromeClient(private val page: WebViewPage) : WebChrom
                 LinkRoute.Web -> Unit
             }
         }
-        page.emit(PageEvent.OpenWindow(PopupRequest(url, isUserGesture, page.isPrivate, page.id, resultMsg)))
+        page.emit(PageEvent.OpenWindow(PopupRequest(url, isUserGesture, page.isPrivate, page.id, resultMsg, page.profile)))
         return true
     }
 
