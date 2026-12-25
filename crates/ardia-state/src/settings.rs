@@ -28,6 +28,7 @@ string_enum!(TabSwitcherProfiles { Current = "current", All = "all" } default Cu
 string_enum!(TabSwitcherView { Thumbnails = "thumbnails", CompactList = "compactList", None = "none" } default Thumbnails);
 string_enum!(PeekModifier { Alt = "alt", Shift = "shift", Off = "off" } default Shift);
 string_enum!(NewTabLinksOpenIn { Tab = "tab", Peek = "peek", LittleArdia = "littleArdia" } default Peek);
+string_enum!(SwitchToExistingTab { Off = "off", SameWindow = "sameWindow", Everywhere = "everywhere" } default Off);
 string_enum!(PeekButtons { Top = "top", Left = "left", Right = "right" } default Top);
 string_enum!(SplitLinkModifier { AltShift = "altShift", Alt = "alt" } default AltShift);
 string_enum!(TabHold { Group = "group", Split = "split" } default Group);
@@ -42,7 +43,7 @@ string_enum!(MemorySaverMode { Moderate = "moderate", Balanced = "balanced", Max
 string_enum!(SleepUnusedTabsAfter { Never = "never", OneHour = "1h", FourHours = "4h", TwelveHours = "12h", OneDay = "24h" } default FourHours);
 string_enum!(BookmarksBar { Always = "always", NewTab = "newTab", Never = "never" } default Never);
 string_enum!(Appearance { Auto = "auto", Light = "light", Dark = "dark" } default Auto);
-string_enum!(PageScrollBars { System = "system", Thin = "thin" } default System);
+string_enum!(PageScrollBars { System = "system", Thin = "thin" } default Thin);
 string_enum!(AddressBar { Toolbar = "toolbar", Sidebar = "sidebar" } default Toolbar);
 string_enum!(AddressBarButtons { Hover = "hover", Always = "always" } default Hover);
 string_enum!(AddressBarAction { CopyLink = "copyLink", Bookmark = "bookmark", Share = "share", FindOnPage = "findOnPage" } default CopyLink);
@@ -315,17 +316,6 @@ fn parse_value<T: DeserializeOwned>(value: &Value, valid: fn(&T) -> bool) -> Opt
     T::deserialize(value).ok().filter(valid)
 }
 
-pub const RETIRED_SETTING_KEYS: [&str; 8] = [
-    "hideBookmarksBarImport",
-    "keepTopAppsRunning",
-    "profileSwitcherIcons",
-    "batterySaver",
-    "cleanUpInactiveTabsAfterHours",
-    "chosen",
-    "inferred",
-    "compactCliPill",
-];
-
 macro_rules! settings {
     ($($field:ident : $key:literal => $ty:ty = $default:expr, $valid:expr, $synced:expr;)+) => {
         #[derive(Clone, Debug, PartialEq)]
@@ -400,6 +390,7 @@ settings! {
     extension_search_engines: "extensionSearchEngines" => Vec<ExtensionSearchEngine> = Vec::new(), any, false;
     search_suggestions: "searchSuggestions" => bool = true, any, true;
     command_bar_history: "commandBarHistory" => bool = true, any, true;
+    command_bar_switch_to_tab: "commandBarSwitchToTab" => bool = true, any, true;
     show_selection_search: "showSelectionSearch" => bool = true, any, true;
     tab_layout: "tabLayout" => TabLayout = TabLayout::Sidebar, any, true;
     sidebar_side: "sidebarSide" => SidebarSide = SidebarSide::Left, any, true;
@@ -433,6 +424,7 @@ settings! {
     peek_modifier: "peekModifier" => PeekModifier = PeekModifier::Shift, any, true;
     peek_links_to_other_sites: "peekLinksToOtherSites" => bool = true, any, true;
     new_tab_links_open_in: "newTabLinksOpenIn" => NewTabLinksOpenIn = NewTabLinksOpenIn::Peek, any, true;
+    switch_to_existing_tab: "switchToExistingTab" => SwitchToExistingTab = SwitchToExistingTab::Off, any, true;
     popups_open_as_tabs: "popupsOpenAsTabs" => bool = false, any, true;
     peek_buttons: "peekButtons" => PeekButtons = PeekButtons::Top, any, true;
     split_link_modifier: "splitLinkModifier" => SplitLinkModifier = SplitLinkModifier::AltShift, any, true;
@@ -516,7 +508,7 @@ settings! {
     people_favorites_shared: "peopleFavoritesShared" => bool = false, any, false;
     space_tabs_follow_profile: "spaceTabsFollowProfile" => bool = false, any, true;
     space_look_follows_profile: "spaceLookFollowsProfile" => bool = true, any, true;
-    page_scroll_bars: "pageScrollBars" => PageScrollBars = PageScrollBars::System, any, true;
+    page_scroll_bars: "pageScrollBars" => PageScrollBars = PageScrollBars::Thin, any, true;
     address_bar: "addressBar" => AddressBar = AddressBar::Toolbar, any, true;
     compact_toolbar: "compactToolbar" => bool = false, any, true;
     address_bar_buttons: "addressBarButtons" => AddressBarButtons = AddressBarButtons::Hover, any, true;
@@ -551,6 +543,7 @@ settings! {
     open_links_in_apps: "openLinksInApps" => bool = true, any, true;
     little_ardia_opens_new_tab_links: "littleArdiaOpensNewTabLinks" => bool = true, any, true;
     little_ardia_shortcut_from_any_app: "littleArdiaShortcutFromAnyApp" => bool = false, any, false;
+    little_ardia_stays_on_top: "littleArdiaStaysOnTop" => bool = true, any, false;
     little_ardia_size: "littleArdiaSize" => [f64; 2] = [900.0, 640.0], little_size, false;
     engine_mode: "engineMode" => EngineMode = EngineMode::Automatic, any, false;
     page_engine: "pageEngine" => PageEngine = PageEngine::Chromium, any, false;
@@ -862,7 +855,9 @@ impl Settings {
 }
 
 mod retired;
-pub use retired::{RETIRED_DEFAULTS, RetiredDefault, RetiredValue, with_retired_defaults};
+pub use retired::{
+    RETIRED_DEFAULTS, RETIRED_SETTING_KEYS, RetiredDefault, RetiredValue, with_retired_defaults,
+};
 
 #[cfg(test)]
 mod tests {
@@ -879,7 +874,7 @@ mod tests {
         keys.dedup();
         assert_eq!(keys.len(), SETTINGS.len());
         assert_eq!(Settings::from_value(Some(&Value::Object(fields))), defaults);
-        assert_eq!(SETTINGS.len(), 177);
+        assert_eq!(SETTINGS.len(), 180);
         assert_eq!(SETTINGS.iter().filter(|s| !s.config_file).count(), 19);
     }
 
@@ -936,6 +931,19 @@ mod tests {
             defaults.music_visualizer_colors
         );
         assert!(!bad.playing_tab_equalizer && !bad.player_track_wave);
+    }
+
+    #[test]
+    fn switching_to_existing_tabs_is_opt_in_and_keeps_the_chosen_scope() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.switch_to_existing_tab, SwitchToExistingTab::Off);
+        for scope in SwitchToExistingTab::ALL {
+            settings.set("switchToExistingTab", &json!(scope)).unwrap();
+            let loaded = Settings::from_value(Some(&json!(settings)));
+            assert_eq!(loaded.switch_to_existing_tab, *scope);
+            assert!(settings.set("switchToExistingTab", &json!(true)).is_err());
+            assert_eq!(settings.switch_to_existing_tab, *scope);
+        }
     }
 
     #[test]

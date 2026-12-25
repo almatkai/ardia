@@ -36,8 +36,16 @@ impl RestMark {
         crate::i18n::active().hash(&mut hasher);
         crate::chrome_slots::revision(SlotId::SidebarTabRow).hash(&mut hasher);
         crate::chrome_slots::revision(SlotId::SidebarGroupRow).hash(&mut hasher);
-        sidebar::row_height().to_bits().hash(&mut hasher);
-        sidebar::row_gap().to_bits().hash(&mut hasher);
+        let metrics = sidebar::row_metrics();
+        for metric in [
+            metrics.row_height,
+            metrics.row_gap,
+            metrics.pinned_height,
+            metrics.pinned_gap,
+            metrics.pinned_to_list,
+        ] {
+            metric.to_bits().hash(&mut hasher);
+        }
         favicons.hash(&mut hasher);
         selection.hash(&mut hasher);
         Self {
@@ -114,6 +122,14 @@ pub(super) fn drop_slot(slot: &str) {
 
 pub(super) fn rest(window: &str, current: &ProfileId, order: &[ProfileId]) {
     PAGE_SNAPSHOTS.with_borrow_mut(|map| keep_at_rest(map, window, current, order));
+}
+
+pub(crate) fn trim_inactive(active_profiles: &std::collections::HashSet<ProfileId>) -> usize {
+    PAGE_SNAPSHOTS.with_borrow_mut(|map| {
+        let before = map.len();
+        map.retain(|_, kept| active_profiles.contains(&kept.profile));
+        before.saturating_sub(map.len())
+    })
 }
 
 fn insert<T>(

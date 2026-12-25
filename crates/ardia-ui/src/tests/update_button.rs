@@ -54,6 +54,7 @@ fn with_download(browser: &Browser, cx: &mut TestAppContext) {
             staging: None,
             start_time: None,
             file: None,
+            tab: None,
             extra: Default::default(),
         },
     );

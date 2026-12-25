@@ -7,7 +7,7 @@ use gpui::{
     ParentElement, SharedString, Styled, Window, div, prelude::*,
 };
 
-use crate::content::load_fill::{FLOOR as LOAD_FILL_FLOOR, FieldLoadFill, filled_at};
+use crate::content::load_fill::{FLOOR as LOAD_FILL_FLOOR, FieldLoadFill, Pace, filled_at};
 use crate::host::{PendingUpdate, UpdateStage};
 use crate::primitives::a11y::Accessible;
 use crate::primitives::controls::{PushButton, PushTint, progress_ring, tooltip};
@@ -17,8 +17,8 @@ use crate::primitives::icons::{Icon, icon};
 use crate::primitives::outer_glow::outer_glow;
 use crate::primitives::tokens::type_size;
 use crate::settings::updates::{format_update_bytes, format_update_transfer};
-use crate::sidebar::header::{DOWNLOADS_GLYPH, DOWNLOADS_SIZE};
-use crate::sidebar::row_look;
+use crate::sidebar::header::{DOWNLOADS_GLYPH, DOWNLOADS_SIZE, downloads_button_shown};
+use crate::sidebar::{footer_corner, row_look};
 use crate::window::chrome::Chrome;
 use crate::window::place_at::PlaceAt;
 
@@ -156,7 +156,8 @@ fn preparing_tooltip(
     update: &PendingUpdate,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let show_tip = tooltip(SharedString::from(tip(update)), c.p);
-    let prepare = (cfg!(target_os = "macos") && update.downloaded).then(|| c.host.clone());
+    let prepare = (crate::platform::Platform::current().is_mac() && update.downloaded)
+        .then(|| c.host.clone());
     move |window, cx| {
         if let Some(host) = &prepare {
             host.update_command(crate::host::UpdateCommand::PrepareInstall);
@@ -174,6 +175,14 @@ pub fn footer_button(c: &Chrome) -> Option<AnyElement> {
     let p = *c.p;
     let host = c.host.clone();
     let key = SharedString::from(format!("update-button-appear:{}", update.version));
+    let own = ardia_theme::tokens::radius::toolbar();
+    let takes_corner = !downloads_button_shown(c);
+    let radius = if takes_corner {
+        let themed = own != ardia_theme::tokens::radius::TOOLBAR;
+        footer_corner::footer_corner_radius(c, own, themed)
+    } else {
+        own
+    };
     Some(
         div()
             .id("update-button")
@@ -182,7 +191,10 @@ pub fn footer_button(c: &Chrome) -> Option<AnyElement> {
             .flex_none()
             .relative()
             .size(px(DOWNLOADS_SIZE))
-            .rounded(px(ardia_theme::tokens::radius::toolbar()))
+            .rounded(px(radius))
+            .when(takes_corner && footer_corner::in_window_corner(c), |this| {
+                this.continuous_corners()
+            })
             .flex()
             .items_center()
             .justify_center()
@@ -291,9 +303,10 @@ fn button(c: &Chrome, fit: Fit, update: PendingUpdate) -> gpui::Stateful<gpui::D
             id: load_id,
             loading: in_progress,
             progress: fill_progress(&update, button_width),
+            pace: Pace::Measured,
             width: button_width,
             height: HEIGHT,
-            color: crate::content::toolbar::field_load_color(c),
+            colors: crate::content::toolbar::field_load_colors(c),
             radius,
         });
     let tint = if glass {

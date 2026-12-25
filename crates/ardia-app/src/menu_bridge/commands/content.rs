@@ -2,13 +2,14 @@ use ardia_state::TabId;
 use ardia_state::actions::Action;
 use ardia_state::commands::Command;
 use ardia_state::model::TabLayout;
+use ardia_state::omnibox::copied_link::copied_links;
 use ardia_state::splits::{PaneDirection, SplitSide};
 use ardia_state::windows::{Popover, WindowKind};
 use ardia_ui::pages::PageKind;
 use ardia_ui::{HostCommand, PageCommand, UiHost};
 
 use super::CommandTarget;
-use crate::coordinator::AppCoordinator;
+use crate::coordinator::{AppCoordinator, ShellEffect};
 use crate::menu_bridge::{
     CommandOutcome, IDC_CARET_BROWSING_TOGGLE, IDC_TASK_MANAGER, REPORT_PROBLEM_URL,
 };
@@ -295,19 +296,14 @@ impl AppCoordinator {
                 if listed.url.is_empty() {
                     return Err("the tab has no address".into());
                 }
-                let text = match cmd {
-                    Command::CopyUrl => listed.url.clone(),
-                    _ => format!(
-                        "[{}]({})",
-                        listed.display_title().replace(['[', ']'], ""),
-                        listed.url
-                    ),
-                };
-                self.copy_text(text);
+                self.copy_text(copied_links(
+                    [(listed.display_title().as_str(), listed.url.as_str())],
+                    cmd == Command::CopyUrlAsMarkdown,
+                ));
                 ran
             }
             Command::CopyDiagnostics => {
-                self.copy_text(self.diagnostics());
+                self.effect(ShellEffect::CopyDiagnostics(self.diagnostics()));
                 ran
             }
             Command::ReleaseNotes => self.open_release_notes(window),

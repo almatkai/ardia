@@ -111,7 +111,7 @@ pub const QUIET_LETTER_SCALE: f32 = 12.0 / 34.0;
 pub const ASLEEP_LETTER: f32 = 0.45;
 
 pub fn pin_grid(count: usize, inner_width: f32, balanced: bool) -> (usize, f32) {
-    let gap = sidebar::PINNED_TILE_GAP;
+    let gap = sidebar::pinned_tile_gap();
     let fit = (((inner_width + gap) / (MIN_TILE + gap)).floor() as usize).max(1);
     let count = count.max(1);
     let columns = if balanced {
@@ -191,7 +191,7 @@ impl GridFit {
 
 pub fn fitted_grid(count: usize, inner_width: f32, balanced: bool, scale: DeviceScale) -> GridFit {
     let (columns, width) = pin_grid(count, inner_width, balanced);
-    let gap = sidebar::PINNED_TILE_GAP;
+    let gap = sidebar::pinned_tile_gap();
     let height = sidebar::pinned_tile_height();
     if !scale.usable() {
         return GridFit {
@@ -315,7 +315,7 @@ fn status(
     let corners = row_look::tile_status_corners(under_folder_badge);
     let mute = ardia_state::mute::mute_state(c.state, tab);
     let playing = tab.live.audible || mute.is_some();
-    let pip_open = badges_on && c.host.media_pip_open(&tab.id);
+    let pip_open = badges_on && c.media_pip_open(&tab.id);
     let pip_frame = crate::sidebar::tab_badge_motion::pip(c.window.id.as_str(), &tab.id, pip_open);
     let speaker_frame = if capture.visible() {
         crate::sidebar::tab_badge_motion::speaker_held(
@@ -751,10 +751,10 @@ fn tile(
     let close_emit = c.emit.clone();
     let close_id = tab.id.clone();
     let drop_ctx = drops.clone();
-    let double_click = click::refresh_shown(tab, active);
+    let presses = click::TilePresses::on(tab, active);
     let single_tile = folder_press.is_none();
     let defer_pick = (c.layout.peek.is_some()
-        || crate::sidebar::tab_row::shows_another_split(c, &tab.id))
+        || crate::window::active_switch::picks_on_release(c, &tab.id))
         && single_tile;
     let row = tile_face(
         row_id("tile", tab.id.as_str()),
@@ -790,11 +790,7 @@ fn tile(
         if click::pop_out_press(event) {
             return;
         }
-        let clicks = crate::click_chain::down(
-            &crate::sidebar::tab_row::tab_press_target(&pick_id),
-            event,
-            window,
-        );
+        let clicks = presses.count(event, window);
         let deferred = defer_pick && crate::sidebar::tab_row::plain_press(event, clicks);
         crate::press_telemetry::note_press_started(
             pick_id.as_str(),
@@ -805,12 +801,7 @@ fn tile(
             return;
         }
         if clicks == 2 {
-            crate::press_telemetry::note_tile_double_click(match &double_click {
-                Some(Msg::Store(_)) => crate::press_telemetry::TileDoubleClick::Return,
-                Some(_) => crate::press_telemetry::TileDoubleClick::Reload,
-                None => crate::press_telemetry::TileDoubleClick::Fresh,
-            });
-            if let Some(msg) = double_click.clone() {
+            if let Some(msg) = presses.double_click(event, window) {
                 pick_emit.send(msg, window, cx);
             }
             return;
@@ -934,7 +925,7 @@ fn tile(
         ))
         .children(crate::live::views::tile_badge(c, tab))
         .children(status(c, tab, capture, folder.is_some()))
-        .when(c.host.agent_holds(&tab.id), |this| {
+        .when(c.host.agent_holds_in(c.state, &tab.id), |this| {
             this.child(crate::sidebar::tab_row::agent_mark(
                 c,
                 &tab.id,
@@ -1355,14 +1346,7 @@ pub fn pinned_grid(
             .w(px(inner_width))
             .on_drag_move::<TabDrag>(move |event, window, cx| target.moved(event, window, cx))
             .on_drop(move |drag: &TabDrag, window, cx| drop_ctx.drop(drag, window, cx))
-            .on_drag_move::<gpui::ExternalItems>({
-                let key = c.window.id.as_str().to_owned();
-                move |event, window, _| {
-                    if event.bounds.contains(&event.event.position) {
-                        drag::external_left_rows(&key, window)
-                    }
-                }
-            })
+            .on_drag_move(drag::link_left_rows(c))
             .on_drop(drag::tile_link_drop(c))
             .child(drag::pin_slot_zone(c))
             .into_any_element();
@@ -1404,7 +1388,7 @@ pub fn pinned_grid(
             };
             let peek_ptr = crate::content::peek_overlay::peek_opened_from(c.state, &tab.id)
                 .map_or(0u64, |peeked| peeked as *const Tab as usize as u64);
-            cap | (u64::from(c.host.media_pip_open(&tab.id)) << 2)
+            cap | (u64::from(c.media_pip_open(&tab.id)) << 2)
                 | (u64::from(
                     crate::sidebar::tile_letters::open_tab(window).as_ref() == Some(&tab.id),
                 ) << 3)
@@ -1498,14 +1482,7 @@ pub fn pinned_grid(
         .child(resting)
         .child(retired_backdrop_sweep(c))
         .on_drop(move |drag: &TabDrag, window, cx| drop_ctx.drop(drag, window, cx))
-        .on_drag_move::<gpui::ExternalItems>({
-            let key = c.window.id.as_str().to_owned();
-            move |event, window, _| {
-                if event.bounds.contains(&event.event.position) {
-                    drag::external_left_rows(&key, window)
-                }
-            }
-        })
+        .on_drag_move(drag::link_left_rows(c))
         .on_drop(drag::tile_link_drop(c))
         .children(rows)
         .when_some(glide.height, |this, height| this.h(px(height)))
