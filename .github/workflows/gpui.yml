@@ -1677,6 +1677,7 @@ jobs:
             /apps/browser/ardios-plugins.json
             /extras/plugins/kitchen-sink/
             /extras/plugins/opencode-sidechat/
+            /extras/plugins/agent/
             /extras/plugins/zen-tiling-shell/
             /packages/ardiacore/ios/page_script.js
             /packages/import/fixtures/
