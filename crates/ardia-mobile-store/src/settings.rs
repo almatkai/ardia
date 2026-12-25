@@ -192,7 +192,7 @@ settings! {
     KeepsPlaying = "media.keepsPlaying", Kind::Flag, SettingValue::Bool(true);
     MiniPlayer = "media.miniPlayer", Kind::Flag, SettingValue::Bool(true);
     MiniPlayerEverySpace = "media.miniPlayerEverySpace", Kind::Flag, SettingValue::Bool(false);
-    MediaSkipSeconds = "media.skipSeconds", Kind::Choice(SKIP_SECONDS), SettingValue::Text("15".into());
+    MediaSkipSeconds = "media.skipSeconds", Kind::Choice(SKIP_SECONDS), SettingValue::Text("10".into());
     ClearDataOnExit = "privacy.clearDataOnExit", Kind::Flag, SettingValue::Bool(false);
     ClearDataOnExitPending = "privacy.clearDataOnExitPending", Kind::Flag, SettingValue::Bool(false);
     HiddenHistory = "library.hiddenHistory", Kind::Json { longest: 256 * 1024 }, SettingValue::Unset;

@@ -28,6 +28,31 @@ class MatcherTest {
     }
 
     @Test
+    fun aRuleWhoseLastOptionIsARegexNeverTurnsItsOptionsIntoAPattern() {
+        val page = "https://films.example/series/1.html"
+        val harmless = listOf(
+            "https://films.example/cdn-cgi/scripts/7d0fa10a/cloudflare-static/rocket-loader.min.js",
+            "https://films.example/uploads/mini/03/b2c0de78d3ff6f82.webp",
+            "https://films.example/images/loader.svg",
+        )
+        val rules = listOf(
+            "/^https:\\/\\/[0-9a-z]{6,12}\\.(?:com|de|in)\\/x$/\$script,xhr,3p,match-case,from=~edu|~gov,to=com|de|in,ipaddress=/^64\\.120\\.116\\.15[34]$/",
+            "/static/a.js\$script,1p,replace=/com|de|in/",
+            "/^https:\\/\\/[a-z]{8}\\.com\\/$/\$someday=/com|de|in/",
+        )
+        for (rule in rules) {
+            val parsed = FilterParser.parse(rule, "list")
+            assertEquals(rule, emptyList<String>(), parsed.network.map { it.key })
+            assertEquals(rule, 1, parsed.skippedLines)
+            for (url in harmless) assertFalse("$rule on $url", engineOf(rule).blocks(url, page))
+        }
+        val plain = engineOf("/\\/ads\\/[a-z]+\\.js$/\$script,1p")
+        assertTrue(plain.blocks("https://films.example/ads/top.js", page))
+        assertFalse(plain.blocks("https://films.example/ads/top.js?x=1", page))
+        assertTrue(engineOf("/\\/price\\/\\\$image\\//").blocks("https://films.example/price/\$image/", page))
+    }
+
+    @Test
     fun patternsHonourWildcardsAnchorsAndSeparators() {
         assertTrue(syntax.blocks("https://path.example/ads/x/y.js", "https://a.test/"))
         assertFalse(syntax.blocks("https://path.example/other/x.js", "https://a.test/"))

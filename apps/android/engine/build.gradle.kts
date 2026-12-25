@@ -39,7 +39,9 @@ abstract class SharePageEngine : DefaultTask() {
                     "com/ardia/phone/PictureInPicture.kt",
                     "com/ardia/phone/FullscreenHost.kt",
                     "com/ardia/phone/FullscreenGestures.kt",
+                    "com/ardia/phone/FullscreenPlayer.kt",
                     "com/ardia/phone/FullscreenPlayerControls.kt",
+                    "com/ardia/phone/FullscreenPlayerSettings.kt",
                     "com/ardia/phone/InsetHold.kt",
                     "com/google/re2j/**",
                 )
