@@ -20,8 +20,9 @@ use super::links::{OpenMode, open_url, private_window};
 use super::shell::{PAGE_WIDTH, page_frame_with, page_header};
 use crate::host::{Confirmation, UiHost};
 use crate::look::Palette;
+use crate::msg::Msg;
 use crate::primitives::a11y::{Accessible, Role};
-use crate::primitives::controls::{IconButton, Segmented, search_field_box};
+use crate::primitives::controls::{IconButton, PushButton, Segmented, search_field_box};
 use crate::primitives::icons::Icon;
 use crate::primitives::list::{self, ListRow};
 use crate::primitives::text_input::{InputEvent, InputStyle, TextInput};
@@ -91,6 +92,7 @@ impl LibrarySection {
 
 #[derive(Clone)]
 pub struct LibraryBar {
+    emit: crate::msg::Emit,
     section: LibrarySection,
     tab: TabId,
     window: WindowId,
@@ -101,6 +103,7 @@ pub struct LibraryBar {
 impl LibraryBar {
     pub fn new(c: &Chrome, tab: &ardia_state::tabs::Tab, section: LibrarySection) -> Self {
         LibraryBar {
+            emit: c.emit.clone(),
             section,
             tab: tab.id.clone(),
             window: tab.window_id.clone(),
@@ -111,6 +114,7 @@ impl LibraryBar {
 
     pub fn header(&self, search: gpui::Div, actions: Option<AnyElement>) -> AnyElement {
         let bar = self.clone();
+        let emit = self.emit.clone();
         let selected = LibrarySection::ALL
             .iter()
             .position(|section| *section == self.section)
@@ -128,7 +132,10 @@ impl LibraryBar {
                 div()
                     .debug_selector(|| "library-sections".into())
                     .flex()
+                    .flex_wrap()
+                    .items_center()
                     .justify_center()
+                    .gap(px(space::M))
                     .px(px(space::XL))
                     .pb(px(space::M))
                     .child(
@@ -145,6 +152,13 @@ impl LibraryBar {
                                         OpenMode::Current,
                                     );
                                 }
+                            }),
+                    )
+                    .child(
+                        PushButton::new("library-open-shared", "Open Shared File…", &self.p)
+                            .selector("library-open-shared")
+                            .on_click(move |_, window, cx| {
+                                emit.send(Msg::command("openSharedFile"), window, cx);
                             }),
                     ),
             )

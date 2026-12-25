@@ -164,6 +164,7 @@ pub struct BrowserWindowView {
     pub(crate) replace_input: Entity<TextInput>,
     pub(crate) rename_input: Entity<TextInput>,
     pub(crate) people: Entity<crate::profiles::layer::PeopleLayer>,
+    pub(crate) share: Entity<crate::share_sheet::ShareLayer>,
     pub(crate) report_sheet: Option<Entity<crate::report::sheet::ReportSheetView>>,
     pub(crate) site: crate::site::SiteUi,
     pub(crate) downloads_motion: crate::popovers::downloads::Motion,
@@ -417,6 +418,9 @@ impl BrowserWindowView {
         let people = cx.new(|_| {
             crate::profiles::layer::PeopleLayer::new(Arc::clone(&host), window_id.clone())
         });
+        let share = cx.new(|cx| {
+            crate::share_sheet::ShareLayer::new(Arc::clone(&host), window_id.clone(), cx)
+        });
         let rename_focus = rename_input.focus_handle(cx);
         let sidebar_edge = crate::window::sidebar_peek::SidebarEdge::new(window, cx);
         let toast_focus = [cx.focus_handle(), cx.focus_handle()];
@@ -613,6 +617,7 @@ impl BrowserWindowView {
             replace_input,
             rename_input,
             people,
+            share,
             report_sheet: None,
             site: crate::site::SiteUi::new(),
             downloads_motion: crate::popovers::downloads::Motion::default(),
@@ -6840,6 +6845,7 @@ impl BrowserWindowView {
                     .shift(&crate::window::overlay_stage::StageKey::MeetingAlert),
             ))
             .child(self.people.clone())
+            .child(self.share.clone())
             .children(report_sheet)
             .when_some(
                 crate::onboarding::tour::overlay(&chrome, &self.emit, window, cx),

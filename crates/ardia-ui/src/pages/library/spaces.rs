@@ -12,6 +12,7 @@ use crate::primitives::icons::Icon;
 use crate::primitives::text_input::TextInput;
 use crate::profiles::layer::PeopleMsg;
 use crate::profiles::space_mark;
+use crate::share_sheet::ShareMsg;
 use crate::window::chrome::Chrome;
 
 pub fn tabs_in(state: &BrowserState, window: &WindowId, space: &ProfileId) -> usize {
@@ -82,7 +83,8 @@ fn space_row(bar: &LibraryBar, emit: &Emit, space: Listed) -> AnyElement {
         window: bar.window.clone(),
         profile: space.id.clone(),
     };
-    let (opens, renames) = (emit.clone(), emit.clone());
+    let (opens, renames, shares) = (emit.clone(), emit.clone(), emit.clone());
+    let share = ShareMsg::Space(space.id.clone()).command();
     let rename = space.id.clone();
     section_row(
         SectionRow {
@@ -91,15 +93,24 @@ fn space_row(bar: &LibraryBar, emit: &Emit, space: Listed) -> AnyElement {
             title: space.name.clone(),
             detail: detail.clone().into(),
             label: format!("{label}, {detail}").into(),
-            controls: vec![row_button(
-                format!("library-space-rename:{}", space.id),
-                Icon::Pencil,
-                "Rename Space…",
-                &p,
-                move |window, cx| {
-                    renames.send(Msg::People(PeopleMsg::Rename(rename.clone())), window, cx);
-                },
-            )],
+            controls: vec![
+                row_button(
+                    format!("library-space-rename:{}", space.id),
+                    Icon::Pencil,
+                    "Rename Space…",
+                    &p,
+                    move |window, cx| {
+                        renames.send(Msg::People(PeopleMsg::Rename(rename.clone())), window, cx);
+                    },
+                ),
+                row_button(
+                    format!("library-space-share:{}", space.id),
+                    Icon::Share,
+                    "Share as File…",
+                    &p,
+                    move |window, cx| shares.send(Msg::Command(share.clone()), window, cx),
+                ),
+            ],
             open: Box::new(move |_, window, cx| {
                 opens.send(Msg::Store(switch.clone()), window, cx);
             }),

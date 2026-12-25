@@ -71,6 +71,11 @@ pub fn menu(
             MenuItem::new("new-space", "New Space…")
                 .msg(Msg::People(PeopleMsg::CreateSpace(owner.key)))
                 .entry(),
+            MenuItem::new("space-share", "Share as File…")
+                .msg(Msg::Command(
+                    crate::share_sheet::ShareMsg::Space(space.clone()).command(),
+                ))
+                .entry(),
             MenuItem::new("space-manage", "Manage Spaces…")
                 .msg(Msg::ProfileSettings(space.clone()))
                 .entry(),

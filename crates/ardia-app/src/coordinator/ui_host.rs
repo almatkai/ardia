@@ -972,6 +972,14 @@ impl UiHost for AppCoordinator {
         self.forget_archived_tabs(&tabs);
     }
 
+    fn save_shared(&self, name: String, text: String) -> ardia_ui::share_sheet::Saved {
+        self.save_shared_file(&name, text)
+    }
+
+    fn open_shared(&self) -> ardia_ui::share_sheet::Opened {
+        self.open_shared_file()
+    }
+
     fn easels(
         &self,
         profile: &ProfileId,

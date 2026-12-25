@@ -804,6 +804,14 @@ pub trait UiHost: crate::primitives::favicon::SiteIcons + Send + Sync + 'static 
 
     fn forget_archived(&self, _tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {}
 
+    fn save_shared(&self, _name: String, _text: String) -> crate::share_sheet::Saved {
+        futures::channel::oneshot::channel().1
+    }
+
+    fn open_shared(&self) -> crate::share_sheet::Opened {
+        futures::channel::oneshot::channel().1
+    }
+
     fn easels(
         &self,
         _profile: &ProfileId,

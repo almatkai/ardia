@@ -17,6 +17,7 @@ use crate::primitives::controls::Toggle;
 use crate::primitives::favicon::{Favicon, favicon_of, render_favicon, resolve_favicon};
 use crate::primitives::icons::Icon;
 use crate::primitives::text_input::TextInput;
+use crate::share_sheet::ShareMsg;
 use crate::window::chrome::Chrome;
 
 pub fn what_it_changes(boost: &Boost) -> Vec<&'static str> {
@@ -167,6 +168,13 @@ impl BoostsSection {
                         "Edit Boost",
                         &p,
                         edit(),
+                    ),
+                    row_button(
+                        format!("library-boost-share:{site}"),
+                        Icon::Share,
+                        "Share as File…",
+                        &p,
+                        self.command(ShareMsg::Boost(site.to_owned()).command()),
                     ),
                     row_button(
                         format!("library-boost-remove:{site}"),

@@ -147,6 +147,15 @@ pub const BAR_KEYWORDS: &[(&str, &[&str])] = &[
         &["archive", "archived tabs", "closed tabs", "old tabs"],
     ),
     (
+        "openSharedFile",
+        &[
+            "shared file",
+            "import space",
+            "import folder",
+            "import boost",
+        ],
+    ),
+    (
         "showLibrary",
         &["library", "show library", "my boosts", "all spaces"],
     ),

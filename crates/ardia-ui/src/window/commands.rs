@@ -270,7 +270,8 @@ impl BrowserWindowView {
             | Command::NewEasel
             | Command::ShowEasels
             | Command::ShowArchive
-            | Command::ShowLibrary => incognito,
+            | Command::ShowLibrary
+            | Command::OpenSharedFile => incognito,
             Command::ToggleCompactToolbar => {
                 settings.minimalism_mode
                     || (self.state.tab_layout(self.window_id.as_str()) == TabLayout::Sidebar
@@ -614,6 +615,11 @@ impl BrowserWindowView {
             self.theme_styler = None;
             self.return_focus_to_page(window, cx);
             cx.notify();
+            return;
+        }
+        if let Some(msg) = crate::share_sheet::ShareMsg::of(id) {
+            self.share
+                .update(cx, |layer, cx| layer.handle(msg, window, cx));
             return;
         }
         if let Some(site) = id
@@ -1331,6 +1337,9 @@ impl BrowserWindowView {
             Command::ManageBookmarks => self.open_internal(PageKind::Bookmarks, window, cx),
             Command::ShowArchive => self.open_internal(PageKind::Archive, window, cx),
             Command::ShowLibrary => self.open_internal(PageKind::Library, window, cx),
+            Command::OpenSharedFile => self.share.update(cx, |layer, cx| {
+                layer.handle(crate::share_sheet::ShareMsg::Open, window, cx)
+            }),
             Command::NewEasel => {
                 let action = ardia_state::easels::create(&self.state, &window_id);
                 self.dispatch(action, window, cx);

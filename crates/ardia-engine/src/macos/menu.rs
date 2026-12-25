@@ -428,6 +428,7 @@ pub fn dia_menu_bar(context: &MenuContext) -> MenuBar {
             command("Show Easels", "showEasels").item(),
             command("Show Archive", "showArchive").item(),
             command("Show Library", "showLibrary").item(),
+            command("Open Shared File…", "openSharedFile").item(),
             sep(),
             command("Close Window", "closeWindow")
                 .key("w", SHIFT | CMD)

@@ -55,6 +55,7 @@ pub mod profiles;
 pub mod saved_layout;
 pub mod settings;
 pub mod settled;
+pub mod share;
 pub mod shared_folders;
 pub use ardia_browsing_core::shared_hosts;
 mod shortcut_search;

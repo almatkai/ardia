@@ -361,6 +361,8 @@ struct Recorded {
     theme_photos: Option<std::path::PathBuf>,
     boosts: Arc<ardia_state::boosts::Boosts>,
     easels: Option<Vec<crate::host::EaselRow>>,
+    shared_files: Vec<(String, String)>,
+    shared_file: Option<String>,
     archive: Arc<ardia_state::tab_archive::TabArchive>,
     site_styles: std::collections::BTreeMap<String, (Vec<String>, String)>,
     site_paints: std::collections::BTreeMap<String, (Vec<String>, ardia_state::boosts::Paint)>,
@@ -1196,6 +1198,14 @@ impl MockUiHost {
         self.recorded.lock().prompt_answer = answer;
     }
 
+    pub fn shared_files(&self) -> Vec<(String, String)> {
+        self.recorded.lock().shared_files.clone()
+    }
+
+    pub fn offer_shared_file(&self, text: &str) {
+        self.recorded.lock().shared_file = Some(text.to_owned());
+    }
+
     pub fn set_easels(&self, easels: Vec<crate::host::EaselRow>) {
         self.recorded.lock().easels = Some(easels);
     }
@@ -1361,6 +1371,25 @@ impl UiHost for MockUiHost {
 
     fn forget_archived(&self, tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {
         Arc::make_mut(&mut self.recorded.lock().archive).forget(&tabs);
+    }
+
+    fn save_shared(&self, name: String, text: String) -> crate::share_sheet::Saved {
+        let (answer, reply) = futures::channel::oneshot::channel();
+        let _ = answer.send(Ok(Some(std::path::PathBuf::from(&name))));
+        self.recorded.lock().shared_files.push((name, text));
+        reply
+    }
+
+    fn open_shared(&self) -> crate::share_sheet::Opened {
+        let (answer, reply) = futures::channel::oneshot::channel();
+        let given = self.recorded.lock().shared_file.clone();
+        let _ = answer.send(match given {
+            Some(text) => ardia_state::share::Shared::from_text(&text)
+                .map(|shared| Some(Box::new(shared)))
+                .map_err(|refused| refused.to_string()),
+            None => Ok(None),
+        });
+        reply
     }
 
     fn easels(
