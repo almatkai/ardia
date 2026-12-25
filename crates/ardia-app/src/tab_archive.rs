@@ -97,6 +97,7 @@ impl AppCoordinator {
     }
 
     pub(crate) fn already_archived(&self, state: &BrowserState) {
+        self.kept_archive();
         *self.tab_archive.seen.lock() = Some(Seen::of(state));
     }
 
