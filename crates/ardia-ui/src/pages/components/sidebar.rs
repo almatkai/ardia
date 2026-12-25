@@ -29,7 +29,6 @@ struct UpdatePreview {
 #[derive(Default)]
 struct UpdateDemo {
     stage: usize,
-    compact: bool,
     preview: Option<Box<UpdatePreview>>,
 }
 
@@ -307,7 +306,6 @@ fn sample_update(stage: usize) -> PendingUpdate {
 impl Gallery {
     fn sidebar_update_preview(&mut self, look: &Look, cx: &mut Context<Self>) -> Div {
         let stage = self.sidebar.update.stage;
-        let compact = self.sidebar.update.compact;
         let preview = self.sidebar.update.preview.get_or_insert_with(|| {
             let host = crate::MockUiHost::fresh();
             host.set_pending_update(Some(sample_update(stage)));
@@ -341,12 +339,7 @@ impl Gallery {
             drag_source: Default::default(),
             memo: Default::default(),
         };
-        let fit = if compact {
-            update_button::Fit::Icon
-        } else {
-            update_button::Fit::Label
-        };
-        let button = update_button::update_button(&chrome, fit);
+        let button = update_button::update_button(&chrome);
         let p = &look.p;
         let stages = Segmented::new("gallery-update-stage", stage, p)
             .option("Available", None)
@@ -360,16 +353,9 @@ impl Gallery {
                 }
                 cx.notify();
             }));
-        let fit_picker = Segmented::new("gallery-update-fit", usize::from(compact), p)
-            .option("Label", None)
-            .option("Icon", None)
-            .on_select(cx.processor(|this, index, _, cx| {
-                this.sidebar.update.compact = index == 1;
-                cx.notify();
-            }));
         stack()
             .gap(px(space::XL))
-            .child(row().justify_between().child(stages).child(fit_picker))
+            .child(stages)
             .child(self.preview_stage(
                 "gallery-update-backdrop",
                 p,

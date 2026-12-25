@@ -77,6 +77,7 @@ pub struct ReadProfile {
     pub every_container: Vec<i64>,
     pub arc_routing: Option<Result<crate::import_readers::arc_extras::Routing, String>>,
     pub arc_archive: Option<Result<crate::import_readers::arc_extras::Archive, String>>,
+    pub arc_boosts: Option<crate::import_readers::arc_boosts::ArcBoosts>,
     pub arc_cached_icons: usize,
     pub favicons: Vec<ImportedFavicon>,
     pub notes: Vec<String>,

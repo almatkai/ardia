@@ -1333,20 +1333,8 @@ pub fn plan(
     plan
 }
 
-pub fn toolbar_update_fit(
-    field_width: f32,
-    label_slot: f32,
-    icon_slot: f32,
-) -> Option<crate::sidebar::update_button::Fit> {
-    if label_slot <= 0.0 {
-        None
-    } else if field_width - label_slot >= FIELD_MIN_WIDTH {
-        Some(crate::sidebar::update_button::Fit::Label)
-    } else if field_width - icon_slot >= FIELD_MIN_WIDTH / 2.0 {
-        Some(crate::sidebar::update_button::Fit::Icon)
-    } else {
-        None
-    }
+pub fn toolbar_update_fits(field_width: f32, slot: f32) -> bool {
+    slot > 0.0 && field_width - slot >= FIELD_MIN_WIDTH / 2.0
 }
 
 pub fn tabs_toggle_icon(state: &ardia_state::BrowserState, window: &str) -> Icon {
@@ -1663,21 +1651,15 @@ fn stock_pane_bar(
     let toggle_center = toolbar::ICON_CENTERS[0] - drift;
     let extension_new_tab = c.shows_extension_new_tab_page(tab);
     let tabs_shown = c.layout.sidebar.is_some() || c.layout.strip.is_some();
-    let update_fit = toolbar_update_fit(
-        plan.field_width,
-        crate::sidebar::update_button::slot(c, crate::sidebar::update_button::Fit::Label),
-        crate::sidebar::update_button::slot(c, crate::sidebar::update_button::Fit::Icon),
-    )
-    .filter(|fit| {
-        leading
-            && !folded
-            && (!pane.in_split
-                || plan.field_width - crate::sidebar::update_button::slot(c, *fit)
-                    >= badges.field_min(row) + row.field_button)
-    });
+    let update_slot = crate::sidebar::update_button::slot(c);
+    let update_fits = toolbar_update_fits(plan.field_width, update_slot)
+        && leading
+        && !folded
+        && (!pane.in_split
+            || plan.field_width - update_slot >= badges.field_min(row) + row.field_button);
     let targets = edge_motion::EdgeTargets {
         reserve: plan.trailing.field_right,
-        update: update_fit.is_some() && !(tabs_shown && c.state.sidebar_shown(window_id)),
+        update: update_fits && !(tabs_shown && c.state.sidebar_shown(window_id)),
         incognito: shows_incognito_badge(c, pane.owns_incognito),
     };
     let edge = match leading {
@@ -1687,11 +1669,17 @@ fn stock_pane_bar(
     if !pane.in_split {
         plan.field_width = (plan.field_width + targets.reserve - edge.reserve).max(0.0);
     }
-    let update = update_fit
-        .filter(|_| edge.update > 0.0)
-        .and_then(|fit| crate::sidebar::update_button::update_button_shown(c, fit, edge.update));
-    let update_room = update_fit.filter(|_| update.is_some()).map(|fit| {
-        let slot = crate::sidebar::update_button::slot(c, fit) * edge.update;
+    let update = (update_fits && edge.update > 0.0)
+        .then(|| {
+            crate::sidebar::update_button::update_button_shown(
+                c,
+                crate::window::caption_buttons::CaptionInk::of_toolbar(&bar.ink),
+                edge.update,
+            )
+        })
+        .flatten();
+    let update_room = update.is_some().then(|| {
+        let slot = update_slot * edge.update;
         plan.field_width -= slot;
         let left = plan.field_left + plan.field_width + crate::sidebar::update_button::GAP;
         (left, slot - crate::sidebar::update_button::GAP)
@@ -2453,8 +2441,7 @@ mod tests {
             incognito_cue: false,
         };
         let icon = HEIGHT + GAP;
-        let label = icon + 40.0;
-        let fits = |plan: &ToolbarPlan| toolbar_update_fit(plan.field_width, label, icon).is_some();
+        let fits = |plan: &ToolbarPlan| toolbar_update_fits(plan.field_width, icon);
         for row in [&toolbar::REGULAR, &toolbar::COMPACT] {
             for width in 300..=1400 {
                 let width = width as f32;
@@ -2656,16 +2643,11 @@ mod tests {
 
     #[test]
     fn the_update_button_never_squeezes_the_address_field_below_its_floor() {
-        use crate::sidebar::update_button::Fit;
-        assert_eq!(toolbar_update_fit(600.0, 70.0, 32.0), Some(Fit::Label));
-        assert_eq!(toolbar_update_fit(200.0, 70.0, 32.0), Some(Fit::Icon));
-        assert_eq!(toolbar_update_fit(100.0, 70.0, 32.0), None);
-        assert_eq!(toolbar_update_fit(0.0, 70.0, 32.0), None);
-        assert_eq!(
-            toolbar_update_fit(600.0, 0.0, 0.0),
-            None,
-            "no update, no room taken"
-        );
+        assert!(toolbar_update_fits(600.0, 32.0));
+        assert!(toolbar_update_fits(200.0, 32.0));
+        assert!(!toolbar_update_fits(100.0, 32.0));
+        assert!(!toolbar_update_fits(0.0, 32.0));
+        assert!(!toolbar_update_fits(600.0, 0.0), "no update, no room taken");
     }
 
     #[test]

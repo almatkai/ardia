@@ -175,14 +175,18 @@ if (-not $env:CARGO_INCREMENTAL) { $env:CARGO_INCREMENTAL = "0" }
 
 Say "The app"
 $buildLog = Join-Path $dist "build.log"
+$env:CARGO_PROFILE_RELEASE_STRIP = "none"
 $code = Invoke-Native { & cmd.exe /d /c "cargo build --locked --release -p ardia-app-host > `"$buildLog`" 2>&1" }
 if ($code -ne 0) { Get-Content (Join-Path $dist "build.log") -Tail 25 | Out-Host; throw "the app didn't build ($dist\build.log)" }
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
 $appDll = Join-Path $targetDir "release\ardia_app_host.dll"
 if (-not (Test-Path -LiteralPath $appDll -PathType Leaf)) { throw "the build made no $appDll" }
+$appPdb = Join-Path $targetDir "release\ardia_app_host.pdb"
+if (-not (Test-Path -LiteralPath $appPdb -PathType Leaf)) { throw "the build made no $appPdb" }
 $bins = Join-Path $work "bins"
 & (Join-Path $windows "update-verify.ps1") -Cpu x64 -Out $bins
 $verify = Join-Path $bins "ardia-update-verify.exe"
+$verifyPdb = Join-Path $bins "ardia_update_verify.pdb"
 
 if (-not $Engine) {
   $prebuilt = Get-Content -Raw (Join-Path $windows "engine\prebuilt.json") | ConvertFrom-Json
@@ -221,12 +225,12 @@ Say "Installer"
 $installer = Join-Path $dist "installer"
 & (Join-Path $windows "make-installer.ps1") -Source $app -Out $installer -Cpu x64 -Version $version -AppName Ardios -SupportUrl "https://github.com/$repo/issues"
 $release = Join-Path $dist "release"
-& (Join-Path $windows "release-files.ps1") -Installer $installer -Identity (Join-Path $app "Ardia.build.json") -Cpu x64 -Out $release
-$setupName = "Ardia-$version-windows-x64-setup.exe"
+& (Join-Path $windows "release-files.ps1") -Installer $installer -Identity (Join-Path $app "Ardia.build.json") -Cpu x64 -AppDll $appDll -AppPdb $appPdb -VerifierExe $verify -VerifierPdb $verifyPdb -Out $release -AppName Ardios
+$setupName = "Ardios-$version-windows-x64-setup.exe"
 $setup = Join-Path $release $setupName
 
 Say "Sign the update feed"
-$code = Invoke-Native { & node (Join-Path $windows "sign-update.mjs") --release-dir $release --version $version --key $Key --public-key $publicPem --published-under $publishedUnder --tag-prefix "ardios-v" --verify-bin $verify }
+$code = Invoke-Native { & node (Join-Path $windows "sign-update.mjs") --release-dir $release --version $version --key $Key --public-key $publicPem --published-under $publishedUnder --tag-prefix "ardios-v" --app-name Ardios --verify-bin $verify }
 if ($code -ne 0) { throw "sign-update.mjs failed" }
 $feed = Join-Path $release "windows-update.feed"
 $feeds = @()

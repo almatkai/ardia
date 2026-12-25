@@ -346,7 +346,7 @@ pub fn dots_shown(c: &Chrome) -> bool {
 pub fn footer_side_room(c: &Chrome) -> f32 {
     let downloads = downloads_in_footer(c) && downloads_button_shown(c);
     let update = if in_footer_update(c) {
-        update_button::footer_slot(c)
+        update_button::slot(c)
     } else {
         0.0
     };

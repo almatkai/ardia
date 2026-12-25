@@ -264,6 +264,12 @@ fn attach_arc_spaces(home: &Path, user_data: &Path, profiles: &mut Vec<ImportBro
     {
         extras.push("archive");
     }
+    if !crate::import_readers::arc_boosts::load(folder)
+        .boosts
+        .is_empty()
+    {
+        extras.push("boosts");
+    }
     for profile in profiles.iter_mut() {
         for kind in &extras {
             add_kind(&mut profile.kinds, kind);

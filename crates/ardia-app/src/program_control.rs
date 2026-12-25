@@ -1114,7 +1114,7 @@ mod tests {
         assert!(detail.enabled, "control must remain revocable");
         assert!(!detail.active);
         assert!(
-            detail.problems.iter().any(|p| p.contains("review")),
+            detail.problems.iter().any(|p| p.contains("What it gets")),
             "{detail:?}"
         );
         app.set_control_by_user(false);

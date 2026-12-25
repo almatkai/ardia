@@ -137,3 +137,38 @@ fn a_fresh_browser_shows_the_row_of_its_only_space(cx: &mut TestAppContext) {
         );
     }
 }
+
+#[gpui::test]
+fn the_person_stays_inside_the_row_of_a_shared_space_with_long_names(cx: &mut TestAppContext) {
+    let browser = open_two_profiles(cx);
+    super::support::share_spaces(&browser.host);
+    for id in browser.state().profile_order.iter() {
+        browser.act(
+            cx,
+            Action::UpdateProfile {
+                profile: id.clone(),
+                patch: ardia_state::ProfilePatch {
+                    name: Some("Quarterly planning and research".into()),
+                    ..Default::default()
+                },
+            },
+        );
+    }
+    let mut problems = Vec::new();
+    for width in [160.0, 200.0, 240.0, 280.0, 320.0, 400.0] {
+        resize_sidebar(&browser, cx, width);
+        let sidebar = browser.drawn(cx, "sidebar");
+        let row = browser.drawn(cx, "sidebar-space-title");
+        let person = browser.drawn(cx, "sidebar-space-person");
+        let more = browser.drawn(cx, "sidebar-space-more");
+        if right_edge(person) > f32::from(more.origin.x) + 0.5
+            || right_edge(more) > right_edge(row) + 0.5
+            || right_edge(row) > right_edge(sidebar) + 0.5
+        {
+            problems.push(format!(
+                "{width} pt: person {person:?}, more {more:?}, row {row:?}, sidebar {sidebar:?}"
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}

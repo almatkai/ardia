@@ -964,6 +964,14 @@ impl UiHost for AppCoordinator {
         crate::theme_photo::path(self.config.data_dir.as_deref()?, file)
     }
 
+    fn tab_archive(&self) -> Arc<ardia_state::tab_archive::TabArchive> {
+        self.kept_archive()
+    }
+
+    fn forget_archived(&self, tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {
+        self.forget_archived_tabs(&tabs);
+    }
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         self.kept_boosts()
     }
@@ -1259,6 +1267,19 @@ impl UiHost for AppCoordinator {
     fn save_onboarding(&self, record: ardia_ui::OnboardingRecord) {
         if let Some(dir) = self.config.data_dir.clone() {
             std::thread::spawn(move || crate::onboarding_doc::write(&dir, &record));
+        }
+    }
+
+    fn first_space_pending(&self) -> bool {
+        self.config
+            .data_dir
+            .as_deref()
+            .is_some_and(crate::onboarding_doc::first_space_pending)
+    }
+
+    fn save_first_space_pending(&self, pending: bool) {
+        if let Some(dir) = self.config.data_dir.as_deref() {
+            crate::onboarding_doc::save_first_space_pending(dir, pending);
         }
     }
 

@@ -28,6 +28,7 @@ impl AppCoordinator {
     }
 
     pub(crate) fn dispatch_quietly(&self, action: Action) -> Option<Outcome> {
+        self.archive_follows(&action);
         let name = action_name(&action);
         self.show_held_windows_focused_by(&action);
         let closing = self.pages_closed_by(&action);
@@ -134,6 +135,7 @@ impl AppCoordinator {
                 self.note_typed_new_tab_page(tab, input);
             }
         }
+        self.archive_follows(&action);
         match &action {
             Action::SetMuted { tab, .. } => self.send_mute_again(tab),
             Action::RemoveHistory { profile, url } => {

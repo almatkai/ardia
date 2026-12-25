@@ -4,7 +4,7 @@ use crate::chaos_support::{Fixture, NOW, Seed, session_round_trip};
 use ardia_engine::{BrowserEngine, EngineEvent, EngineTabId, PipState};
 use ardia_state::actions::{Action, NewTab};
 use ardia_state::model::{PageEngine, TabPin};
-use ardia_state::settings::SettingsPatch;
+use ardia_state::settings::{SettingsPatch, TabSwitcherProfiles};
 use ardia_state::{BrowserState, ProfileId, TabId, WindowId};
 use ardia_ui::UiHost;
 use ardia_ui::sidebar::tab_switcher::{in_order_tab_ids, recent_tab_ids, session_tab_ids};
@@ -142,8 +142,13 @@ fn check_switcher(fixture: &Fixture, witness: Option<&TabId>, context: &str) {
                     .tabs
                     .get(&id)
                     .unwrap_or_else(|| panic!("{context}: dead switcher candidate {id}"));
-                assert_eq!(
-                    tab.profile_id, window.profile_id,
+                let listed_from_another_space = state.settings.tab_switcher_profiles
+                    == TabSwitcherProfiles::All
+                    && !tab.url.is_empty()
+                    && !tab.profile_id.is_incognito()
+                    && !window.profile_id.is_incognito();
+                assert!(
+                    tab.profile_id == window.profile_id || listed_from_another_space,
                     "{context}: hidden space in switcher"
                 );
                 assert!(

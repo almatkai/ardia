@@ -798,6 +798,12 @@ pub trait UiHost: crate::primitives::favicon::SiteIcons + Send + Sync + 'static 
         None
     }
 
+    fn tab_archive(&self) -> Arc<ardia_state::tab_archive::TabArchive> {
+        Arc::default()
+    }
+
+    fn forget_archived(&self, _tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {}
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         Arc::default()
     }
@@ -1241,6 +1247,14 @@ pub trait UiHost: crate::primitives::favicon::SiteIcons + Send + Sync + 'static 
 
     fn save_onboarding(&self, record: OnboardingRecord) {
         let _ = record;
+    }
+
+    fn first_space_pending(&self) -> bool {
+        false
+    }
+
+    fn save_first_space_pending(&self, pending: bool) {
+        let _ = pending;
     }
 
     fn onboarding_system(&self) -> OnboardingSystem {

@@ -220,6 +220,7 @@ pub struct AppCoordinator {
     pub(crate) site_boosts: crate::site_boosts::SiteBoosts,
     pub(crate) space_behind: crate::space_behind::SpaceBehind,
     pub(crate) control_gate: Arc<crate::control_doorbell::ControlGate>,
+    pub(crate) tab_archive: crate::tab_archive::KeptArchive,
     control_socket: control_socket::ControlSocket,
     pub(crate) file_arms: Arc<crate::file_arms::FileArms>,
     pub(crate) retiring_owner: u64,
@@ -355,6 +356,7 @@ impl AppCoordinator {
             site_boosts: Default::default(),
             space_behind: Default::default(),
             control_gate: Arc::default(),
+            tab_archive: Default::default(),
             control_socket: Default::default(),
             file_arms: Arc::default(),
         });

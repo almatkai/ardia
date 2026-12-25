@@ -388,7 +388,7 @@
     "all"
    ]
   },
-  "default": "current",
+  "default": "all",
   "writable": true,
   "synced": true
  },

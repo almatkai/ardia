@@ -753,7 +753,7 @@ fn dismiss_selection(ctx: &Ctx, cx: &mut App) {
     });
 }
 
-fn day_header(label: &str, p: &Palette) -> AnyElement {
+pub(super) fn day_header(label: &str, p: &Palette) -> AnyElement {
     div()
         .w_full()
         .flex()

@@ -769,8 +769,15 @@ fn the_library_button_reaches_the_easels_before_anything_is_downloaded(cx: &mut 
     let all = browser.drawn(cx, "downloads-view-all");
     let easels = browser.drawn(cx, "downloads-easels");
     let panel = browser.drawn(cx, "downloads-popover");
+    let archive = browser.drawn(cx, "downloads-archive");
     assert_eq!((easels.top(), easels.bottom()), (all.top(), all.bottom()));
-    assert!(easels.left() >= all.right() && easels.right() <= panel.right());
+    assert!(
+        panel.left() <= all.left()
+            && all.right() <= archive.left()
+            && archive.right() <= easels.left()
+            && easels.right() <= panel.right(),
+        "{panel:?} {all:?} {archive:?} {easels:?}"
+    );
     browser.click(cx, "downloads-easels");
     browser.redraw(cx);
     assert!(popover(&browser).is_none());

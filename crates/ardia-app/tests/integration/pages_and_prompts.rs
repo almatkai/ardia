@@ -706,6 +706,37 @@ fn history_and_bookmarks_open_from_the_menu_without_duplicates() {
 }
 
 #[test]
+fn closed_tabs_stay_in_the_archive_until_they_are_cleared() {
+    let h = Harness::new("pages");
+    let window = h.window();
+    h.open(&window, "https://kept.example/");
+    let closed = h.open(&window, "https://closed.example/");
+    let profile = h.state().tab(closed.as_str()).unwrap().profile_id.clone();
+    let listed = || -> Vec<String> {
+        h.app
+            .kept_archive()
+            .newest_first(&profile)
+            .map(|tab| tab.url.clone())
+            .collect()
+    };
+    assert!(listed().is_empty());
+    h.act(Action::CloseTabs {
+        tabs: vec![closed],
+        last_closes_window: false,
+    });
+    h.pump();
+    assert_eq!(listed(), ["https://closed.example/"]);
+    h.app.run_command("showArchive", None).unwrap();
+    h.pump();
+    let active = h.state().active_tab(window.as_str()).unwrap().url.clone();
+    assert_eq!(active, "ardia://archive");
+    h.app
+        .dispatch_action(Action::ClearRecentlyClosed { window: None })
+        .unwrap();
+    assert!(listed().is_empty());
+}
+
+#[test]
 fn easels_open_a_new_board_each_time_and_one_list() {
     let h = Harness::new("pages");
     let window = h.window();

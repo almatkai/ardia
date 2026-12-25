@@ -2,7 +2,7 @@ use ardia_state::Action;
 use ardia_state::settings::SettingsPatch;
 use gpui::{Bounds, Modifiers, Pixels, TestAppContext, px};
 
-use super::support::{Browser, InWindow, MacGlass, SteppedClock, apply_settings as settings};
+use super::support::{Browser, SteppedClock, apply_settings as settings};
 use crate::host::PendingUpdate;
 use crate::mock::HostCall;
 
@@ -80,12 +80,6 @@ fn overlaps(a: Bounds<Pixels>, b: Bounds<Pixels>) -> bool {
     shared.size.width > px(0.5) && shared.size.height > px(0.5)
 }
 
-fn overlaps_scaled(a: Bounds<gpui::ScaledPixels>, b: Bounds<gpui::ScaledPixels>) -> bool {
-    let shared = a.intersect(&b);
-    shared.size.width > gpui::ScaledPixels::from(0.5)
-        && shared.size.height > gpui::ScaledPixels::from(0.5)
-}
-
 fn edge_hover(browser: &Browser, cx: &mut TestAppContext, over: bool) {
     browser.update(cx, |view, window, cx| {
         view.handle(crate::msg::Msg::EdgeHover(over), window, cx)
@@ -158,20 +152,13 @@ fn check(browser: &Browser, cx: &mut TestAppContext, label: &str) {
         inside(button, size),
         "{label}: {button:?} leaves the window {size:?}"
     );
-    let in_footer = button.origin.y > size.height / 2.0;
-    let height = if in_footer {
-        crate::sidebar::header::DOWNLOADS_SIZE
-    } else {
-        crate::sidebar::update_button::HEIGHT
-    };
-    assert!(
-        (f32::from(button.size.height) - height).abs() < 0.5,
-        "{label}: {button:?} isn't {height} high"
-    );
-    assert!(
-        button.size.width >= button.size.height - px(0.5),
-        "{label}: {button:?} is too narrow for its label"
-    );
+    let side = crate::sidebar::header::DOWNLOADS_SIZE;
+    for drawn in [button.size.width, button.size.height] {
+        assert!(
+            (f32::from(drawn) - side).abs() < 0.5,
+            "{label}: {button:?} isn't a {side} pt icon like downloads"
+        );
+    }
     if let Some(downloads) = browser.bounds(cx, "downloads-button") {
         assert!(
             !overlaps(button, downloads),
@@ -316,7 +303,6 @@ fn clicking_the_update_button_installs_in_every_stage_with_constant_width(cx: &m
     ];
     for (layout, stages) in LAYOUTS.iter().zip([stages.clone(), stages]) {
         show_in(&browser, cx, layout);
-        let in_footer = *layout == "sidebar";
         let mut expected_width: Option<f32> = None;
         for stage in stages {
             browser.host.set_pending_update(Some(stage.clone()));
@@ -324,12 +310,12 @@ fn clicking_the_update_button_installs_in_every_stage_with_constant_width(cx: &m
             let button = browser.drawn(cx, "update-button");
             assert_eq!(
                 browser.bounds(cx, "update-button-progress").is_some(),
-                !in_footer || stage.in_progress(),
+                stage.in_progress(),
                 "{layout} {stage:?}"
             );
             assert_eq!(
                 browser.bounds(cx, "update-button-dot").is_some(),
-                in_footer && !stage.in_progress(),
+                !stage.in_progress(),
                 "{layout} {stage:?}"
             );
             if let Some(width) = expected_width {
@@ -356,139 +342,6 @@ fn clicking_the_update_button_installs_in_every_stage_with_constant_width(cx: &m
             );
         }
     }
-}
-
-#[gpui::test]
-fn the_update_button_uses_liquid_glass_when_enabled_and_solid_when_classic(
-    cx: &mut TestAppContext,
-) {
-    let _clock = SteppedClock::start();
-    let browser = Browser::open(cx);
-    browser.visual(cx).composite_mac_glass(true);
-    show_in(&browser, cx, "top");
-    crate::look::note_liquid_glass_available(true);
-    for appearance in ["dark", "light"] {
-        for stage in [downloading(), ready()] {
-            browser.host.set_pending_update(stage.clone());
-            settings(
-                &browser,
-                cx,
-                SettingsPatch::new()
-                    .set("appearance", appearance)
-                    .set("interfaceStyle", "glass"),
-            );
-            browser.redraw(cx);
-            crate::sidebar::motion_clock::advance(crate::sidebar::update_button::APPEAR);
-            browser.redraw(cx);
-            let button = browser.drawn(cx, "update-button");
-            let glass_regions = cx.in_window(browser.handle.into(), |_, window, cx| {
-                window.refresh();
-                window.draw(cx).clear(cx);
-                let scaled = button.scale(window.scale_factor());
-                window
-                    .rendered_scene()
-                    .liquid_glass_regions
-                    .iter()
-                    .filter(|region| overlaps_scaled(region.bounds, scaled))
-                    .count()
-            });
-            assert_eq!(
-                glass_regions, 1,
-                "expected 1 liquid glass region for update button ({appearance}, {stage:?})"
-            );
-
-            settings(
-                &browser,
-                cx,
-                SettingsPatch::new()
-                    .set("appearance", appearance)
-                    .set("interfaceStyle", "classic"),
-            );
-            browser.redraw(cx);
-            let button = browser.drawn(cx, "update-button");
-            let classic_regions = cx.in_window(browser.handle.into(), |_, window, cx| {
-                window.refresh();
-                window.draw(cx).clear(cx);
-                let scaled = button.scale(window.scale_factor());
-                window
-                    .rendered_scene()
-                    .liquid_glass_regions
-                    .iter()
-                    .filter(|region| overlaps_scaled(region.bounds, scaled))
-                    .count()
-            });
-            assert_eq!(
-                classic_regions, 0,
-                "expected 0 liquid glass regions in classic mode ({appearance}, {stage:?})"
-            );
-        }
-    }
-}
-
-#[gpui::test]
-fn the_update_button_runs_field_load_fill_and_sweeps_cleanly_into_ready(cx: &mut TestAppContext) {
-    let _clock = SteppedClock::start();
-    let browser = Browser::open(cx);
-    settings(
-        &browser,
-        cx,
-        SettingsPatch::new().set("interfaceStyle", "classic"),
-    );
-    show_in(&browser, cx, "top");
-    let quads_in = |browser: &Browser, cx: &mut TestAppContext, button: Bounds<Pixels>| {
-        browser.redraw(cx);
-        cx.in_window(browser.handle.into(), |_, window, _| {
-            let scaled = button.scale(window.scale_factor());
-            window
-                .painted_quads()
-                .iter()
-                .filter(|quad| overlaps_scaled(quad.bounds, scaled))
-                .count()
-        })
-    };
-
-    browser
-        .host
-        .set_pending_update(Some(PendingUpdate::available("0.2.53")));
-    browser.redraw(cx);
-    crate::sidebar::motion_clock::advance(crate::sidebar::update_button::APPEAR);
-    browser.redraw(cx);
-    let button = browser.drawn(cx, "update-button");
-    let at_rest = quads_in(&browser, cx, button);
-    assert!(at_rest > 0, "expected settled button quads");
-
-    browser.host.set_pending_update(downloading());
-    let _ = quads_in(&browser, cx, button);
-    crate::sidebar::motion_clock::advance(crate::content::load_fill::LASTING_AFTER);
-    let _ = quads_in(&browser, cx, button);
-    crate::sidebar::motion_clock::advance(crate::content::load_fill::SHOW);
-    let during_download = quads_in(&browser, cx, button);
-    assert!(
-        during_download > at_rest,
-        "expected FieldLoadFill layers during download ({during_download} <= {at_rest})"
-    );
-
-    browser
-        .host
-        .set_pending_update(Some(PendingUpdate::ready("0.2.53")));
-    let _ = quads_in(&browser, cx, button);
-    crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(120));
-    let during_sweep = quads_in(&browser, cx, button);
-    assert!(
-        during_sweep > at_rest,
-        "expected FieldLoadFill finish sweep when transitioning to Ready ({during_sweep} <= {at_rest})"
-    );
-
-    crate::sidebar::motion_clock::advance(
-        crate::content::load_fill::FINISH
-            + crate::content::load_fill::HOLD
-            + crate::content::load_fill::HIDE,
-    );
-    let after_finish = quads_in(&browser, cx, button);
-    assert_eq!(
-        after_finish, at_rest,
-        "expected FieldLoadFill to fade out cleanly after Ready sweep"
-    );
 }
 
 #[gpui::test]

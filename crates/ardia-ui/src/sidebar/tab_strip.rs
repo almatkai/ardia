@@ -4255,8 +4255,6 @@ fn strip_items(c: &Chrome, frame: &StripFrame) -> AnyElement {
         .into_any_element()
 }
 
-pub const STRIP_LABEL_FROM: f32 = 700.0;
-
 pub fn first_tab_clear_of_card(layout: &crate::window::layout::ChromeLayout, strip: Rect) -> f32 {
     layout.card.x - strip.x + layout.frame.radius + FLARE
 }
@@ -4315,16 +4313,11 @@ pub fn tab_strip(c: &Chrome, rect: Rect) -> AnyElement {
         crate::sidebar::header::downloads_button_shown(c),
         strip_still(),
     );
-    let fit = if rect.w < STRIP_LABEL_FROM {
-        crate::sidebar::update_button::Fit::Icon
-    } else {
-        crate::sidebar::update_button::Fit::Label
-    };
-    let update = crate::sidebar::update_button::update_button(c, fit);
+    let update = crate::sidebar::update_button::update_button(c);
     let controls = 96.0
         + downloads * (CONTROLS_GAP + crate::sidebar::header::DOWNLOADS_SIZE)
         + if update.is_some() {
-            CONTROLS_GAP + crate::sidebar::update_button::width(c, fit)
+            CONTROLS_GAP + crate::sidebar::update_button::width(c)
         } else {
             0.0
         };

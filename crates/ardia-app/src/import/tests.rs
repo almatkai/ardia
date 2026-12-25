@@ -261,6 +261,13 @@ fn windows_home() -> tempfile::TempDir {
     std::fs::create_dir_all(local.join("Packages/Microsoft.WindowsCalculator_8wekyb3d8bbwe"))
         .unwrap();
     copy_tree(&mac_support("Arc"), &home.path().join(WINDOWS_ARC_FOLDER));
+    crate::import_readers::arc_boosts::samples::write(
+        &home.path().join(WINDOWS_ARC_FOLDER),
+        &[&[
+            ("hostPattern", "boosted.example"),
+            ("data", r#"{"zaps": [".ad"]}"#),
+        ]],
+    );
     copy_tree(
         &mac_support("Google/Chrome"),
         &local.join("Google/Chrome/User Data"),
@@ -293,7 +300,14 @@ fn windows_discovery_finds_arc_in_its_store_package_and_every_common_browser() {
         personal.path
     );
     assert!(!personal.spaces.is_empty());
-    for kind in ["history", "spaces", "pinnedTabs", "linkRules", "archive"] {
+    for kind in [
+        "history",
+        "spaces",
+        "pinnedTabs",
+        "linkRules",
+        "archive",
+        "boosts",
+    ] {
         assert!(
             personal.kinds.iter().any(|k| k == kind),
             "{kind} in {:?}",

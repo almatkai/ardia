@@ -452,7 +452,7 @@ impl Manager {
             .get(id)
             .is_some_and(|grants| !grants.approved.is_empty());
         (!approved).then_some(
-            "Not approved. In Settings › Plugins, review What it gets and turn the plugin on.",
+            "Off until you say yes. In Settings › Plugins, read What it gets, then turn the plugin on.",
         )
     }
 

@@ -351,3 +351,12 @@ test("Windows releases name, check and publish the symbols archive", () => {
   assert.match(RELEASE_WORKFLOW, /file="Ardia-\$VERSION-windows-\$cpu-symbols\.zip"[\s\S]{0,400}elif \[ "\$WINDOWS_BUILT_HERE" = true \]; then\n\s+echo "::error::/);
   assert.match(PUBLISH, /windows_symbols="Ardia-\$version-windows-\$cpu-symbols\.zip"\n\s+if \[ -f "\$windows\/\$windows_symbols" \] && \[ -f "\$windows\/\$windows_symbols\.sha256" \]; then\n\s+windows_assets\+=\("\$windows_symbols"\)/);
 });
+
+test("the Ardios release for Windows hands its symbols to release-files.ps1", () => {
+  const release = readFileSync(fileURLToPath(new URL("../ardios-release-windows.ps1", import.meta.url)), "utf8");
+  const call = release.split("\n").find((line) => line.includes('"release-files.ps1"'));
+  const required = [...RELEASE_FILES.matchAll(/\[Parameter\(Mandatory = \$true\)\][^\n]*\$(\w+)/g)].map(([, name]) => name);
+  assert.ok(required.length > 0, "release-files.ps1 names what it requires");
+  assert.deepEqual(required.filter((name) => !call.includes(` -${name} `)), []);
+  assert.match(release, /CARGO_PROFILE_RELEASE_STRIP = "none"/);
+});

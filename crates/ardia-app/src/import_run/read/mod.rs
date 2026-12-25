@@ -193,6 +193,9 @@ pub(super) fn read_arc_extras(
             },
         );
     }
+    if wants(plan, "boosts") {
+        read.arc_boosts = Some(crate::import_readers::arc_boosts::load(folder));
+    }
     if wants(plan, "archive") {
         let (folder, home) = (folder.to_path_buf(), home.map(Path::to_path_buf));
         read.arc_archive = patience.part(&patience::ARCHIVE, move |_| {

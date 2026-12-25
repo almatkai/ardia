@@ -2880,6 +2880,7 @@ mod tests {
             session.mark_live(&pr);
             session.show(&x);
             if across_profiles {
+                session.set("tabSwitcherProfiles", "current");
                 assert_eq!(session.order(), ["x", "older"]);
                 session.set("tabSwitcherProfiles", "all");
             }
@@ -2939,9 +2940,34 @@ mod tests {
     #[test]
     fn recent_tabs_come_from_every_profile_only_when_the_setting_says_so() {
         let (mut session, _, _) = tabs_in_two_profiles();
+        assert_eq!(session.order(), ["x", "w", "a"]);
+        session.set("tabSwitcherProfiles", "current");
         assert_eq!(session.order(), ["x", "a"]);
         session.set("tabSwitcherProfiles", "all");
         assert_eq!(session.order(), ["x", "w", "a"]);
+    }
+
+    #[test]
+    fn a_blank_tab_in_another_profile_stays_out_of_the_recent_tabs() {
+        let mut session = Session::new();
+        let x = session.first_tab();
+        session.open("a", None, false);
+        let work = session.create_profile("Work");
+        session.switch_profile(&work);
+        let now = session.tick();
+        let window = session.window.clone();
+        session
+            .store
+            .dispatch_at(
+                Action::NewTab {
+                    window,
+                    tab: ardia_state::NewTab::default(),
+                },
+                now,
+            )
+            .expect("a new tab");
+        session.show(&x);
+        assert_eq!(session.order(), ["x", "a"]);
     }
 
     #[test]

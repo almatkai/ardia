@@ -154,6 +154,7 @@ impl AppCoordinator {
         crate::peek_links::watch_mouse();
         crate::content_blocker::menu_pick::watch_menu_picks(self.weak());
         self.install_page_swipes();
+        self.watch_closed_tabs();
         let state = self.store.snapshot();
         let has_browser = state.windows.values().any(|w| w.kind.has_tabs());
         let private_launch = self.config.launch_window == Some(LaunchWindow::Private);

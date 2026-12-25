@@ -115,7 +115,7 @@ pub(super) fn update_room(c: &Chrome, leading: bool) -> f32 {
     if update_hidden || !leading {
         return 0.0;
     }
-    crate::sidebar::update_button::slot(c, crate::sidebar::update_button::Fit::Icon)
+    crate::sidebar::update_button::slot(c)
 }
 
 pub(super) fn new_tab_trail(
