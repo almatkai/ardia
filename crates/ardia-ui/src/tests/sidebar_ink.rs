@@ -44,7 +44,7 @@ fn open(theme: Option<ProfileTheme>, cx: &mut TestAppContext) -> Browser {
             icon: None,
         });
         let theme = theme.map(Arc::new);
-        for profile in host.store().snapshot().profile_order.to_vec() {
+        for profile in host.store().snapshot().profile_order.iter().cloned() {
             host.dispatch(Action::UpdateProfile {
                 profile,
                 patch: ProfilePatch {
