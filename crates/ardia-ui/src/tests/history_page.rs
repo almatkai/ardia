@@ -152,6 +152,61 @@ fn the_clear_command_opens_history_with_the_dialog(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn clearing_the_archive_waits_for_a_yes_and_leaves_other_profiles_alone(cx: &mut TestAppContext) {
+    use ardia_state::tab_archive::ArchivedTab;
+    let browser = Browser::open(cx);
+    let owner = profile(&browser);
+    let other = ardia_state::ProfileId::new("p:elsewhere");
+    let now = ardia_state::store::now_ms();
+    browser.host.archive(
+        [
+            ArchivedTab::new("https://recipes.example/soup", "Soup", &owner, now - 1),
+            ArchivedTab::new("https://news.example/today", "News", &owner, now),
+            ArchivedTab::new("https://work.example/", "Work", &other, now),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
+    );
+    browser.new_tab(cx, "ardia://archive");
+    browser.redraw(cx);
+    let left = |profile: &ardia_state::ProfileId| {
+        crate::host::UiHost::tab_archive(&*browser.host)
+            .newest_first(profile)
+            .count()
+    };
+    let asked = || {
+        browser
+            .host
+            .calls()
+            .iter()
+            .filter(|call| {
+                matches!(call, HostCall::Confirm { question, .. }
+                    if question.confirm == "Clear Archive" && question.destructive)
+            })
+            .count()
+    };
+
+    browser.host.set_confirm_answer(false);
+    browser.click(cx, "archive-clear");
+    cx.run_until_parked();
+    browser.redraw(cx);
+    assert_eq!((asked(), left(&owner), left(&other)), (1, 2, 1));
+    assert!(browser.bounds(cx, "archive-row-1").is_some());
+
+    browser.host.set_confirm_answer(true);
+    browser.click(cx, "archive-clear");
+    cx.run_until_parked();
+    browser.redraw(cx);
+    assert_eq!((asked(), left(&owner), left(&other)), (2, 0, 1));
+    assert!(browser.bounds(cx, "archive-list").is_none());
+    assert!(
+        browser.bounds(cx, "archive-clear").is_none(),
+        "there is nothing left to clear"
+    );
+}
+
+#[gpui::test]
 fn the_archive_lists_searches_opens_and_forgets_closed_tabs(cx: &mut TestAppContext) {
     use ardia_state::tab_archive::ArchivedTab;
     let browser = Browser::open(cx);
