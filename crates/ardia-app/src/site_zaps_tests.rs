@@ -75,7 +75,7 @@ fn picks_keep_coming_until_the_page_leaves() {
         ],
     );
     engine.take_calls();
-    let mut session = app.zap_in(&tab, SITE).expect("zap mode");
+    let mut session = app.zap_in(&tab, SITE, PickAim::Hide).expect("zap mode");
     settle(&app);
     assert_eq!(
         received(&mut session),
@@ -103,7 +103,7 @@ fn a_message_the_picker_could_not_have_sent_ends_zap_mode() {
         json!("#ad"),
     ] {
         answers(&engine, [Some(hostile.clone()), pick("later")]);
-        let mut session = app.zap_in(&tab, SITE).expect("zap mode");
+        let mut session = app.zap_in(&tab, SITE, PickAim::Hide).expect("zap mode");
         settle(&app);
         assert_eq!(received(&mut session), (Vec::new(), true), "{hostile}");
     }
@@ -123,7 +123,7 @@ fn leaving_stops_the_page_and_ignores_what_it_sends_later() {
     answers(&engine, [pick("late")]);
     hold_picks(&engine);
     engine.take_calls();
-    let session = app.zap_in(&tab, SITE).expect("zap mode");
+    let session = app.zap_in(&tab, SITE, PickAim::Hide).expect("zap mode");
     settle(&app);
     assert_eq!(zap_calls(&engine).len(), 1, "waiting for a pick");
     drop(session);
@@ -143,7 +143,7 @@ fn a_pick_from_a_page_that_is_no_longer_the_site_is_dropped() {
     let tab = open(&app, "https://github.com/a");
     answers(&engine, [pick("late")]);
     hold_picks(&engine);
-    let mut session = app.zap_in(&tab, SITE).expect("zap mode");
+    let mut session = app.zap_in(&tab, SITE, PickAim::Hide).expect("zap mode");
     settle(&app);
     app.dispatch_action(Action::Navigate {
         tab: tab.clone(),
@@ -162,8 +162,8 @@ fn only_the_boosted_site_in_an_ordinary_window_can_be_zapped() {
     let other = open(&app, "https://example.com/");
     let tab = open(&app, "https://github.com/a");
     engine.take_calls();
-    assert!(app.zap_in(&other, SITE).is_none());
-    assert!(app.zap_in(&tab, "example.com").is_none());
+    assert!(app.zap_in(&other, SITE, PickAim::Hide).is_none());
+    assert!(app.zap_in(&tab, "example.com", PickAim::Hide).is_none());
     let window = app
         .dispatch_action(Action::OpenWindow {
             kind: ardia_state::windows::WindowKind::Incognito,
@@ -186,16 +186,21 @@ fn only_the_boosted_site_in_an_ordinary_window_can_be_zapped() {
         .tab
         .expect("a tab");
     app.pump();
-    assert!(app.zap_in(&private, SITE).is_none());
+    assert!(app.zap_in(&private, SITE, PickAim::Hide).is_none());
     assert!(zap_calls(&engine).is_empty());
-    assert!(app.zap_in(&tab, SITE).is_some());
+    assert!(app.zap_in(&tab, SITE, PickAim::Hide).is_some());
 }
 
 #[test]
 fn every_script_posts_a_result_the_evaluator_accepts() {
     let name = session_name();
     assert_ne!(name, session_name());
-    for js in [start_js(&name, 0), next_js(&name, 5), stop_js(&name)] {
+    for js in [
+        start_js(&name, 0, PickAim::Hide),
+        start_js(&name, 0, PickAim::Style),
+        next_js(&name, 5),
+        stop_js(&name),
+    ] {
         assert!(crate::page_script::posts_its_result(&js), "{js}");
         assert!(crate::page_script::posts_only_strings(&js), "{js}");
     }

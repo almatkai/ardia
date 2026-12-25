@@ -17,7 +17,8 @@ pub const MAX_FONT_BYTES: usize = 128;
 pub const ADJUST_MIN: u16 = 50;
 pub const ADJUST_MAX: u16 = 150;
 pub const SATURATION_MAX: u16 = 200;
-pub const OPACITY_MIN: u16 = 10;
+pub const OPACITY_MIN: u16 = 0;
+pub const MAX_ELEMENTS: usize = 128;
 pub const SIZES: [u16; 5] = [85, 100, 115, 130, 150];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,7 +107,49 @@ impl Shade {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ElementStyle {
+    pub selector: String,
+    #[serde(skip_serializing_if = "Shade::is_plain")]
+    pub background: Shade,
+    #[serde(skip_serializing_if = "Shade::is_plain")]
+    pub text: Shade,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opacity: Option<u16>,
+}
+
+impl ElementStyle {
+    pub fn new(selector: &str) -> ElementStyle {
+        ElementStyle {
+            selector: selector.to_owned(),
+            ..ElementStyle::default()
+        }
+    }
+
+    pub fn is_plain(&self) -> bool {
+        self.background.tint.is_none() && self.text.tint.is_none() && self.opacity.is_none()
+    }
+
+    fn sanitized(self) -> ElementStyle {
+        let colored = |shade: Shade| {
+            let shade = shade.sanitized();
+            if shade.tint.is_some() {
+                shade
+            } else {
+                Shade::default()
+            }
+        };
+        ElementStyle {
+            background: colored(self.background),
+            text: colored(self.text),
+            opacity: self.opacity.map(|opacity| opacity.min(100)),
+            selector: self.selector,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Paint {
     pub tint: Option<Tint>,
     pub dark: bool,
@@ -115,6 +158,7 @@ pub struct Paint {
     pub accents: Option<Shade>,
     pub photos: Option<Shade>,
     pub opacity: Option<u16>,
+    pub elements: Vec<ElementStyle>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -140,6 +184,8 @@ pub struct Boost {
     pub size: u16,
     pub case: TextCase,
     pub zaps: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub elements: Vec<ElementStyle>,
     pub css: String,
     pub js: String,
     pub js_enabled: bool,
@@ -163,6 +209,7 @@ impl Default for Boost {
             size: 100,
             case: TextCase::None,
             zaps: Vec::new(),
+            elements: Vec::new(),
             css: String::new(),
             js: String::new(),
             js_enabled: false,
@@ -266,6 +313,21 @@ impl Boost {
             }
         }
         self.zaps = zaps;
+        let mut elements: Vec<ElementStyle> = Vec::new();
+        for element in std::mem::take(&mut self.elements) {
+            let element = element.sanitized();
+            let known = elements
+                .iter()
+                .any(|other| other.selector == element.selector);
+            if !element.is_plain()
+                && !known
+                && safe_selector(&element.selector)
+                && elements.len() < MAX_ELEMENTS
+            {
+                elements.push(element);
+            }
+        }
+        self.elements = elements;
         for code in [&mut self.css, &mut self.js] {
             if code.len() > MAX_CODE_BYTES {
                 code.clear();
@@ -287,6 +349,42 @@ impl Boost {
         let before = self.zaps.len();
         self.zaps.retain(|known| known != selector);
         before != self.zaps.len()
+    }
+
+    pub fn element(&self, selector: &str) -> Option<&ElementStyle> {
+        self.elements
+            .iter()
+            .find(|element| element.selector == selector)
+    }
+
+    pub fn has_room_for_element(&self) -> bool {
+        self.elements.len() < MAX_ELEMENTS
+    }
+
+    pub fn style_element(&mut self, selector: &str, change: impl FnOnce(&mut ElementStyle)) {
+        let at = self
+            .elements
+            .iter()
+            .position(|element| element.selector == selector);
+        let mut element = at.map_or_else(
+            || ElementStyle::new(selector),
+            |at| self.elements[at].clone(),
+        );
+        change(&mut element);
+        let element = element.sanitized();
+        match at {
+            Some(at) if element.is_plain() => {
+                self.elements.remove(at);
+            }
+            Some(at) => self.elements[at] = element,
+            None if !element.is_plain()
+                && safe_selector(selector)
+                && self.has_room_for_element() =>
+            {
+                self.elements.push(element);
+            }
+            None => {}
+        }
     }
 
     pub fn next_size(&self) -> u16 {
@@ -353,6 +451,7 @@ impl Boost {
             accents: self.accents.changed(),
             photos: self.photos.changed(),
             opacity: Some(self.opacity.clamp(OPACITY_MIN, 100)).filter(|opacity| *opacity < 100),
+            elements: self.clone().sanitized().elements,
         };
         Some(paint).filter(|paint| self.enabled && *paint != Paint::default())
     }

@@ -2,14 +2,15 @@ use ardia_state::boosts::{Boost, MAX_ZAPS};
 use gpui::{Context, MouseButton, SharedString, Window, div, prelude::*};
 
 use super::{BoostPanel, FONT_INSET, Surface};
+use crate::host::PickAim;
 use crate::primitives::a11y::{Accessible, Role};
 use crate::primitives::controls::tooltip;
 use crate::primitives::icons::{Icon, icon};
 use crate::primitives::tokens::{radius, type_size};
 use crate::scale::px;
 
-const ITEM: f32 = 28.0;
-const ITEMS_SHOWN: usize = 4;
+pub(super) const ITEM: f32 = 28.0;
+pub(super) const ITEMS_SHOWN: usize = 4;
 
 fn zap_label(count: usize) -> SharedString {
     if count == 0 {
@@ -26,26 +27,40 @@ impl BoostPanel {
     }
 
     fn toggle_zapping(&mut self, cx: &mut Context<Self>) {
-        if self.zapping() {
-            self.stop_zapping(cx);
-            return;
-        }
         let boost = self.boost();
-        if !boost.enabled || boost.zaps.len() >= MAX_ZAPS {
+        let room = boost.enabled && boost.zaps.len() < MAX_ZAPS;
+        self.toggle_picking(PickAim::Hide, room, cx);
+    }
+
+    pub(super) fn aiming(&self, aim: PickAim) -> bool {
+        self.zapping.as_ref().is_some_and(|(now, _)| *now == aim)
+    }
+
+    pub(super) fn toggle_picking(&mut self, aim: PickAim, room: bool, cx: &mut Context<Self>) {
+        let was = self.aiming(aim);
+        self.stop_zapping(cx);
+        if was || !room {
             return;
         }
-        let Some(mut session) = self.host.zap_elements(&self.page.tab, &self.site) else {
+        let Some(mut session) = self.host.pick_elements(&self.page.tab, &self.site, aim) else {
             return;
         };
-        self.zapping = Some(cx.spawn(async move |this, cx| {
+        let task = cx.spawn(async move |this, cx| {
             while let Some(selector) = session.next().await {
-                let kept = this.update(cx, |this, cx| this.zap(&selector, cx));
-                if !kept.unwrap_or_default() {
+                let more = this.update(cx, |this, cx| match aim {
+                    PickAim::Hide => this.zap(&selector, cx),
+                    PickAim::Style => {
+                        this.show_element(&selector, cx);
+                        false
+                    }
+                });
+                if !more.unwrap_or_default() {
                     break;
                 }
             }
             let _ = this.update(cx, |this, cx| this.stop_zapping(cx));
-        }));
+        });
+        self.zapping = Some((aim, task));
         cx.notify();
     }
 
@@ -68,7 +83,7 @@ impl BoostPanel {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let p = self.p;
-        let on = self.zapping();
+        let on = self.aiming(PickAim::Hide);
         let ink = if on {
             (p.on_accent, p.on_accent)
         } else {

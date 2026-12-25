@@ -61,11 +61,11 @@ post("result", "null");"#,
     )
 }
 
-fn paint_js(paint: Option<Paint>) -> String {
+fn paint_js(paint: Option<&Paint>) -> String {
     format!("({})({});", PAINTER.trim(), json!(paint))
 }
 
-pub fn live_paint_js(paint: Option<Paint>) -> String {
+pub fn live_paint_js(paint: Option<&Paint>) -> String {
     format!("{}\npost(\"result\", \"null\");", paint_js(paint))
 }
 
@@ -172,12 +172,12 @@ impl AppCoordinator {
             },
             run_at: RunAt::DocumentStart,
             world: World::Main,
-            code: vec![paint_js(Some(paint))],
+            code: vec![paint_js(Some(&paint))],
             runtime: true,
         };
         if self.keep_script(script) {
             self.site_assets_changed();
-            self.repaint_open_tabs(&matches, Some(paint));
+            self.repaint_open_tabs(&matches, Some(&paint));
         }
     }
 
@@ -254,7 +254,7 @@ impl AppCoordinator {
         });
     }
 
-    fn repaint_open_tabs(&self, matches: &[String], paint: Option<Paint>) {
+    fn repaint_open_tabs(&self, matches: &[String], paint: Option<&Paint>) {
         let js = live_paint_js(paint);
         for tab in shown_tabs(&self.store().snapshot(), matches) {
             let shown = self.evaluate_page(&tab, &js);

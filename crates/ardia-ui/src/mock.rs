@@ -309,6 +309,7 @@ pub struct SuggestionAsk {
 pub struct ZapAsk {
     pub tab: TabId,
     pub site: String,
+    pub aim: crate::host::PickAim,
     pub picks: futures::channel::mpsc::UnboundedSender<String>,
     pub stopped: futures::channel::oneshot::Receiver<()>,
 }
@@ -1473,12 +1474,18 @@ impl UiHost for MockUiHost {
         self.recorded.lock().site_scripts.remove(id);
     }
 
-    fn zap_elements(&self, tab: &TabId, site: &str) -> Option<crate::host::ZapSession> {
+    fn pick_elements(
+        &self,
+        tab: &TabId,
+        site: &str,
+        aim: crate::host::PickAim,
+    ) -> Option<crate::host::ZapSession> {
         let (picks, picked) = futures::channel::mpsc::unbounded();
         let (stop, stopped) = futures::channel::oneshot::channel();
         self.recorded.lock().zaps.push(ZapAsk {
             tab: tab.clone(),
             site: site.to_owned(),
+            aim,
             picks,
             stopped,
         });
