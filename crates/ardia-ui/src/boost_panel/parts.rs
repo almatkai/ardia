@@ -71,11 +71,15 @@ impl Part {
 }
 
 impl BoostPanel {
-    fn swatch(&self, part: Part, glyph: Icon, boost: &Boost) -> gpui::Div {
+    pub(super) fn swatch(
+        &self,
+        glyph: Icon,
+        tint: Option<Tint>,
+        plain: bool,
+        selected: bool,
+    ) -> gpui::Div {
         let p = self.p;
-        let plain = part.shade(boost).is_none_or(Shade::is_plain);
-        let selected = self.part == part;
-        let color = part.tint(boost).map(|tint| {
+        let color = tint.map(|tint| {
             let (x, y) = pad_point(Some(tint));
             pad_color(x, y, PAD_LIGHTNESS).to_rgba()
         });
@@ -121,39 +125,66 @@ impl BoostPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = self.p;
         let mut tabs = Vec::new();
         for (part, id, label, glyph) in Part::EVERY {
             let selected = self.part == part;
-            let bare = Surface {
-                hover: gpui::transparent_black(),
-                pressed: gpui::transparent_black(),
-                ..self.clear_fill()
-            };
-            let label = crate::i18n::t(label);
-            tabs.push(
-                self.pressable(id, label, bare, window, cx, move |this, _, cx| {
+            let plain = part.shade(boost).is_none_or(Shade::is_plain);
+            let swatch = self.swatch(glyph, part.tint(boost), plain, selected);
+            tabs.push(self.swatch_tab(
+                id,
+                label,
+                selected,
+                swatch,
+                window,
+                cx,
+                move |this, _, cx| {
                     this.part = part;
                     cx.notify();
-                })
-                .a11y_toggled(selected)
-                .flex_1()
-                .min_w_0()
-                .flex_col()
-                .gap(px(RING + 4.0))
-                .pt(px(RING))
-                .child(self.swatch(part, glyph, boost))
-                .child(
-                    div()
-                        .whitespace_nowrap()
-                        .text_size(px(type_size::caption()))
-                        .line_height(px(line_height::caption()))
-                        .text_color(if selected { p.text } else { p.text_secondary })
-                        .when(selected, |this| this.font_weight(FontWeight::MEDIUM))
-                        .child(label),
-                ),
-            );
+                },
+            ));
         }
+        self.swatch_row(tabs)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn swatch_tab(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        selected: bool,
+        swatch: gpui::Div,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let p = self.p;
+        let bare = Surface {
+            hover: gpui::transparent_black(),
+            pressed: gpui::transparent_black(),
+            ..self.clear_fill()
+        };
+        let label = crate::i18n::t(label);
+        self.pressable(id, label, bare, window, cx, press)
+            .a11y_toggled(selected)
+            .flex_1()
+            .min_w_0()
+            .flex_col()
+            .gap(px(RING + 4.0))
+            .pt(px(RING))
+            .child(swatch)
+            .child(
+                div()
+                    .whitespace_nowrap()
+                    .text_size(px(type_size::caption()))
+                    .line_height(px(line_height::caption()))
+                    .text_color(if selected { p.text } else { p.text_secondary })
+                    .when(selected, |this| this.font_weight(FontWeight::MEDIUM))
+                    .child(label),
+            )
+            .into_any_element()
+    }
+
+    pub(super) fn swatch_row(&self, tabs: Vec<AnyElement>) -> AnyElement {
         div()
             .id("boost-parts")
             .debug_selector(|| "boost-parts".into())

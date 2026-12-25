@@ -158,7 +158,7 @@ fn boosts_are_read_back_and_injected_when_the_browser_starts() {
 fn the_live_update_posts_a_result_the_evaluator_accepts() {
     for js in [
         live_js("boost-s-x", "a{content:\"</style>\"}"),
-        live_paint_js(dark().paint()),
+        live_paint_js(dark().paint().as_ref()),
         live_paint_js(None),
     ] {
         assert!(crate::page_script::posts_its_result(&js));
