@@ -49,7 +49,8 @@ const toggles = [
   ["YouTube Music, older bar", "https://music.youtube.com/", "ytmusic-player-bar ytmusic-like-button-renderer #button-shape-like button", pressable()],
   ["Spotify", "https://open.spotify.com/", "[data-testid='now-playing-bar'] button[data-testid='add-button']", pressable("aria-checked")],
   ["SoundCloud", "https://soundcloud.com/discover", ".playbackSoundBadge__like", new Node({}, { onClick: flipsClass("sc-button-selected") })],
-  ["Tidal", "https://listen.tidal.com/", "#footerPlayer .favorite-button", pressable("aria-checked")],
+  ["Tidal", "https://tidal.com/album/1", "#footerPlayer button[data-test='footer-favorite-button']", pressable("aria-checked")],
+  ["Tidal, older player", "https://listen.tidal.com/", "#footerPlayer .favorite-button", pressable("aria-checked")],
   ["Pandora", "https://www.pandora.com/", ".ThumbsUpButton", pressable("aria-checked")],
   ["Apple Music", "https://music.apple.com/us/home", `.favorite-badge ${FAVOURITE}`, new Node({}, { onClick: flipsClass("is-favorited") })],
 ];
@@ -116,8 +117,8 @@ test("Jellyfin and Navidrome are found by their player on any address", () => {
   assert.deepEqual(jellyfin(), { liked: true });
 
   const navidrome = (d) => {
-    const el = new Node({}, { inside: { path: [new Node({ d })] } });
-    return page("http://192.168.1.4:4533/app/", { ".react-jinke-music-player-main": [new Node()], ".react-jinke-music-player-main .player-content > button": [el] });
+    const [save, el] = ["M7 19V13H17V19H19V7.8284", d].map((shape) => new Node({}, { inside: { path: [new Node({ d: shape })] } }));
+    return page("http://192.168.1.4:4533/app/", { ".react-jinke-music-player-main": [new Node()], ".react-jinke-music-player-main .player-content button": [save, el] });
   };
   assert.deepEqual(navidrome("M12 21.35l-1.45-1.32C5.4 15.36")(), { liked: true });
   assert.deepEqual(navidrome("M16.5 3c-1.74 0-3.41.81-4.5 2.09")(), { liked: false });

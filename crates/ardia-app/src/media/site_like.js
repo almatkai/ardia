@@ -71,10 +71,12 @@
   const HEART_FILLED = "M12 21.35l";
   const HEART_OUTLINE = "M16.5 3c";
   const navidrome = () => {
-    const el = first(".react-jinke-music-player-main .player-content > button");
-    const shape = el?.querySelector("path")?.getAttribute("d") || "";
-    if (shape.startsWith(HEART_FILLED)) return { el, liked: true };
-    return shape.startsWith(HEART_OUTLINE) ? { el, liked: false } : null;
+    for (const el of all(".react-jinke-music-player-main .player-content button")) {
+      const shape = el.querySelector("path")?.getAttribute("d") || "";
+      if (shape.startsWith(HEART_FILLED)) return { el, liked: true };
+      if (shape.startsWith(HEART_OUTLINE)) return { el, liked: false };
+    }
+    return null;
   };
 
   const jellyfin = () => {
@@ -102,7 +104,7 @@
     [() => on(/^open\.spotify\.com$/), () => toggle(first("[data-testid='now-playing-bar'] button[data-testid='add-button']"))],
     [() => on(/(^|\.)soundcloud\.com$/), () => classed(first(".playbackSoundBadge__like", ".playControls .sc-button-like"), "sc-button-selected")],
     [() => on(/(^|\.)deezer\.com$/), deezer],
-    [() => on(/(^|\.)tidal\.com$/), () => toggle(first("#footerPlayer .favorite-button"))],
+    [() => on(/(^|\.)tidal\.com$/), () => toggle(first("#footerPlayer button[data-test='footer-favorite-button']", "#footerPlayer .favorite-button"))],
     [() => on(/(^|\.)pandora\.com$/), () => toggle(first(".ThumbsUpButton"))],
     [() => on(/(^|\.)music\.apple\.com$/), apple],
     [() => on(/(^|\.)vk\.(com|ru)$/), () => labelled(first(".audio_page_player", ".top_audio_player", "[class*='AudioPlayer']"))],

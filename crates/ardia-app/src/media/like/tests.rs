@@ -2,20 +2,23 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use ardia_engine::EngineEvent;
 use ardia_engine::mock::MockCall;
+use ardia_engine::{EngineError, EngineEvent};
 use ardia_state::TabId;
 use ardia_ui::{HostCommand, UiHost as _};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
-use super::{LOOK_EVERY, MOST_UNSUPPORTED, SETTLE, call};
+use super::{LOOK_AGAIN, LOOK_EVERY, MOST_UNSUPPORTED, SETTLE, call};
 use crate::tab_lifecycle::tests::World;
 
 #[derive(Clone, Copy, Debug)]
 enum Site {
     Unsupported,
     WithoutButton,
+    Stalled,
+    Reloaded,
+    StallsWhenPressed,
     Button { liked: bool, obeys: bool },
 }
 
@@ -42,6 +45,14 @@ impl Fixture {
                 let value = match &mut *site {
                     Site::Unsupported => Value::Null,
                     Site::WithoutButton => json!({"liked": null}),
+                    Site::Stalled => return Err(EngineError::failed("timed out")),
+                    Site::Reloaded => return Err(EngineError::failed("cannot find context")),
+                    Site::StallsWhenPressed => {
+                        if params["expression"] == call(Some(true)) {
+                            *site = Site::Stalled;
+                        }
+                        json!({"liked": false})
+                    }
                     Site::Button { liked, obeys } => {
                         let answer = json!({"liked": *liked});
                         for want in [true, false] {
@@ -171,7 +182,7 @@ fn a_like_the_site_refuses_goes_back_and_shows_its_page() {
     fixture.advance(SETTLE[0]);
     assert!(!fixture.active(tab), "a slow site gets a second look first");
     fixture.advance(SETTLE[1]);
-    assert_ne!(app.media_liked(tab), Some(true));
+    assert_eq!(app.media_liked(tab), Some(false));
     assert!(fixture.active(tab), "the site's own sign-in or menu shows");
     assert_eq!(fixture.evaluated(Some(true)), 1, "it is pressed only once");
 }
@@ -276,4 +287,109 @@ fn a_page_that_ends_takes_its_heart_with_it() {
     fixture.pump();
     assert_eq!(app.media_liked(tab), None);
     assert!(app.bridge.lock().media.likes.watches.is_empty());
+}
+
+#[test]
+fn a_page_that_stalls_after_a_press_never_loses_the_heart() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    for comes_back in [true, false] {
+        let fixture = Fixture::new(1, Site::StallsWhenPressed);
+        let app = &fixture.world.app;
+        let tab = &fixture.world.hidden[0];
+        fixture.playing(tab, "Song");
+        fixture.press(tab);
+        fixture.pump();
+        for wait in &SETTLE[..2] {
+            fixture.advance(*wait);
+            assert_eq!(app.media_liked(tab), Some(true), "no answer is no refusal");
+            assert!(!fixture.active(tab));
+        }
+        if comes_back {
+            *fixture.site.lock() = Site::Button {
+                liked: false,
+                obeys: false,
+            };
+        }
+        for wait in &SETTLE[2..] {
+            fixture.advance(*wait);
+        }
+        assert_eq!(app.media_liked(tab), Some(false));
+        assert!(fixture.active(tab), "an unconfirmed like shows its page");
+        assert_eq!(fixture.evaluated(Some(true)), 1);
+    }
+}
+
+#[test]
+fn a_press_that_never_reached_the_page_is_pressed_again() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let taking = Site::Button {
+        liked: false,
+        obeys: true,
+    };
+    let fixture = Fixture::new(1, taking);
+    let app = &fixture.world.app;
+    let tab = &fixture.world.hidden[0];
+    fixture.playing(tab, "Song");
+    *fixture.site.lock() = Site::Reloaded;
+    fixture.press(tab);
+    fixture.pump();
+    *fixture.site.lock() = taking;
+    fixture.advance(SETTLE[0]);
+    fixture.advance(SETTLE[1]);
+    assert_eq!(app.media_liked(tab), Some(true));
+    assert!(matches!(
+        *fixture.site.lock(),
+        Site::Button { liked: true, .. }
+    ));
+    assert!(!fixture.active(tab));
+}
+
+#[test]
+fn a_page_that_misses_a_look_is_asked_again_soon() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let fixture = Fixture::new(1, Site::Stalled);
+    let app = &fixture.world.app;
+    let tab = &fixture.world.hidden[0];
+    fixture.playing(tab, "Song");
+    assert_eq!(app.media_liked(tab), None);
+    fixture.advance(LOOK_AGAIN[0]);
+    *fixture.site.lock() = Site::WithoutButton;
+    fixture.advance(LOOK_AGAIN[1]);
+    *fixture.site.lock() = Site::Button {
+        liked: true,
+        obeys: true,
+    };
+    fixture.advance(LOOK_AGAIN[2]);
+    assert_eq!(app.media_liked(tab), Some(true));
+    let looks = fixture.evaluated(None);
+    fixture.advance(LOOK_AGAIN[2]);
+    assert_eq!(fixture.evaluated(None), looks, "an answered page rests");
+}
+
+#[test]
+fn a_player_that_comes_back_shows_its_heart_at_once_for_the_same_track() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let fixture = Fixture::new(
+        1,
+        Site::Button {
+            liked: true,
+            obeys: true,
+        },
+    );
+    let app = &fixture.world.app;
+    let tab = &fixture.world.hidden[0];
+    let window = app.window_of(tab).unwrap();
+    let show = |visible: bool| {
+        app.note_visualizer_visibility(&window, visible);
+        fixture.pump();
+    };
+    fixture.playing(tab, "Song");
+    show(false);
+    *fixture.site.lock() = Site::Stalled;
+    show(true);
+    assert_eq!(app.media_liked(tab), Some(true), "the page is still waking");
+    show(false);
+    fixture.playing(tab, "Next song");
+    show(true);
+    assert_eq!(app.media_liked(tab), None, "another track is not known yet");
 }
