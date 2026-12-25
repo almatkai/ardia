@@ -1558,7 +1558,9 @@ pub fn step_shared_motion(c: &Chrome, position: f32) {
     let key = motion_key(c.window.id.as_str(), profile, true);
     let pinnable = shown_players(c, profile)
         .first()
-        .is_none_or(|(tab, _, session)| !shows_time_left(c, tab, session));
+        .is_none_or(|(tab, _, session)| {
+            !shows_time_left(c, tab, session) && !track_wave::shown(c, tab, session)
+        });
     stepped(&key, &key, crate::sidebar::motion_clock::now(), pinnable);
 }
 
@@ -1624,8 +1626,7 @@ fn card(
     });
     let show_time_left = shows_time_left(c, &tab_id, &session);
     let wave = track_wave::shown(c, &tab_id, &session);
-    let trailing_time = show_time_left && !wave;
-    let step = stepped(key, &motion_key, now, !show_time_left);
+    let step = stepped(key, &motion_key, now, !show_time_left && !wave);
     let top = top_row(wave, step.p);
     let r = reveal(step.p, step.pin);
     let settled = visible && step.expanded && step.slot_expanded;
@@ -1653,12 +1654,8 @@ fn card(
     let close_host = Arc::clone(c.host);
     let close_tab = tab_id.clone();
     let button_slot = BUTTON + close_corner_inset() - TRAILING_INSET;
-    let title_slot = if wave && show_time_left {
-        button_slot * ramp(step.p, 0.0, 0.5)
-    } else {
-        button_slot
-    };
-    let room = if trailing_time {
+    let title_slot = button_slot * if wave { ramp(step.p, 0.0, 0.5) } else { 1.0 };
+    let room = if show_time_left {
         div()
             .px(px(space::XS))
             .child(tabular_label(
@@ -1784,7 +1781,7 @@ fn card(
                     )
                 }),
         )
-        .when(r.trailing > 0.0 && !(wave && show_time_left), |this| {
+        .when(r.trailing > 0.0 && !wave, |this| {
             this.child(
                 div()
                     .id(gpui::SharedString::from(format!("{key}:trailing")))
@@ -1807,7 +1804,7 @@ fn card(
                         let enabled = visible && (step.pinned || !settled);
                         if call {
                             this.child(mute_button(c, key, "call-mute", &tab, true, enabled))
-                        } else if trailing_time {
+                        } else if show_time_left {
                             this.child(time_left(c, key, &tab_id, &session, enabled))
                         } else {
                             this.child(play_button(c, key, &tab_id, playing, false, enabled, None))
