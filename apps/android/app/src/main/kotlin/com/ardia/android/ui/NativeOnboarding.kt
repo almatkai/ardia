@@ -581,8 +581,8 @@ private fun ColumnScope.DefaultBrowser(advance: () -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(Corners.top(OnboardingLayout.browserSheetRadius))
-            .background(scheme.surfaceContainerLow)
+            .padding(horizontal = Bar.inset)
+            .glassPlate(Corners.of(OnboardingLayout.browserSheetRadius))
             .padding(top = OnboardingLayout.browserSheetTop, bottom = OnboardingLayout.browserSheetBottom),
     ) {
         Column(

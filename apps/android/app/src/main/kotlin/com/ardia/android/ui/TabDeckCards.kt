@@ -1,5 +1,6 @@
 package com.ardia.android.ui
 
+import com.ardia.android.glass.glassFade
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -196,14 +197,15 @@ private fun DeckCard(
     }
     val title = tab.title.ifBlank { shownHost(tab.url).ifBlank { "Untitled Tab" } }
     val tone = parseTone(tab.themeColor)?.let { Color(it) }
+    val headerFade = with(density) { DeckGeometry.HEADER.dp.toPx() }
     val header = (DeckGeometry.HEADER + DeckGeometry.HEADER_GAP).dp
     Column(
         Modifier
             .offset { IntOffset(left().roundToInt(), (g.cardTop + lift.value - away * sweep()).roundToInt() - header.roundToPx()) }
-            .graphicsLayer { alpha = if (hidden) 0f else (1f + lift.value / (away * 0.8f)).coerceIn(0f, 1f) },
+            .graphicsLayer { alpha = if (hidden) 0f else 1f },
         verticalArrangement = Arrangement.spacedBy(DeckGeometry.HEADER_GAP.dp),
     ) {
-        DeckHeader(browser, tab, title, cardWidth, menu, { menu = it && !exiting }, groups, onNewGroup, close)
+        DeckHeader(browser, tab, title, cardWidth, { (1f + (lift.value - away * sweep()) / headerFade).coerceIn(0f, 1f) }, menu, { menu = it && !exiting }, groups, onNewGroup, close)
         Box(
             Modifier
                 .size(cardWidth, cardHeight)
@@ -272,6 +274,7 @@ private fun DeckHeader(
     tab: Tab,
     title: String,
     width: Dp,
+    shown: () -> Float,
     menu: Boolean,
     onMenu: (Boolean) -> Unit,
     groups: List<TabGroup>,
@@ -280,7 +283,7 @@ private fun DeckHeader(
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.width(width).height(DeckGeometry.HEADER.dp).padding(start = 4.dp),
+        Modifier.width(width).height(DeckGeometry.HEADER.dp).glassFade(shown).padding(start = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

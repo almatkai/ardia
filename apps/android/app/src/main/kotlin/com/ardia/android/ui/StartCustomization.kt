@@ -1,8 +1,8 @@
 package com.ardia.android.ui
 
+import com.ardia.android.glass.glassPlate
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,7 +44,6 @@ import com.ardia.design.ArdiaSymbols
 import com.ardia.design.ColorSwatch
 import com.ardia.design.Corners
 import com.ardia.design.ProfileLook
-import com.ardia.design.Radius
 import com.ardia.design.Spacing
 import com.ardia.mobile.BookmarkKind
 import com.ardia.mobile.TabOrigin
@@ -241,8 +239,7 @@ private fun ShelfTile(link: StartLink, plate: Color, ink: Color, onOpen: () -> U
     Column(
         Modifier
             .width(StartShelfLayout.tileWidth)
-            .clip(Corners.tile)
-            .background(plate)
+            .glassPlate(Corners.tile, plate)
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(Spacing.small),
         verticalArrangement = Arrangement.spacedBy(Spacing.tight),
@@ -257,8 +254,7 @@ private fun ShelfTile(link: StartLink, plate: Color, ink: Color, onOpen: () -> U
 fun StartCustomizeButton(plate: Color, ink: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
         modifier
-            .clip(Corners.pill)
-            .background(plate)
+            .glassPlate(Corners.pill, plate)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Customize Start Page" }
             .padding(horizontal = Spacing.small, vertical = Spacing.tight),

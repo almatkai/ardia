@@ -1,5 +1,6 @@
 package com.ardia.android.ui
 
+import com.ardia.android.theme.GlassInk
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -90,6 +91,7 @@ fun StartScreen(browser: Browser, searchProgress: State<Float>) {
         }
     }
     val useBackdrop = !incognito && backdropLook != null
+    val soft = !incognito && !useBackdrop
     val gradientOf = { look: ProfileLook, theme: StoredTheme? ->
         when {
             useBackdrop -> startGradient(look, dark, false)
@@ -119,15 +121,22 @@ fun StartScreen(browser: Browser, searchProgress: State<Float>) {
         val pager = key(shownSpace?.loginsOwner) { rememberPagerState(initialPage = spaces.indexOfFirst { it.syncId == shownSpace?.syncId }.coerceAtLeast(0)) { spaces.size } }
         val currentSpace = if (paged) spaces.getOrNull(pager.currentPage) else shownSpace
         val stops = gradientOf(lookOf(currentSpace), themeOf(currentSpace))
-        Box(Modifier.fillMaxSize().glassSource(LocalGlassBackdrop.current)) {
-            if (paged) {
-                key(pager) { SpacePager(browser, spaces, shownSpace, pager, searching, themeOf) { gradientOf(lookOf(it), themeOf(it)) } }
+        val ground: @Composable (ViewProfile?) -> Unit = { space ->
+            if (soft) {
+                ClassicDeckBackdrop(lookOf(space), dark, themeOf(space), Modifier.fillMaxSize())
             } else {
-                StartBackdrop(stops, themeOf(currentSpace), Modifier.fillMaxSize())
+                StartGradient(gradientOf(lookOf(space), themeOf(space)), Modifier.fillMaxSize())
             }
         }
-        val plate = startPlate(stops, dark, incognito)
-        val ink = startInk(dark, incognito)
+        Box(Modifier.fillMaxSize().glassSource(LocalGlassBackdrop.current)) {
+            if (paged) {
+                key(pager) { SpacePager(browser, spaces, shownSpace, pager, searching) { ground(it) } }
+            } else {
+                ground(currentSpace)
+            }
+        }
+        val plate = if (soft) GlassInk.plate(dark) else startPlate(stops, dark, incognito)
+        val ink = if (soft) GlassInk.ink(dark) else startInk(dark, incognito)
         val obscured = searching || spacesOpen || airTrafficOpen
         val shelfMax = maxHeight * SHELF_SHARE
         Column(
@@ -182,8 +191,7 @@ private fun SpacePager(
     shownSpace: ViewProfile?,
     pager: PagerState,
     searching: Boolean,
-    themeOf: (ViewProfile) -> StoredTheme?,
-    gradientOf: (ViewProfile) -> List<Color>,
+    ground: @Composable (ViewProfile) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -224,16 +232,12 @@ private fun SpacePager(
         userScrollEnabled = !searching,
         beyondViewportPageCount = 1,
     ) { page ->
-        StartBackdrop(gradientOf(spaces[page]), themeOf(spaces[page]), Modifier.fillMaxSize())
+        ground(spaces[page])
     }
 }
 
 @Composable
-private fun StartBackdrop(stops: List<Color>, theme: StoredTheme?, modifier: Modifier) {
-    if (theme != null) {
-        ThemeDrawingBackdrop(theme, modifier)
-        return
-    }
+private fun StartGradient(stops: List<Color>, modifier: Modifier) {
     Box(
         modifier.drawWithCache {
             val brush = startGradientBrush(stops, size)
