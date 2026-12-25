@@ -65,7 +65,17 @@ data class VideoClock(
     val popOut: Boolean = false,
     val title: String = "",
     val aspect: Double = 0.0,
-)
+    val ended: Boolean = false,
+    val waiting: Boolean = false,
+    val buffered: Double = 0.0,
+    val captions: Int = CAPTIONS_NONE,
+) {
+    companion object {
+        const val CAPTIONS_NONE = 0
+        const val CAPTIONS_OFF = 1
+        const val CAPTIONS_ON = 2
+    }
+}
 
 interface FullscreenPlayback {
     fun clock(): VideoClock?
@@ -79,6 +89,8 @@ interface FullscreenPlayback {
     fun pause(): Boolean = false
 
     fun setRate(rate: Double): Boolean = false
+
+    fun setCaptions(on: Boolean): Boolean = false
 }
 
 class FullscreenVideo internal constructor(val view: View, val playback: FullscreenPlayback? = null, private val onExit: () -> Unit) {

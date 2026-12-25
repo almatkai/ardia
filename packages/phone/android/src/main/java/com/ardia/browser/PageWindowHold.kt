@@ -23,4 +23,6 @@ internal class PageMediaFullscreenPlayback(private val media: PageMedia, private
     override fun pause(): Boolean = media.fullscreenCommand("pause", null)
 
     override fun setRate(rate: Double): Boolean = media.fullscreenCommand("rate", rate)
+
+    override fun setCaptions(on: Boolean): Boolean = media.fullscreenCommand("captions", if (on) 1.0 else 0.0)
 }

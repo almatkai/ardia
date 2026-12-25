@@ -336,6 +336,8 @@ These are read only when `ArdiaTestBuild` is YES (the Debug configuration). Rele
 
 - Android's glass bottom bar has no iPhone counterpart: swiping between profiles and spaces, spaces and profiles made on
   the phone, the tabs panel over the page, and the create menu on a held plus. Settings → Tabs also has no choice of tab order.
+- Android draws its own player over page videos that use the browser's default controls, inline and in full screen. iPhone
+  keeps the system player.
 - Pairing with a real Mac end to end, the QR scanner and Face ID on a device, and widgets placed on a real Home Screen
   have not been tested on hardware. Only the simulator and unit tests cover them.
 - Whether a reinstalled Expo build reads sync state that the native app has advanced (`chainSeen`, applied ranges) is

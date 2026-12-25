@@ -349,6 +349,7 @@
     ["play", "playing", "pause", "ended", "emptied", "error", "seeking", "durationchange", "loadedmetadata", "volumechange", "ratechange", "seeked", "resize", "enterpictureinpicture", "leavepictureinpicture", "webkitpresentationmodechanged", "webkitbeginfullscreen", "webkitendfullscreen"].forEach((name) => element.addEventListener(name, changed, { passive: true }));
     return null;
   };
+  ["waiting", "progress", "canplay"].forEach((name) => document.addEventListener(name, (event) => { if (event.target === document.fullscreenElement) schedule(); }, { capture: true, passive: true }));
   ["play", "playing", "volumechange", "loadedmetadata", "webkitbeginfullscreen", "webkitendfullscreen"].forEach((name) => document.addEventListener(name, (event) => {
     const target = event.target;
     if (!(target instanceof Media) || wired.has(target)) return;
@@ -441,8 +442,8 @@
     const fullscreenOnly = typeof name === "string" && name.startsWith("fullscreen:");
     if (fullscreenOnly) name = name.slice(11);
     noteNativeClock(clock);
-    const element = ["play", "pause", "skip", "seek", "rate"].includes(name) && generationOf(stamp) > 0 ? controls.resolve(stamp, name === "play") : pick();
-    if (fullscreenOnly && (!["play", "pause", "skip", "seek", "rate"].includes(name) || !generationOf(stamp) || !(element instanceof HTMLVideoElement) || !controls.attached(element) || element !== controls.fullscreen())) return false;
+    const element = ["play", "pause", "skip", "seek", "rate", "captions"].includes(name) && generationOf(stamp) > 0 ? controls.resolve(stamp, name === "play") : pick();
+    if (fullscreenOnly && (!["play", "pause", "skip", "seek", "rate", "captions"].includes(name) || !generationOf(stamp) || !(element instanceof HTMLVideoElement) || !controls.attached(element) || element !== controls.fullscreen())) return false;
     if (controls.handles(name)) return controls.command(element, name, stamp, request, deadline);
     switch (name) {
       case "leave": {
@@ -561,6 +562,7 @@
       }
       case "seek":
       case "rate":
+      case "captions":
         if (otherPlayback(element, stamp) || !controls.adjust(element, name, seconds)) return false;
         schedule();
         return true;
