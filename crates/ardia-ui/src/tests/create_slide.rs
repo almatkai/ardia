@@ -551,6 +551,30 @@ fn first_space_cannot_be_dismissed_without_a_name(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn first_space_is_asked_for_again_after_quitting_before_naming_it(cx: &mut TestAppContext) {
+    use crate::UiHost;
+    let _clock = SteppedClock::start();
+    let browser = Browser::open_with(cx, |host| host.save_first_space_pending(true));
+    tick(&browser, cx, 800);
+    assert!(browser.bounds(cx, "create-profile").is_some());
+    assert!(browser.bounds(cx, "create-cancel").is_none());
+    browser.typed(cx, "Home");
+    browser.keys(cx, "enter");
+    tick(&browser, cx, 800);
+    assert!(browser.bounds(cx, "create-profile").is_none());
+    assert_eq!(browser.state().profile_order.len(), 1);
+    assert!(!browser.host.first_space_pending());
+}
+
+#[gpui::test]
+fn first_space_is_not_asked_for_on_its_own_when_nothing_waits(cx: &mut TestAppContext) {
+    let _clock = SteppedClock::start();
+    let browser = Browser::open(cx);
+    tick(&browser, cx, 800);
+    assert!(browser.bounds(cx, "create-profile").is_none());
+}
+
+#[gpui::test]
 fn first_space_is_not_offered_once_the_starter_is_named(cx: &mut TestAppContext) {
     let _clock = SteppedClock::start();
     let browser = Browser::open(cx);

@@ -304,7 +304,11 @@ fn settle_page_focus(browser: &Browser, cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn option_typed_characters_open_the_omnibar_on_an_extensions_new_tab_page(cx: &mut TestAppContext) {
-    for (key, typed) in [("k", "˚"), ("2", "€"), ("l", "@"), ("5", "[")] {
+    let digits_switch_spaces = cfg!(not(target_os = "macos"));
+    for (key, typed) in [("k", "˚"), ("2", "€"), ("l", "@"), ("5", "[")]
+        .into_iter()
+        .filter(|(key, _)| !(digits_switch_spaces && matches!(*key, "2" | "5")))
+    {
         let browser = extension_page(cx, Layout::Vertical);
         cx.dispatch_keystroke(
             browser.handle.into(),

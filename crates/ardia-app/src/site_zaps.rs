@@ -3,7 +3,7 @@ use std::time::Duration;
 use ardia_engine::TabCommand;
 use ardia_state::boosts::{covers, zaps};
 use ardia_state::{BrowserState, TabId};
-use ardia_ui::host::ZapSession;
+use ardia_ui::host::{PickAim, ZapSession};
 use ardia_webkit::page::EVALUATE_TIMEOUT_MS;
 use futures::channel::{mpsc, oneshot};
 use futures::future::{Either, LocalBoxFuture, select};
@@ -27,10 +27,11 @@ else zap.next({wait_ms}).then((reply) => post("result", JSON.stringify(reply)));
     )
 }
 
-pub fn start_js(name: &str, wait_ms: u32) -> String {
+pub fn start_js(name: &str, wait_ms: u32, aim: PickAim) -> String {
     format!(
-        "{PICKER}\ninstallZapPicker({name});\n{next}",
+        "{PICKER}\ninstallZapPicker({name}, {styling});\n{next}",
         name = json!(name),
+        styling = aim == PickAim::Style,
         next = next_js(name, wait_ms),
     )
 }
@@ -52,18 +53,21 @@ pub fn zappable(state: &BrowserState, tab: &TabId, site: &str) -> bool {
 }
 
 impl AppCoordinator {
-    pub(crate) fn zap_in(&self, tab: &TabId, site: &str) -> Option<ZapSession> {
+    pub(crate) fn zap_in(&self, tab: &TabId, site: &str, aim: PickAim) -> Option<ZapSession> {
         if !zappable(&self.store().snapshot(), tab, site) {
             return None;
         }
         let name = session_name();
-        let first = self.ask_zap_picker(tab, |wait| start_js(&name, wait))?;
+        let first = self.ask_zap_picker(tab, |wait| start_js(&name, wait, aim))?;
         if let Some(engine) = self.engine()
             && let Some(page) = self.engine_tab(tab)
         {
             let _ = engine.tab_command(page, TabCommand::Focus);
         }
-        ardia_telemetry::counts::count("boost_zap_starts");
+        ardia_telemetry::counts::count(match aim {
+            PickAim::Hide => "boost_zap_starts",
+            PickAim::Style => "boost_element_pick_starts",
+        });
         let (picked, picks) = mpsc::unbounded();
         let (stop, stopped) = oneshot::channel();
         let me = self.weak();

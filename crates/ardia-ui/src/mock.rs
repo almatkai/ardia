@@ -321,6 +321,7 @@ pub struct SuggestionAsk {
 pub struct ZapAsk {
     pub tab: TabId,
     pub site: String,
+    pub aim: crate::host::PickAim,
     pub picks: futures::channel::mpsc::UnboundedSender<String>,
     pub stopped: futures::channel::oneshot::Receiver<()>,
 }
@@ -380,6 +381,7 @@ struct Recorded {
     calls: Vec<HostCall>,
     #[cfg(any(test, feature = "preview"))]
     onboarding_record: Option<crate::host::OnboardingRecord>,
+    first_space_pending: bool,
     #[cfg(test)]
     new_tab_hooks: new_tab::NewTabHooks,
     report: Option<Arc<crate::report::state::ReportView>>,
@@ -1384,12 +1386,18 @@ impl UiHost for MockUiHost {
         self.recorded.lock().site_scripts.remove(id);
     }
 
-    fn zap_elements(&self, tab: &TabId, site: &str) -> Option<crate::host::ZapSession> {
+    fn pick_elements(
+        &self,
+        tab: &TabId,
+        site: &str,
+        aim: crate::host::PickAim,
+    ) -> Option<crate::host::ZapSession> {
         let (picks, picked) = futures::channel::mpsc::unbounded();
         let (stop, stopped) = futures::channel::oneshot::channel();
         self.recorded.lock().zaps.push(ZapAsk {
             tab: tab.clone(),
             site: site.to_owned(),
+            aim,
             picks,
             stopped,
         });
@@ -3021,6 +3029,14 @@ impl UiHost for MockUiHost {
     #[cfg(any(test, feature = "preview"))]
     fn onboarding_record(&self) -> Option<crate::host::OnboardingRecord> {
         self.recorded.lock().onboarding_record.clone()
+    }
+
+    fn first_space_pending(&self) -> bool {
+        self.recorded.lock().first_space_pending
+    }
+
+    fn save_first_space_pending(&self, pending: bool) {
+        self.recorded.lock().first_space_pending = pending;
     }
 
     fn save_onboarding(&self, record: crate::host::OnboardingRecord) {

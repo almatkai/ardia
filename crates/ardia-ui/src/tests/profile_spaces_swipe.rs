@@ -223,12 +223,17 @@ fn explicit_profile_commands_and_custom_shortcuts_keep_their_target(cx: &mut Tes
     assert_eq!(profile_of(&s.browser), s.c);
     assert!(crate::sidebar::pager::paging(s.browser.window.as_str()));
     switch(&s.browser, cx, &s.a);
+    let control = if ardia_state::shortcuts::Platform::current().is_mac() {
+        "control"
+    } else {
+        "command"
+    };
     s.browser.act(
         cx,
         Action::UpdateSettings {
             patch: SettingsPatch::new().set(
                 "shortcuts",
-                serde_json::json!({id: ["2", "control", "shift"]}),
+                serde_json::json!({id: ["2", control, "shift"]}),
             ),
             from_sync: false,
         },

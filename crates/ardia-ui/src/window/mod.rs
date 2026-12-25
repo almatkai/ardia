@@ -23,6 +23,7 @@ pub mod fresh_tab;
 pub mod frozen_page;
 pub mod full_screen_restore;
 pub mod hover_hold;
+pub mod ink_ground;
 pub mod layout;
 pub mod leaving_key;
 pub mod motion;

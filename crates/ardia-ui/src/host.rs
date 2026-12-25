@@ -856,7 +856,7 @@ pub trait UiHost: Send + Sync + 'static {
 
     fn clear_site_script(&self, _id: &str) {}
 
-    fn zap_elements(&self, _tab: &TabId, _site: &str) -> Option<ZapSession> {
+    fn pick_elements(&self, _tab: &TabId, _site: &str, _aim: PickAim) -> Option<ZapSession> {
         None
     }
 
@@ -1279,6 +1279,14 @@ pub trait UiHost: Send + Sync + 'static {
         let _ = record;
     }
 
+    fn first_space_pending(&self) -> bool {
+        false
+    }
+
+    fn save_first_space_pending(&self, pending: bool) {
+        let _ = pending;
+    }
+
     fn onboarding_system(&self) -> OnboardingSystem {
         OnboardingSystem::default()
     }
@@ -1670,6 +1678,12 @@ pub fn prompt_confirmation(
 pub enum ThemePresetEvent {
     Edited,
     Reset,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickAim {
+    Hide,
+    Style,
 }
 
 pub struct ZapSession {

@@ -206,6 +206,17 @@ impl ThemeEffects {
         self.brightness == 0.0 && self.saturation == 100.0
     }
 
+    pub fn toned(&self, color: [f64; 3]) -> [f64; 3] {
+        if self.tone_is_plain() {
+            return color;
+        }
+        let [r, g, b] = color;
+        let grey = 0.3 * r + 0.59 * g + 0.11 * b;
+        color.map(|v| {
+            (grey + (v - grey) * self.saturation / 100.0 + self.brightness / 100.0).clamp(0.0, 1.0)
+        })
+    }
+
     pub(super) fn sanitize(value: Option<&Value>, legacy_blur: Option<f64>) -> Self {
         let defaults = Self::default();
         let Some(value) = value else {

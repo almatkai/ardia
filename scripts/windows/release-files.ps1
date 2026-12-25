@@ -2,7 +2,8 @@ param(
   [Parameter(Mandatory = $true)][string]$Installer,
   [Parameter(Mandatory = $true)][string]$Identity,
   [Parameter(Mandatory = $true)][ValidateSet("x64", "arm64")][string]$Cpu,
-  [Parameter(Mandatory = $true)][string]$Out
+  [Parameter(Mandatory = $true)][string]$Out,
+  [ValidatePattern("^[A-Za-z][A-Za-z0-9]{0,31}$")][string]$AppName = "Ardia"
 )
 
 $ErrorActionPreference = "Stop"
@@ -15,10 +16,10 @@ if (-not ($stamped.version -match '^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$') -or -not 
 
 Copy-Item -LiteralPath $Identity -Destination (Join-Path $Installer "Ardia.build.json") -Force
 $Out = (New-Item -ItemType Directory -Force -Path $Out).FullName
-$name = "Ardia-$($stamped.version)-windows-$Cpu-setup.exe"
+$name = "$AppName-$($stamped.version)-windows-$Cpu-setup.exe"
 $target = Join-Path $Out $name
 Copy-Item -LiteralPath $setup -Destination $target -Force
 Copy-Item -LiteralPath $Identity -Destination (Join-Path $Out "Ardia.build.json") -Force
 $hash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
 [System.IO.File]::WriteAllText("$target.sha256", "$hash  $name`n", (New-Object System.Text.UTF8Encoding $false))
-Write-Host "release-files: $name is Ardia $($stamped.version), build $($stamped.build), SHA-256 $hash"
+Write-Host "release-files: $name is $AppName $($stamped.version), build $($stamped.build), SHA-256 $hash"

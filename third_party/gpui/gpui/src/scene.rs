@@ -17,6 +17,7 @@ use std::{
 #[path = "fast/layer_primitives.rs"]
 mod fast_layer_primitives;
 mod group;
+mod ink;
 mod paint_effects;
 mod underlay;
 mod visual_effect;
@@ -24,6 +25,7 @@ mod visual_effect;
 pub use group::{
     CompositedGroup, LiftedGlassBacking, NativeGlassSurface, PaintGroup, SceneBatch, ScrollBlur,
 };
+pub use ink::{InkGround, InkKind, InkScope};
 pub use paint_effects::{FadeEdge, FadeMask};
 pub(crate) use paint_effects::{FadeRamp, PaintTransform};
 
@@ -99,6 +101,7 @@ pub(crate) struct SceneMark {
     capture: Option<usize>,
     paint_transform: Option<PaintTransform>,
     fade_ramps: usize,
+    ink: usize,
     layers: usize,
     scene_layers: usize,
     layer_stack: usize,
@@ -113,6 +116,7 @@ pub struct SceneSnapshot {
     pub(crate) animations: Vec<SpriteAnimation>,
     fallbacks: Vec<(usize, Vec<Primitive>)>,
     group_frosts: Vec<(usize, Vec<Primitive>)>,
+    ink_lines: Vec<ink::RecordedLine>,
 }
 
 fn recorded_at(recorded: &[(usize, Vec<Primitive>)], index: usize) -> Option<Vec<Primitive>> {
@@ -234,6 +238,7 @@ pub struct Scene {
     pub(crate) last_animation_elapsed: Option<Duration>,
     paint_transform: Option<PaintTransform>,
     fade_ramps: SmallVec<[FadeRamp; 2]>,
+    ink: ink::InkEffect,
     fallbacks: Vec<(usize, Vec<Primitive>)>,
     group_frosts: Vec<(usize, Vec<Primitive>)>,
     liquid_glass_paints: usize,
@@ -387,6 +392,7 @@ impl Scene {
         self.last_animation_elapsed = None;
         self.paint_transform = None;
         self.fade_ramps.clear();
+        self.ink.clear();
         self.fallbacks.clear();
         self.group_frosts.clear();
         self.liquid_glass_paints = 0;
@@ -549,6 +555,7 @@ impl Scene {
             capture: self.capture.as_ref().map(Vec::len),
             paint_transform: self.paint_transform,
             fade_ramps: self.fade_ramps.len(),
+            ink: self.ink.depth(),
             layers: self.pending_layers.len(),
             scene_layers: self.layers.frames.len(),
             layer_stack: self.layer_stack.len(),
@@ -616,6 +623,7 @@ impl Scene {
         }
         self.paint_transform = mark.paint_transform;
         self.fade_ramps.truncate(mark.fade_ramps);
+        self.ink.rollback(mark.ink);
         self.pending_layers.truncate(mark.layers);
         self.layers.frames.truncate(mark.scene_layers);
         self.layer_stack.truncate(mark.layer_stack);
@@ -651,8 +659,18 @@ impl Scene {
 
     /// What changes the primitives inserted now, which a replayed range of
     /// a previous scene must have been inserted under too.
-    pub(crate) fn paint_effects(&self) -> (Option<PaintTransform>, SmallVec<[FadeRamp; 2]>) {
-        (self.paint_transform, self.fade_ramps.clone())
+    pub(crate) fn paint_effects(
+        &self,
+    ) -> (
+        Option<PaintTransform>,
+        SmallVec<[FadeRamp; 2]>,
+        Option<InkScope>,
+    ) {
+        (
+            self.paint_transform,
+            self.fade_ramps.clone(),
+            self.ink.scope().cloned(),
+        )
     }
 
     /// Fades what is inserted until the matching [`Self::pop_fade_ramp`].
@@ -693,6 +711,9 @@ impl Scene {
         mut sprite: MonochromeSprite,
         animation: SpriteAnimation,
     ) {
+        if let Primitive::MonochromeSprite(adapted) = self.adapt_ink(sprite.into()) {
+            sprite = adapted;
+        }
         if self.paint_transform.is_none() && self.fade_ramps.is_empty() {
             self.insert_animated_sprite_unaffected(sprite, animation);
             return;
@@ -946,6 +967,7 @@ impl Scene {
         let Some(primitive) = crate::fast::scene::quad_piece(self, primitive) else {
             return;
         };
+        let primitive = self.adapt_ink(primitive);
         if self.capture.is_some() {
             let mut pieces = SmallVec::<[Primitive; 1]>::new();
             self.apply_paint_effects(primitive, &mut |piece| pieces.push(piece));
@@ -1240,6 +1262,7 @@ impl Scene {
         !self.open_groups.is_empty()
             || self.paint_transform.is_some()
             || !self.fade_ramps.is_empty()
+            || self.ink.active()
             || self.capture.is_some()
     }
 
@@ -1249,6 +1272,7 @@ impl Scene {
             && self.open_groups.is_empty()
             && self.paint_transform.is_none()
             && self.fade_ramps.is_empty()
+            && !self.ink.active()
             && self.capture.is_none()
     }
 
@@ -1427,8 +1451,9 @@ impl Scene {
         note_landing(self, 0, end);
     }
 
-    pub(crate) fn into_snapshot(self) -> SceneSnapshot {
+    pub(crate) fn into_snapshot(mut self) -> SceneSnapshot {
         SceneSnapshot {
+            ink_lines: self.recorded_ink_lines(),
             paint_operations: self.paint_operations,
             animations: self.source_animations.unwrap_or(self.animations),
             fallbacks: self.fallbacks,
@@ -1484,7 +1509,11 @@ impl Scene {
                 out
             })
         };
+        let mut ink_lines = snapshot.ink_lines.iter().peekable();
         for (index, operation) in snapshot.paint_operations.iter().enumerate() {
+            while let Some((_, line)) = ink_lines.next_if(|(at, _)| *at <= index) {
+                self.set_ink_line(*line);
+            }
             match operation {
                 PaintOperation::Primitive(Primitive::Group(_)) => {}
                 PaintOperation::StartGroup(style) => {
@@ -1549,6 +1578,7 @@ impl Scene {
                 }
             }
         }
+        self.set_ink_line(None);
         self.set_paint_transform(previous);
     }
 

@@ -1277,6 +1277,7 @@ fn deck_names_the_profile_of_each_card_once_tabs_come_from_every_profile(cx: &mu
         earlier,
         work,
     } = across_profiles(cx, "thumbnails");
+    setting(&browser, cx, "tabSwitcherProfiles", "current");
     show(&browser, cx);
     for tab in [&home, &earlier] {
         assert!(drawn(&browser, cx, "switcher-profile-badge", tab).is_none());

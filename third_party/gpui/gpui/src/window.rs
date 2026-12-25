@@ -8032,6 +8032,20 @@ impl Window {
     }
 
     #[allow(missing_docs)]
+    pub fn with_ink_ground<R>(
+        &mut self,
+        ground: Option<crate::InkScope>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.invalidator.debug_assert_paint_or_prepaint();
+        let scale = self.scale_factor();
+        self.next_frame.scene.push_ink(ground, scale);
+        let result = f(self);
+        self.next_frame.scene.pop_ink();
+        result
+    }
+
+    #[allow(missing_docs)]
     pub fn local_content_mask_from_window_bounds(
         &self,
         bounds: Bounds<Pixels>,
@@ -8291,7 +8305,7 @@ impl Window {
         let mouse_listeners_len = self.next_frame.mouse_listeners.len();
         let input_handlers_len = self.next_frame.input_handlers.len();
         let cursor_styles_len = self.next_frame.cursor_styles.len();
-        let mut saved_scene = Scene::default();
+        let mut saved_scene = Scene::recording_ink_lines();
         let mut saved_tab_stops = TabStopMap::default();
         self.view_cache_disabled += 1;
         std::mem::swap(&mut self.next_frame.scene, &mut saved_scene);

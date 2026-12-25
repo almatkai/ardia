@@ -75,6 +75,26 @@ pub fn save_intro_music_muted(dir: &Path, muted: bool) {
     }
 }
 
+pub fn first_space_pending(dir: &Path) -> bool {
+    documents::load_onboarding(&DataDir::new(dir))
+        .and_then(|doc| {
+            doc.extra
+                .get("firstSpacePending")
+                .and_then(serde_json::Value::as_bool)
+        })
+        .unwrap_or(false)
+}
+
+pub fn save_first_space_pending(dir: &Path, pending: bool) {
+    let data = DataDir::new(dir);
+    if let Err(problem) = documents::update_onboarding(&data, |doc| {
+        doc.extra
+            .insert("firstSpacePending".into(), serde_json::json!(pending));
+    }) {
+        log::warn!("couldn't save whether the first space still needs a name: {problem}");
+    }
+}
+
 pub fn record_trial(dir: &Path, now: i64) {
     let data = DataDir::new(dir);
     if let Err(problem) = documents::update_onboarding(&data, |doc| {
@@ -163,6 +183,20 @@ mod tests {
             Some(&serde_json::json!(42))
         );
         assert_eq!(doc.step.as_deref(), Some("home"));
+    }
+
+    #[test]
+    fn the_first_space_waits_across_a_restart_until_it_is_named() {
+        let dir = tempfile::tempdir().expect("dir");
+        assert!(!first_space_pending(dir.path()));
+        mark_completed_for_existing_session(dir.path());
+        assert!(!first_space_pending(dir.path()));
+        save_first_space_pending(dir.path(), true);
+        mark_completed_for_existing_session(dir.path());
+        assert!(first_space_pending(dir.path()));
+        assert!(read(dir.path()).expect("saved").completed);
+        save_first_space_pending(dir.path(), false);
+        assert!(!first_space_pending(dir.path()));
     }
 
     #[test]
