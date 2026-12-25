@@ -1,5 +1,7 @@
 package com.ardia.android.ui
 
+import com.ardia.design.LocalArdiaDarkTheme
+import com.ardia.android.theme.GlassInk
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,13 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +46,10 @@ import com.ardia.design.Corners
 import com.ardia.design.Radius
 import com.ardia.mobile.Tab
 import com.ardia.mobile.TabGroup
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassSheet
+import com.ardia.android.glass.GlassField
+import com.ardia.android.glass.GlassDialog
 
 sealed interface GroupNaming {
     val initial: String
@@ -78,12 +80,11 @@ internal fun GroupNameDialog(browser: Browser, naming: GroupNaming, onDismiss: (
         failed = !done
         if (done) onDismiss()
     }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
-        shape = Corners.panel,
         title = { Text(if (creating) TabGroupWords.newGroup else TabGroupWords.renameTitle, style = MaterialType.titleLarge) },
         text = {
-            OutlinedTextField(
+            GlassField(
                 value = name,
                 onValueChange = { name = it; failed = false },
                 modifier = Modifier.fillMaxWidth(),
@@ -99,16 +100,17 @@ internal fun GroupNameDialog(browser: Browser, naming: GroupNaming, onDismiss: (
             )
         },
         confirmButton = {
-            TextButton(onClick = confirm, enabled = creating || name.isNotBlank()) {
+            GlassTextButton(onClick = confirm, enabled = creating || name.isNotBlank()) {
                 Text(if (creating) TabGroupWords.create else TabGroupWords.save)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(TabGroupWords.cancel) } },
+        dismissButton = { GlassTextButton(onClick = onDismiss) { Text(TabGroupWords.cancel) } },
     )
 }
 
 @Composable
-internal fun TabGroupMenu(expanded: Boolean, onDismiss: () -> Unit, browser: Browser, tab: Tab, groups: List<TabGroup>, onNewGroup: (Tab) -> Unit) {
+internal fun TabGroupMenu(expanded: Boolean, onDismiss: () -> Unit, browser: Browser, tab: Tab, groups: List<TabGroup>, onNewGroup: (Tab) -> Unit, onClose: (() -> Unit)? = null) {
+    val danger = MaterialTheme.colorScheme.error
     val current = groups.firstOrNull { tab.id in it.tabIds }
     ExpressiveMenu(expanded = expanded, onDismissRequest = onDismiss) {
         menuItem(text = { Text(TabGroupWords.newGroupMenu) }, leadingIcon = { Symbol(ArdiaSymbols.plus) }, onClick = { onDismiss(); onNewGroup(tab) })
@@ -123,6 +125,10 @@ internal fun TabGroupMenu(expanded: Boolean, onDismiss: () -> Unit, browser: Bro
             nextGroup()
             menuItem(text = { Text(TabGroupWords.removeFromGroup) }, leadingIcon = { Symbol(ArdiaSymbols.minus) }, onClick = { onDismiss(); browser.removeFromTabGroups(listOf(tab.id)) })
         }
+        if (onClose != null) {
+            nextGroup()
+            menuItem(text = { Text(DeckMenuWords.closeTab, color = danger) }, leadingIcon = { Symbol(ArdiaSymbols.xmark, tint = danger) }, onClick = { onDismiss(); onClose() })
+        }
     }
 }
 
@@ -133,7 +139,7 @@ internal fun GroupBadge(name: String, modifier: Modifier = Modifier) {
         modifier
             .padding(10.dp)
             .clip(Corners.pill)
-            .background(scheme.surfaceContainerHighest.copy(alpha = 0.92f))
+            .background(GlassInk.badge(LocalArdiaDarkTheme.current))
             .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -143,12 +149,10 @@ internal fun GroupBadge(name: String, modifier: Modifier = Modifier) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TabGroupsSheet(browser: Browser, groups: List<TabGroup>, onRename: (TabGroup) -> Unit, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, shape = Corners.top(Radius.panel), containerColor = scheme.surfaceContainerLow) {
+    GlassSheet(onDismissRequest = onDismiss) {
         Text(
             TabGroupWords.tabGroups,
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
@@ -157,10 +161,9 @@ internal fun TabGroupsSheet(browser: Browser, groups: List<TabGroup>, onRename: 
         )
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             items(groups.size, key = { groups[it].id }) { index ->
-                TabGroupRow(browser, groups[index], segmentShape(index, groups.size), onRename)
+                TabGroupRow(browser, groups[index], Modifier.glassSegment(index, groups.size, inset = 0.dp), onRename)
             }
         }
         Box(Modifier.height(24.dp))
@@ -168,13 +171,11 @@ internal fun TabGroupsSheet(browser: Browser, groups: List<TabGroup>, onRename: 
 }
 
 @Composable
-private fun TabGroupRow(browser: Browser, group: TabGroup, shape: Shape, onRename: (TabGroup) -> Unit) {
+private fun TabGroupRow(browser: Browser, group: TabGroup, modifier: Modifier, onRename: (TabGroup) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(scheme.surfaceContainer)
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
     ) {
         Row(
@@ -199,13 +200,13 @@ private fun TabGroupRow(browser: Browser, group: TabGroup, shape: Shape, onRenam
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { browser.setTabGroupCollapsed(group.id, !group.collapsed) }) {
+            GlassTextButton(onClick = { browser.setTabGroupCollapsed(group.id, !group.collapsed) }) {
                 Text(if (group.collapsed) TabGroupWords.expand else TabGroupWords.collapse, style = MaterialType.labelLarge, color = scheme.primary)
             }
-            TextButton(onClick = { onRename(group) }) {
+            GlassTextButton(onClick = { onRename(group) }) {
                 Text(TabGroupWords.rename, style = MaterialType.labelLarge, color = scheme.primary)
             }
-            TextButton(onClick = { browser.ungroupTabGroup(group.id) }) {
+            GlassTextButton(onClick = { browser.ungroupTabGroup(group.id) }) {
                 Text(TabGroupWords.ungroup, style = MaterialType.labelLarge, color = scheme.primary)
             }
         }

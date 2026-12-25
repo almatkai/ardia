@@ -1,8 +1,8 @@
 package com.ardia.android.ui
 
+import com.ardia.android.glass.glassPlate
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,11 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +44,6 @@ import com.ardia.design.ArdiaSymbols
 import com.ardia.design.ColorSwatch
 import com.ardia.design.Corners
 import com.ardia.design.ProfileLook
-import com.ardia.design.Radius
 import com.ardia.design.Spacing
 import com.ardia.mobile.BookmarkKind
 import com.ardia.mobile.TabOrigin
@@ -58,6 +53,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.ardia.android.glass.GlassSwitch
+import com.ardia.android.glass.GlassSheet
+import com.ardia.android.glass.GlassChip
 
 enum class HomeBehavior(val wire: String, val label: String) {
     StartPage("start", "Start Page"),
@@ -241,8 +239,7 @@ private fun ShelfTile(link: StartLink, plate: Color, ink: Color, onOpen: () -> U
     Column(
         Modifier
             .width(StartShelfLayout.tileWidth)
-            .clip(Corners.tile)
-            .background(plate)
+            .glassPlate(Corners.tile, plate)
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(Spacing.small),
         verticalArrangement = Arrangement.spacedBy(Spacing.tight),
@@ -257,8 +254,7 @@ private fun ShelfTile(link: StartLink, plate: Color, ink: Color, onOpen: () -> U
 fun StartCustomizeButton(plate: Color, ink: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Row(
         modifier
-            .clip(Corners.pill)
-            .background(plate)
+            .glassPlate(Corners.pill, plate)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "Customize Start Page" }
             .padding(horizontal = Spacing.small, vertical = Spacing.tight),
@@ -270,12 +266,11 @@ fun StartCustomizeButton(plate: Color, ink: Color, modifier: Modifier = Modifier
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StartCustomizeSheet(store: StartPreferencesStore, onAirTraffic: () -> Unit, onDismiss: () -> Unit) {
     val preferences by store.current.collectAsState()
     val scheme = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = onDismiss, shape = Corners.top(Radius.sheet)) {
+    GlassSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = Spacing.large),
         ) {
@@ -320,7 +315,7 @@ private fun ToggleRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, modifier = Modifier.weight(1f), style = MaterialType.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        Switch(checked = on, onCheckedChange = onChange)
+        GlassSwitch(checked = on, onCheckedChange = onChange)
     }
 }
 
@@ -328,7 +323,7 @@ private fun ToggleRow(title: String, on: Boolean, onChange: (Boolean) -> Unit) {
 private fun ChipRow(options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.large), horizontalArrangement = Arrangement.spacedBy(Spacing.tight)) {
         options.forEachIndexed { index, (label, selected) ->
-            FilterChip(selected = selected, onClick = { onPick(index) }, label = { Text(label) }, shape = Corners.pill)
+            GlassChip(selected = selected, onClick = { onPick(index) }, label = { Text(label) })
         }
     }
 }

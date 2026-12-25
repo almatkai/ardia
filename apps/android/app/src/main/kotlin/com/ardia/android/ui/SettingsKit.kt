@@ -1,5 +1,9 @@
 package com.ardia.android.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.clickable
+import com.ardia.android.glass.glassPlate
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -21,7 +25,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -30,13 +33,10 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.ShapeDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -77,6 +77,10 @@ import com.ardia.design.Corners
 import com.ardia.design.Radius
 import com.ardia.design.SemanticColors
 import com.ardia.design.Spacing
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassSwitch
+import com.ardia.android.glass.GlassRadio
+import com.ardia.android.glass.GlassDialog
 
 internal object SettingsLayout {
     val rowInset = 16.dp
@@ -94,52 +98,22 @@ internal typealias SettingsBadgeTint = BadgeTone
 
 internal typealias SettingsBadgeTints = BadgePalette
 
-@Immutable
-private data class SegmentPosition(val index: Int, val count: Int)
-
 internal enum class SettingsPaneSide { Single, List, Detail }
 
 internal val LocalSettingsPaneSide = compositionLocalOf { SettingsPaneSide.Single }
 
-private val LocalSegmentPosition = compositionLocalOf { SegmentPosition(0, 1) }
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun settingsSegmentShapes(position: SegmentPosition): ListItemShapes {
-    val defaultShape = ListItemDefaults.shapes()
-    val overrideShape = ShapeDefaults.Large
-    val base = defaultShape.shape
-    return when {
-        position.count <= 1 -> defaultShape.copy(shape = overrideShape)
-        position.index == 0 && base is CornerBasedShape -> defaultShape.copy(
-            shape = base.copy(topStart = overrideShape.topStart, topEnd = overrideShape.topEnd),
-        )
-        position.index == position.count - 1 && base is CornerBasedShape -> defaultShape.copy(
-            shape = base.copy(bottomStart = overrideShape.bottomStart, bottomEnd = overrideShape.bottomEnd),
-        )
-        else -> defaultShape
-    }
-}
-
-private fun customSegmentShape(position: SegmentPosition): Shape {
-    val top = if (position.index == 0) Radius.field else Radius.control
-    val bottom = if (position.index == position.count - 1) Radius.field else Radius.control
-    return Corners.segment(top, bottom)
-}
-
 internal class SettingsGroupScope {
-    internal val items = mutableListOf<Pair<Boolean, @Composable () -> Unit>>()
+    internal val items = mutableListOf<@Composable () -> Unit>()
 
     fun item(content: @Composable () -> Unit) {
-        items.add(false to content)
+        items.add(content)
     }
 
     fun custom(content: @Composable () -> Unit) {
-        items.add(true to content)
+        items.add(content)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsFrame(
     title: String,
@@ -149,49 +123,8 @@ internal fun SettingsFrame(
     scrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    val topColors = TopAppBarDefaults.topAppBarColors(
-        containerColor = scheme.surfaceContainer,
-        scrolledContainerColor = scheme.surfaceContainer,
-    )
-    val navIcon: @Composable () -> Unit = {
-        val action = back ?: close
-        if (action != null) SettingsBarBackButton(action)
-    }
-    Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = scheme.surfaceContainer,
-        topBar = {
-            TopAppBar(
-                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = navIcon,
-                colors = topColors,
-                scrollBehavior = scrollBehavior,
-            )
-        },
-        bottomBar = { bottomBar?.invoke() },
-    ) { innerPadding ->
-        val body = Modifier.fillMaxSize()
-        val scrollable = if (bottomBar == null) {
-            body.verticalScroll(scrollState).padding(innerPadding)
-        } else {
-            body.padding(innerPadding).verticalScroll(scrollState)
-        }
-        Column(
-            scrollable.padding(bottom = Spacing.section),
-            content = content,
-        )
-    }
-}
-
-@Composable
-private fun SettingsBarBackButton(onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.semantics { contentDescription = "Back" },
-    ) {
-        Symbol(ArdiaSymbols.arrowRight, size = 24.dp, flipped = true)
+    GlassRoom(title, onBack = back ?: close, foot = bottomBar) { room ->
+        Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(room), content = content)
     }
 }
 
@@ -225,24 +158,10 @@ internal fun SettingsGroup(
                 color = scheme.primary,
             )
         }
-        Column(Modifier.fillMaxWidth()) {
-            items.forEachIndexed { index, (isCustom, row) ->
-                val pos = SegmentPosition(index, items.size)
-                CompositionLocalProvider(LocalSegmentPosition provides pos) {
-                    if (isCustom) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(1.dp)
-                                .clip(customSegmentShape(pos))
-                                .background(scheme.surfaceBright),
-                        ) {
-                            row()
-                        }
-                    } else {
-                        row()
-                    }
-                }
+        Column(Modifier.fillMaxWidth().glassPlate(Corners.panel)) {
+            items.forEachIndexed { index, row ->
+                if (index > 0) Box(Modifier.padding(horizontal = Spacing.page).fillMaxWidth().height(hairline()).background(scheme.outlineVariant))
+                Box(Modifier.fillMaxWidth()) { row() }
             }
         }
         if (footer != null) {
@@ -292,7 +211,6 @@ internal fun HalfFilledCircle(size: Dp, color: Color = LocalContentColor.current
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SettingsSegmentedRow(
     title: String,
@@ -308,41 +226,26 @@ private fun SettingsSegmentedRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val interactive = enabled && onClick != null
-    val dim = !enabled
-    val alpha = if (dim) 0.38f else 1f
-    val position = LocalSegmentPosition.current
-    SegmentedListItem(
-        modifier = modifier.padding(1.dp),
-        onClick = onClick ?: {},
-        enabled = interactive,
-        selected = selected,
-        shapes = settingsSegmentShapes(position),
-        colors = ListItemDefaults.segmentedColors(
-            containerColor = scheme.surfaceBright,
-            disabledContainerColor = scheme.surfaceBright,
-            disabledContentColor = if (dim) scheme.onSurface.copy(alpha = 0.38f) else scheme.onSurface,
-            disabledSupportingContentColor = if (dim) scheme.onSurfaceVariant.copy(alpha = 0.38f) else scheme.onSurfaceVariant,
-        ),
-        contentPadding = PaddingValues(Spacing.page),
-        content = {
-            Text(title, style = MaterialType.bodyLarge, color = titleColor?.copy(alpha = alpha) ?: Color.Unspecified)
-        },
-        supportingContent = supporting?.let {
-            {
-                Text(
-                    it,
-                    style = MaterialType.bodyMedium,
-                    color = supportingColor?.copy(alpha = alpha) ?: Color.Unspecified,
-                )
-            }
-        },
-        leadingContent = leading?.let {
-            {
-                Box(Modifier.alpha(alpha)) { it() }
-            }
-        },
-        trailingContent = trailing,
-    )
+    val alpha = if (enabled) 1f else 0.38f
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(if (selected) Modifier.background(scheme.secondaryContainer) else Modifier)
+            .clickable(enabled = interactive, onClick = onClick ?: {})
+            .heightIn(min = 56.dp)
+            .alpha(alpha)
+            .padding(horizontal = Spacing.page, vertical = 10.dp)
+            .semantics { this.selected = selected },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.page),
+    ) {
+        leading?.invoke()
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialType.bodyLarge, color = titleColor ?: scheme.onSurface)
+            if (supporting != null) Text(supporting, style = MaterialType.bodyMedium, color = supportingColor ?: scheme.onSurfaceVariant)
+        }
+        trailing?.invoke()
+    }
 }
 
 @Composable
@@ -409,7 +312,7 @@ internal fun SettingsToggleRow(
 
 @Composable
 internal fun SettingsSwitch(on: Boolean, enabled: Boolean) {
-    Switch(checked = on, onCheckedChange = null, enabled = enabled)
+    GlassSwitch(checked = on, onCheckedChange = null, enabled = enabled)
 }
 
 @Composable
@@ -426,7 +329,7 @@ internal fun SettingsCheckRow(
         supporting = detail,
         enabled = enabled,
         selected = checked,
-        trailing = { RadioButton(selected = checked, onClick = null, enabled = enabled) },
+        trailing = { GlassRadio(checked, enabled = enabled) },
     )
 }
 
@@ -449,7 +352,7 @@ internal fun <T> SettingsPickerRow(
         leading = leading,
     )
     if (open) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { open = false },
             title = { Text(title, style = MaterialType.headlineSmall) },
             text = {
@@ -469,14 +372,14 @@ internal fun <T> SettingsPickerRow(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            RadioButton(selected = isSelected, onClick = null)
+                            GlassRadio(isSelected)
                             Text(name, style = MaterialType.bodyLarge, color = scheme.onSurface)
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { open = false }) { Text("Cancel") }
+                GlassTextButton(onClick = { open = false }) { Text("Cancel") }
             },
         )
     }

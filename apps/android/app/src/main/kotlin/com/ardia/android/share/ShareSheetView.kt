@@ -1,5 +1,9 @@
 package com.ardia.android.share
 
+import com.ardia.android.glass.LocalGlassTone
+import com.ardia.design.LocalArdiaDarkTheme
+import com.ardia.android.theme.GlassInk
+import com.ardia.android.glass.glassPlate
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -70,12 +74,10 @@ import com.ardia.design.Motion
 import com.ardia.design.Palette
 import com.ardia.design.Radius
 import com.ardia.design.Spacing
-import com.ardia.design.SystemPalette
 import com.ardia.design.adaptive
 import com.ardia.design.semibold
 
 object SharePalette {
-    val group = SystemPalette.tertiaryGroupedBackground
     val scrim = Color.Black.copy(alpha = 0.32f)
     val rowPressed = adaptive(Color.Black.copy(alpha = 0.05f), Color.White.copy(alpha = 0.08f))
 }
@@ -124,11 +126,11 @@ fun ShareSheetView(model: ShareSheetModel) {
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(top = Spacing.section * 2)
-                    .clip(Corners.top(Radius.sheet))
-                    .background(ArdiaThemeState.look.surface.current)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = Spacing.tight, vertical = Spacing.tight)
+                    .glassPlate(Corners.of(Radius.sheet), ArdiaThemeState.look.surface.current)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .verticalScroll(rememberScrollState())
-                    .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(horizontal = Spacing.page, vertical = Spacing.medium)
                     .testTag(ShareTags.CARD),
                 verticalArrangement = Arrangement.spacedBy(Spacing.medium),
@@ -175,8 +177,7 @@ private fun ShareHeader(model: ShareSheetModel) {
         Box(
             Modifier
                 .size(30.dp)
-                .clip(CircleShape)
-                .background(BrowsePalette.fieldFill.current)
+                .glassPlate(CircleShape, GlassInk.well(LocalArdiaDarkTheme.current))
                 .clickable(onClickLabel = close, role = Role.Button, onClick = model.cancel)
                 .testTag(ShareTags.CLOSE),
             contentAlignment = Alignment.Center,
@@ -308,11 +309,12 @@ object ShareRowLayout {
 
 @Composable
 private fun ShareGroup(content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(Corners.card).background(SharePalette.group.current)) { content() }
+    Column(Modifier.fillMaxWidth().glassPlate(Corners.card)) { content() }
 }
 
 @Composable
 private fun ShareRow(title: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val tone = LocalGlassTone.current()
     Row(
         modifier
             .fillMaxWidth()
@@ -322,10 +324,10 @@ private fun ShareRow(title: String, icon: ImageVector, modifier: Modifier = Modi
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(ShareRowLayout.tile).clip(Corners.of(Radius.concentric(Radius.card, Spacing.page))).background(Palette.formAccent.current),
+            Modifier.size(ShareRowLayout.tile).clip(Corners.of(Radius.concentric(Radius.card, Spacing.page))).background(GlassInk.symbolWell(tone)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color.White)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp), tint = GlassInk.symbolOn(tone, LocalArdiaDarkTheme.current))
         }
         Spacer(Modifier.width(Spacing.small))
         Text(title, style = ArdiaType.body, color = BrowsePalette.foregroundPrimary.current, modifier = Modifier.weight(1f))

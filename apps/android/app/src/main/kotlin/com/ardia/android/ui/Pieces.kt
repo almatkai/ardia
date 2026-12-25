@@ -114,7 +114,7 @@ object FaviconCache {
     private val missing = HashSet<String>()
     private val inFlight = ConcurrentHashMap<String, Deferred<ImageBitmap?>>()
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val client by lazy { OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS).build() }
+    private val client by lazy { OkHttpClient.Builder().connectTimeout(2, TimeUnit.SECONDS).callTimeout(8, TimeUnit.SECONDS).build() }
 
     private fun keyOf(url: String, longestSide: Int): String = if (longestSide > 0) "$url#$longestSide" else url
 
@@ -128,6 +128,7 @@ object FaviconCache {
             ioScope.async {
                 try {
                     var permanentlyMissing = false
+                    var unreadable = false
                     val loaded = runCatching {
                         client.newCall(Request.Builder().url(url).build()).execute().use { response ->
                             if (!response.isSuccessful) {
@@ -136,12 +137,12 @@ object FaviconCache {
                             }
                             val bytes = response.body?.bytes() ?: return@use null
                             if (bytes.size > MOST_BYTES) return@use null
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sampledFor(bytes, longestSide))?.asImageBitmap()
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, sampledFor(bytes, longestSide))?.asImageBitmap().also { unreadable = it == null }
                         }
                     }.getOrNull()
                     if (loaded != null) {
                         memory.put(key, loaded)
-                    } else if (permanentlyMissing) {
+                    } else if (permanentlyMissing || unreadable) {
                         synchronized(missing) { missing.add(key) }
                     }
                     loaded
@@ -173,31 +174,31 @@ fun fallbackFavicon(pageUrl: String?): String? {
 }
 
 @Composable
-fun Favicon(iconUrl: String?, pageUrl: String?, size: Dp = 16.dp, live: ImageBitmap? = null) {
-    val source = iconUrl ?: fallbackFavicon(pageUrl)
+fun Favicon(iconUrl: String?, pageUrl: String?, size: Dp = 16.dp, live: ImageBitmap? = null, bare: Boolean = false) {
+    val sources = remember(iconUrl, pageUrl) { listOfNotNull(iconUrl, fallbackFavicon(pageUrl)).distinct() }
     val longestSide = with(LocalDensity.current) { size.roundToPx() * 2 }
-    var image by remember(source, longestSide) { mutableStateOf(source?.let { FaviconCache.cached(it, longestSide) }) }
-    LaunchedEffect(source, longestSide) {
-        if (image == null && source != null) image = FaviconCache.load(source, longestSide)
+    var image by remember(sources, longestSide) { mutableStateOf(sources.firstNotNullOfOrNull { FaviconCache.cached(it, longestSide) }) }
+    LaunchedEffect(sources, longestSide) {
+        for (source in sources) if (image == null) image = FaviconCache.load(source, longestSide)
     }
     val shown = live ?: image
     if (shown != null) {
         Image(bitmap = shown, contentDescription = null, modifier = Modifier.size(size).clip(Corners.of(size / 5)))
     } else {
-        Monogram(pageUrl, size)
+        Monogram(pageUrl, size, bare)
     }
 }
 
 @Composable
-fun Monogram(pageUrl: String?, size: Dp) {
+fun Monogram(pageUrl: String?, size: Dp, bare: Boolean = false) {
     val host = pageUrl?.let(BrowserUrl::host)?.removePrefix("www.")
     val letter = host?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
     Box(
-        modifier = Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        modifier = Modifier.size(size).then(if (bare) Modifier else Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)),
         contentAlignment = Alignment.Center,
     ) {
         if (letter != null) {
-            Text(letter.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = (size.value * 0.6f).sp, fontWeight = FontWeight.SemiBold)
+            Text(letter.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = (size.value * if (bare) 0.8f else 0.6f).sp, fontWeight = FontWeight.SemiBold)
         } else {
             Symbol(com.ardia.design.ArdiaSymbols.globe, size = size * 0.8f, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }

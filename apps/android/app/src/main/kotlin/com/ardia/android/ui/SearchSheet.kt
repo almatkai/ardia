@@ -1,5 +1,10 @@
 package com.ardia.android.ui
 
+import com.ardia.design.LocalArdiaDarkTheme
+import com.ardia.android.theme.GlassInk
+import com.ardia.android.glass.LocalGlassTone
+import com.ardia.android.glass.glassPlate
+import com.ardia.android.glass.glassPanel
 import android.content.ClipboardManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -125,6 +130,7 @@ private suspend fun remoteSuggestions(browser: Browser, query: String): RemoteSu
 @Composable
 fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<Float, *>, onVoiceSearch: () -> Unit = {}) {
     val scheme = MaterialTheme.colorScheme
+    val capsule = GlassInk.fill(LocalGlassTone.current(), LocalArdiaDarkTheme.current, panel = true)
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val incognito by browser.incognito.collectAsState()
@@ -257,7 +263,7 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
                 if (anchored && t < 1f) {
                     val frame = SearchMorph.morphFrame(anchor, fieldBounds.value ?: anchor, t)
                     drawRoundRect(
-                        color = scheme.surfaceContainerHigh,
+                        color = capsule,
                         topLeft = frame.topLeft - stageOrigin.value,
                         size = frame.size,
                         cornerRadius = CornerRadius(frame.height / 2f),
@@ -267,7 +273,7 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
             }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = dismiss),
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .graphicsLayer {
@@ -276,12 +282,12 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
                 }
                 .widthIn(max = 720.dp)
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime).union(WindowInsets.navigationBars))
+                .padding(horizontal = Spacing.tight, vertical = Spacing.hairline)
+                .glassPanel(Radius.panel)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
-            shape = Corners.top(Radius.panel),
-            color = scheme.surfaceContainerLow,
         ) {
-            Column(Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))) {
+            Column {
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp, bottom = 8.dp).size(32.dp, 4.dp).clip(CircleShape).background(scheme.onSurfaceVariant.copy(alpha = 0.4f)))
                 if (incognito && typed.isBlank() && searchScope == null) {
                     Row(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -320,12 +326,11 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().heightIn(max = 340.dp).padding(horizontal = Spacing.page),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.micro),
                 ) {
                     itemsIndexed(rows, key = { _, row -> row.rowKey() }) { index, row ->
                         SuggestionRow(
                             row = row,
-                            shape = segmentShape(index, rows.size),
+                            modifier = Modifier.glassSegment(index, rows.size, inset = 0.dp),
                             onActivate = {
                                 when (row) {
                                     is Suggestion.Page -> row.tabId?.let(browser::switchToTab) ?: browser.go(row.url, TabOrigin.TYPED)
@@ -349,11 +354,10 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                         .fillMaxWidth()
-                        .height(Bar.field)
+                        .height(Bar.touchTarget)
                         .onGloballyPositioned { fieldBounds.value = it.rootRect() }
                         .graphicsLayer { alpha = SearchMorph.fieldAlpha(anchored, progress.value) }
-                        .clip(CircleShape)
-                        .background(scheme.surfaceContainerHigh)
+                        .glassPlate(CircleShape, scheme.surfaceContainerHigh)
                         .padding(start = 4.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -452,19 +456,17 @@ fun Suggestion.rowKey(): String = when (this) {
 }
 
 fun segmentShape(index: Int, count: Int): Shape {
-    val top = if (index == 0) Radius.card else Radius.control
-    val bottom = if (index == count - 1) Radius.card else Radius.control
+    val top = if (index == 0) Radius.card else Radius.none
+    val bottom = if (index == count - 1) Radius.card else Radius.none
     return Corners.segment(top, bottom)
 }
 
 @Composable
-fun SuggestionRow(row: Suggestion, shape: Shape, onActivate: () -> Unit, onRefine: (String) -> Unit) {
+fun SuggestionRow(row: Suggestion, modifier: Modifier, onActivate: () -> Unit, onRefine: (String) -> Unit) {
     val colors = SemanticColors.current
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(colors.panel)
             .clickable(onClick = onActivate)
             .heightIn(min = Bar.touchTarget + Spacing.tight)
             .padding(start = Spacing.small, end = Spacing.hairline, top = Spacing.hairline, bottom = Spacing.hairline),

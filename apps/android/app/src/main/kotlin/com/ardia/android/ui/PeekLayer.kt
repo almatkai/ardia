@@ -1,5 +1,7 @@
 package com.ardia.android.ui
 
+import com.ardia.design.Radius
+import com.ardia.android.glass.glassPanel
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -23,10 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,6 +61,7 @@ import com.ardia.design.LocalReduceMotion
 import com.ardia.phone.PageFrame
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
+import com.ardia.android.glass.GlassButton
 
 object PeekWords {
     const val PEEK = "Peek"
@@ -138,8 +139,8 @@ fun PeekLayer(browser: Browser, browsing: Boolean) {
                     onClick = browser::closePeek,
                 ),
         )
-        Surface(
-            modifier = Modifier
+        Box(
+            Modifier
                 .offset(x = frame.left.dp, y = frame.top.dp)
                 .size(frame.width.dp, frame.height.dp)
                 .graphicsLayer {
@@ -149,10 +150,8 @@ fun PeekLayer(browser: Browser, browsing: Boolean) {
                     alpha = appear.value
                     translationY = drag.value
                 }
-                .semantics { paneTitle = PeekWords.PANE },
-            shape = Corners.card,
-            color = scheme.surface,
-            shadowElevation = 8.dp,
+                .semantics { paneTitle = PeekWords.PANE }
+                .glassPanel(Radius.sheet),
         ) {
             Column(Modifier.fillMaxSize()) {
                 PeekHeader(
@@ -214,7 +213,7 @@ private fun PeekHeader(
                 Text(title, style = MaterialType.titleSmall, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (title != host) Text(host, style = MaterialType.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            FilledTonalButton(onClick = onOpenAsTab, enabled = enabled) {
+            GlassButton(onClick = onOpenAsTab, enabled = enabled) {
                 Text(PeekWords.OPEN_AS_TAB, style = MaterialType.labelLarge, maxLines = 1)
             }
         }

@@ -1,5 +1,8 @@
 package com.ardia.android.share
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.ardia.android.glass.LocalGlassTone
+import com.ardia.android.glass.GlassStage
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -56,7 +59,8 @@ class ShareActivity : ComponentActivity() {
         ).also { session.model = it }
         setContent {
             ArdiaTheme(darkTheme = isSystemInDarkTheme(), look = snapshot.look) {
-                ShareSheetView(model)
+                val tone = snapshot.look.swatchColor
+                CompositionLocalProvider(LocalGlassTone provides { tone }) { GlassStage { ShareSheetView(model) } }
             }
         }
     }

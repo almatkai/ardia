@@ -20,8 +20,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -76,6 +74,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import com.ardia.design.Corners
+import com.ardia.android.glass.GlassSlider
 
 internal const val CUSTOM_CHOICE = "custom"
 
@@ -221,7 +220,7 @@ private fun SpecimenDeck(material: Boolean, scheme: ColorScheme, backdrop: List<
         val barHeight = size.height * 0.13f
         val barTop = size.height - barHeight - side * 0.6f
         drawRoundRect(
-            if (material) scheme.surfaceContainer else scheme.surfaceContainerLow.copy(alpha = 0.9f),
+            if (material) scheme.surfaceContainer else scheme.surfaceContainerLow,
             Offset(side * 0.6f, barTop),
             androidx.compose.ui.geometry.Size(size.width - side * 1.2f, barHeight),
             androidx.compose.ui.geometry.CornerRadius(barHeight / 2),
@@ -390,13 +389,12 @@ private fun ThemeSliderRow(
             Text(title, Modifier.weight(1f), style = MaterialType.bodyLarge, color = scheme.onSurface)
             Text(valueText, style = MaterialType.bodyLarge, color = scheme.onSurfaceVariant)
         }
-        Slider(
+        GlassSlider(
             value = value,
             onValueChange = onChange,
             onValueChangeFinished = onSettle,
             enabled = enabled,
             modifier = Modifier.semantics { contentDescription = title; stateDescription = valueText },
-            colors = SliderDefaults.colors(thumbColor = scheme.primary, activeTrackColor = scheme.primary),
         )
         if (ends != null) {
             Row(Modifier.fillMaxWidth()) {
@@ -563,7 +561,7 @@ private fun LightnessBar(theme: StoredTheme, index: Int, enabled: Boolean, onCha
     var shown by remember(stop.lightness) { mutableStateOf(stop.lightness.toFloat()) }
     Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxWidth().height(24.dp).clip(Corners.tile).background(Brush.horizontalGradient(steps)))
-        Slider(
+        GlassSlider(
             value = shown,
             onValueChange = {
                 shown = it
@@ -572,13 +570,7 @@ private fun LightnessBar(theme: StoredTheme, index: Int, enabled: Boolean, onCha
             onValueChangeFinished = onSettle,
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Brightness"; stateDescription = percentage(shown.toDouble()) },
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.Transparent,
-                inactiveTrackColor = Color.Transparent,
-                disabledActiveTrackColor = Color.Transparent,
-                disabledInactiveTrackColor = Color.Transparent,
-            ),
+            bare = true,
         )
     }
 }

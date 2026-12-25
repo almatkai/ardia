@@ -20,14 +20,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -54,6 +49,10 @@ import com.ardia.mobile.DeviceKind
 import com.ardia.mobile.ViewDevice
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassField
+import com.ardia.android.glass.GlassDialog
+import com.ardia.android.glass.GlassButton
 
 fun syncStatusWords(state: SyncState, now: Long = System.currentTimeMillis()): String = when (val health = state.health) {
     SyncHealth.Off -> "Off"
@@ -132,14 +131,14 @@ private fun SetupSteps(sync: AndroidSync, state: SyncState, choose: () -> Unit, 
     SyncGroup("1. Recovery phrase") {
         if (state.phraseAdded) {
             SyncRow("Recovery phrase added", "Ardia keeps it in this phone’s secure storage.", ArdiaSymbols.checkmarkShieldFill) {
-                TextButton(onClick = { sync.forgetPhrase() }) { Text("Change") }
+                GlassTextButton(onClick = { sync.forgetPhrase() }) { Text("Change") }
             }
         } else {
             if (canScan) {
                 SyncRow("Scan the code on your Mac", "Settings › General › Sync › Connect Another Device", ArdiaSymbols.qrcodeViewfinder, onClick = { scanning = true })
             }
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
+                GlassField(
                     value = phrase,
                     onValueChange = { phrase = it.take(1024) },
                     modifier = Modifier.fillMaxWidth(),
@@ -155,7 +154,7 @@ private fun SetupSteps(sync: AndroidSync, state: SyncState, choose: () -> Unit, 
                     ),
                 )
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                    Button(enabled = check?.isValid == true, onClick = { if (sync.usePhrase(phrase)) phrase = "" }) { Text("Use this phrase") }
+                    GlassButton(enabled = check?.isValid == true, onClick = { if (sync.usePhrase(phrase)) phrase = "" }) { Text("Use this phrase") }
                 }
             }
         }
@@ -196,7 +195,7 @@ private fun PairedPage(sync: AndroidSync, state: SyncState, choose: () -> Unit, 
             if (state.cycling || state.connecting) {
                 CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
             } else if (state.health is SyncHealth.Ok || state.health == SyncHealth.Offline) {
-                TextButton(onClick = { scope.launch { sync.cycleNow() } }) { Text("Sync now") }
+                GlassTextButton(onClick = { scope.launch { sync.cycleNow() } }) { Text("Sync now") }
             }
         }
         if (state.pending > 0u) SyncRow("Waiting to send", "${state.pending} change${if (state.pending == 1uL) "" else "s"}")
@@ -237,29 +236,29 @@ private fun PairedPage(sync: AndroidSync, state: SyncState, choose: () -> Unit, 
     }
     Problem(state.problem)
     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.CenterEnd) {
-        OutlinedButton(enabled = !state.stopping, onClick = { confirmStop = true }) { Text(if (state.stopping) "Stopping…" else "Stop syncing") }
+        GlassButton(enabled = !state.stopping, onClick = { confirmStop = true }) { Text(if (state.stopping) "Stopping…" else "Stop syncing") }
     }
     if (confirmStop) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { confirmStop = false },
             title = { Text("Stop syncing?") },
             text = { Text(if (pairing.usesDrive) "This phone leaves sync, forgets its recovery phrase and signs out of Google Drive. To sync again, you’ll need your recovery phrase. Tabs already here stay." else "This phone leaves sync and forgets its recovery phrase. To sync again, you’ll need your recovery phrase. Tabs already here stay.") },
             confirmButton = {
-                TextButton(onClick = {
+                GlassTextButton(onClick = {
                     confirmStop = false
                     scope.launch { sync.stop() }
                 }) { Text("Stop syncing") }
             },
-            dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } },
+            dismissButton = { GlassTextButton(onClick = { confirmStop = false }) { Text("Cancel") } },
         )
     }
     if (naming) {
         var name by remember { mutableStateOf(pairing.deviceName) }
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { naming = false },
             title = { Text("Phone name") },
             text = {
-                OutlinedTextField(
+                GlassField(
                     value = name,
                     onValueChange = { name = it.take(SyncPairing.LONGEST_NAME) },
                     singleLine = true,
@@ -267,12 +266,12 @@ private fun PairedPage(sync: AndroidSync, state: SyncState, choose: () -> Unit, 
                 )
             },
             confirmButton = {
-                TextButton(enabled = SyncPairing.cleanDeviceName(name).isNotEmpty(), onClick = {
+                GlassTextButton(enabled = SyncPairing.cleanDeviceName(name).isNotEmpty(), onClick = {
                     naming = false
                     sync.setDeviceName(name)
                 }) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+            dismissButton = { GlassTextButton(onClick = { naming = false }) { Text("Cancel") } },
         )
     }
 }

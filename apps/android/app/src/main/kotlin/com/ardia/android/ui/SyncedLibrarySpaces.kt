@@ -1,5 +1,7 @@
 package com.ardia.android.ui
 
+import com.ardia.android.glass.glassPanel
+import com.ardia.android.glass.glassPlate
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -30,11 +32,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +75,8 @@ import com.ardia.mobile.ViewPinnedTile
 import com.ardia.mobile.ViewProfile
 import kotlinx.coroutines.launch
 import com.ardia.design.Corners
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassButton
 
 private val spaceOpenMemory = mutableStateMapOf<String, SpaceOpen>()
 
@@ -140,23 +141,33 @@ fun SyncedSpacesScreen(browser: Browser, onClose: () -> Unit) {
     }
     BackHandler { onClose() }
     val tone = spaceTone(profile)
-    Box(Modifier.fillMaxSize().background(scheme.surface)) {
-        if (tone != null) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tone.copy(alpha = 0.22f), scheme.surface))))
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
-            Row(Modifier.fillMaxWidth().height(Bar.topAppBar).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BarIconButton(ArdiaSymbols.arrowRight, "Close Spaces", onClose, flipped = true, tint = scheme.onSurface)
-                Text(profile?.name ?: "Spaces", modifier = Modifier.weight(1f).padding(horizontal = 8.dp).semantics { heading() }, style = MaterialType.titleLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BarIconButton(ArdiaSymbols.archivebox, "Archive", { browser.openArchive() })
+    val switches = profile != null && profiles.size > 1
+    GlassRoom(
+        title = profile?.name ?: "Spaces",
+        onBack = onClose,
+        backLabel = "Close Spaces",
+        actions = { BarIconButton(ArdiaSymbols.archivebox, "Archive", { browser.openArchive() }, tint = scheme.onSurface) },
+        foot = if (switches) ({
+            SpaceSwitcher(profiles, profile?.syncId.orEmpty()) { id ->
+                val to = profiles.indexOfFirst { it.syncId == id }
+                if (to >= 0 && to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
             }
+        }) else null,
+        ground = {
+            GlassGround()
+            if (tone != null) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(tone.copy(alpha = 0.3f), Color.Transparent))))
+        },
+    ) { room ->
+        Column(Modifier.fillMaxSize().padding(top = room.calculateTopPadding())) {
             syncBanner(state)?.let { (text, needsAction) ->
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(Corners.field).background(scheme.surfaceContainerHigh).padding(12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).glassPlate(Corners.field).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Symbol(if (needsAction) ArdiaSymbols.exclamationmarkTriangleFill else ArdiaSymbols.globe, size = 18.dp, tint = scheme.onSurfaceVariant)
                     Text(text, modifier = Modifier.weight(1f), style = MaterialType.bodyMedium, color = scheme.onSurface)
-                    if (needsAction) OutlinedButton(onClick = openSettings) { Text("Fix") }
+                    if (needsAction) GlassButton(onClick = openSettings) { Text("Fix") }
                 }
             }
             if (profile == null) {
@@ -169,15 +180,9 @@ fun SyncedSpacesScreen(browser: Browser, onClose: () -> Unit) {
                     browser = browser,
                     sync = sync,
                     profile = page,
-                    bottomInset = profiles.size <= 1,
+                    bottom = room.calculateBottomPadding(),
                     onOpened = onClose,
                 )
-            }
-            if (profiles.size > 1) {
-                SpaceSwitcher(profiles, profile.syncId) { id ->
-                    val to = profiles.indexOfFirst { it.syncId == id }
-                    if (to >= 0 && to != pager.currentPage) scope.launch { pager.animateScrollToPage(to) }
-                }
             }
         }
     }
@@ -190,16 +195,16 @@ private fun SpacesUnavailable(isOff: Boolean, onSync: () -> Unit) {
         Symbol(ArdiaSymbols.macbookAndIphone, size = 48.dp, tint = scheme.onSurfaceVariant)
         Text("Your Mac’s Spaces", style = MaterialType.titleLarge, color = scheme.onSurface, textAlign = TextAlign.Center)
         Text(if (isOff) "Every tab, anywhere." else "Waiting for your Mac.", style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        FilledTonalButton(onClick = onSync) { Text("Sync") }
+        GlassButton(onClick = onSync) { Text("Sync") }
     }
 }
 
 @Composable
 private fun SpaceSwitcher(profiles: List<ViewProfile>, selected: String, onChoose: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.clip(CircleShape).background(scheme.surfaceContainerHigh).padding(horizontal = 4.dp).height(48.dp),
+            Modifier.glassPanel(Bar.height / 2, blur = 8.dp, panel = false).padding(horizontal = 4.dp).height(Bar.height),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             profiles.forEach { item ->
@@ -225,7 +230,7 @@ private fun SpaceSwitcher(profiles: List<ViewProfile>, selected: String, onChoos
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SpacePage(browser: Browser, sync: AndroidSync?, profile: ViewProfile, bottomInset: Boolean, onOpened: () -> Unit) {
+private fun SpacePage(browser: Browser, sync: AndroidSync?, profile: ViewProfile, bottom: Dp, onOpened: () -> Unit) {
     val context = LocalContext.current
     val remembered = spaceOpenMemory[profile.syncId] ?: SpaceOpen()
     val rows = remember(profile, remembered) { spaceRows(profile, remembered) }
@@ -269,7 +274,7 @@ private fun SpacePage(browser: Browser, sync: AndroidSync?, profile: ViewProfile
     ) {
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = if (bottomInset) WindowInsets.navigationBars.asPaddingValues() else PaddingValues(bottom = 16.dp),
+            contentPadding = PaddingValues(bottom = bottom),
         ) {
             items(rows, key = { it.key }) { row ->
                 when (row) {
@@ -278,7 +283,7 @@ private fun SpacePage(browser: Browser, sync: AndroidSync?, profile: ViewProfile
                     is SpaceRow.Group -> DisclosureRow(row.title, row.depth, row.isOpen, namedSymbol(row.icon) ?: ArdiaSymbols.folderFill, spaceGroupColor(row.color)?.let(::parseTone)?.let { Color(it) }) { toggle(row.key) }
                     is SpaceRow.Folder -> DisclosureRow(row.title, row.depth, row.isOpen, ArdiaSymbols.folderFill, null) { toggle(row.key) }
                     is SpaceRow.Header -> SpaceHeader(row)
-                    is SpaceRow.ShowAll -> TextButton(onClick = { showAll(row.deviceId) }, modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp)) {
+                    is SpaceRow.ShowAll -> GlassTextButton(onClick = { showAll(row.deviceId) }, modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp)) {
                         Text("Show All ${row.count}", style = MaterialType.labelLarge)
                     }
                     is SpaceRow.Empty -> SpaceEmpty(row.name)
