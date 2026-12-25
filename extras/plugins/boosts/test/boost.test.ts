@@ -18,6 +18,15 @@ test("site names normalize web hosts and retain local ports", () => {
 });
 
 test("site match patterns cover both web schemes and omit local ports", () => {
+  const HostUrl = globalThis.URL;
+  Reflect.deleteProperty(globalThis, "URL");
+  try {
+    assert.equal(siteOf("https://user:pw@www.example.com:8443/a?b#c"), "example.com");
+    assert.equal(siteOf("http://localhost:99999/"), null);
+    assert.deepEqual(matchesFor("localhost:3000"), ["http://localhost/*"]);
+  } finally {
+    globalThis.URL = HostUrl;
+  }
   assert.deepEqual(matchesFor("github.com"), ["https://github.com/*", "https://*.github.com/*", "http://github.com/*", "http://*.github.com/*"]);
   assert.deepEqual(matchesFor("localhost:3000"), ["http://localhost/*"]);
   assert.deepEqual(matchesFor("127.0.0.1:3000"), ["http://127.0.0.1/*"]);

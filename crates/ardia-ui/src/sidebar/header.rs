@@ -902,12 +902,10 @@ pub fn header(c: &Chrome) -> AnyElement {
     let sides = if centred { 2.0 } else { 1.0 };
     let menu_room = header_menu_room(c);
     let actions_here = !downloads_in_footer(c);
-    let update_slot = |fit| {
-        if actions_here {
-            crate::sidebar::update_button::slot(c, fit)
-        } else {
-            0.0
-        }
+    let update_slot = if actions_here {
+        crate::sidebar::update_button::slot(c)
+    } else {
+        0.0
     };
     let overhang = if centred {
         0.0
@@ -922,23 +920,14 @@ pub fn header(c: &Chrome) -> AnyElement {
     } - menu_room
         - overhang
         - corner_room;
-    let fit = crate::sidebar::update_button::fit_for(
-        buttons_room,
-        sides * update_slot(crate::sidebar::update_button::Fit::Label),
-        if profile_shown && indicator_wanted(c) {
-            INDICATOR_ICON_WIDTH
-        } else {
-            0.0
-        },
-    );
     let update = actions_here
-        .then(|| crate::sidebar::update_button::update_button(c, fit))
+        .then(|| crate::sidebar::update_button::update_button(c))
         .flatten();
-    let room = buttons_room - sides * update_slot(fit);
+    let room = buttons_room - sides * update_slot;
     let leading = if centred {
         centred_leading(
             if actions_here {
-                crate::sidebar::update_button::width(c, fit)
+                crate::sidebar::update_button::width(c)
             } else {
                 0.0
             },

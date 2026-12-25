@@ -693,6 +693,18 @@ impl BrowserWindowView {
             .apply(window, crate::sidebar::motion_clock::now());
         window.focus(&view.focus, cx);
         view.first_sync(window, cx);
+        if crate::profiles::layer::first_space_still_waits(view.host.as_ref(), &view.window_id, cx)
+        {
+            cx.defer_in(window, |this, window, cx| {
+                this.people.update(cx, |layer, cx| {
+                    layer.handle(
+                        crate::profiles::layer::PeopleMsg::CreateFirstSpace { then_tour: None },
+                        window,
+                        cx,
+                    )
+                });
+            });
+        }
         view
     }
 

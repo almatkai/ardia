@@ -103,12 +103,12 @@ test("argument parsing enforces --manifest and exactly one of --key or --ephemer
   assert.equal(parseArguments(["--manifest", "x", "--key", "k"]).publishedUnder, PUBLISHED);
 });
 
-function writeRelease(dir, version = "0.2.51-nightly.4", build = 7400, cpus = ["x64", "arm64"]) {
+function writeRelease(dir, version = "0.2.51-nightly.4", build = 7400, cpus = ["x64", "arm64"], appName = "Ardia") {
   writeFileSync(join(dir, "Ardia.build.json"), JSON.stringify({ version, build, cpu: "x64", shell: "gpui" }));
   const installers = {};
   for (const cpu of cpus) {
     const bytes = Buffer.from(`installer-${cpu}-${version}`);
-    writeFileSync(join(dir, windowsInstallerName(version, cpu)), bytes);
+    writeFileSync(join(dir, windowsInstallerName(version, cpu, appName)), bytes);
     installers[cpu] = bytes;
   }
   return installers;
@@ -134,13 +134,15 @@ test("a release folder becomes the manifest installed Windows apps read", async 
 
 test("a fork lists its installers under its own release tags", async (t) => {
   const dir = scratch(t);
-  writeRelease(dir, "0.1.2", 20002, ["x64"]);
+  writeRelease(dir, "0.1.2", 20002, ["x64"], "Ardios");
   const fork = "https://github.com/almatkai/ardia/releases/download/";
-  const manifest = JSON.parse(readFileSync(await writeWindowsManifest({ releaseDir: dir, version: "0.1.2", publishedUnder: fork, tagPrefix: "ardios-v" }), "utf8"));
-  assert.equal(manifest.x64.url, `${fork}ardios-v0.1.2/Ardia-0.1.2-windows-x64-setup.exe`);
+  const manifest = JSON.parse(readFileSync(await writeWindowsManifest({ releaseDir: dir, version: "0.1.2", publishedUnder: fork, tagPrefix: "ardios-v", appName: "Ardios" }), "utf8"));
+  assert.equal(manifest.x64.url, `${fork}ardios-v0.1.2/Ardios-0.1.2-windows-x64-setup.exe`);
   assert.equal(manifest.arm64, undefined);
   await assert.rejects(writeWindowsManifest({ releaseDir: dir, version: "0.1.2", tagPrefix: "../v" }), /isn't a release tag prefix/);
+  await assert.rejects(writeWindowsManifest({ releaseDir: dir, version: "0.1.2", appName: "../Ardios" }), /isn't an app name/);
   assert.equal(parseArguments(["--release-dir", dir, "--version", "0.1.2", "--key", "k.pem", "--tag-prefix", "ardios-v"]).tagPrefix, "ardios-v");
+  assert.equal(parseArguments(["--release-dir", dir, "--version", "0.1.2", "--key", "k.pem", "--app-name", "Ardios"]).appName, "Ardios");
 });
 
 test("a release folder that isn't the release is refused", async (t) => {

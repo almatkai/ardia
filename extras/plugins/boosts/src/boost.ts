@@ -29,23 +29,20 @@ function isIp(host: string): boolean {
   return host.startsWith("[") || /^\d+\.\d+\.\d+\.\d+$/.test(host);
 }
 
+const HTTP_AUTHORITY = /^https?:\/\/(?:[^/?#@]*@)?(\[[^\]/?#]+\]|[^\s%/:<>?#@[\\\]^|]+)(?::(\d*))?(?=[/?#]|$)/i;
+const LAST_PORT = 65535;
+
 export function siteOf(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-    if (host === "localhost" || isIp(host)) {
-      const port = parsed.port || new URL(url.trim().replace(/^https?:/i, "boost:")).port;
-      return port ? `${host}:${port}` : host === "localhost" ? host : null;
-    }
-    return host || null;
-  } catch {
-    return null;
-  }
+  const authority = HTTP_AUTHORITY.exec(url.trim());
+  if (!authority || Number(authority[2] ?? 0) > LAST_PORT) return null;
+  const host = authority[1].toLowerCase().replace(/^www\./, "");
+  if (host !== "localhost" && !isIp(host)) return host || null;
+  if (authority[2]) return `${host}:${authority[2]}`;
+  return host === "localhost" ? host : null;
 }
 
 export function matchesFor(site: string): string[] {
-  const host = new URL(`http://${site}`).hostname;
+  const host = site.replace(/:\d+$/, "");
   if (host === "localhost" || isIp(host)) return [`http://${host}/*`];
   return [`https://${site}/*`, `https://*.${site}/*`, `http://${site}/*`, `http://*.${site}/*`];
 }
