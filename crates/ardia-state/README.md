@@ -11,7 +11,7 @@ RUSTFLAGS='--edition=2024 -Copt-level=1' kani --target-dir "$CARGO_TARGET_DIR" -
 The Cargo command runs 22 harnesses. Append `--harness pair_shares` to select one. Keep unwinding assertions enabled. For a failing assertion, append `-Z concrete-playback --concrete-playback print` and check the input against native Rust.
 
 - Sidebar checks vary all surviving subsets of three selected rows. Window adoption checks all three-position orders of unsuitable, fallback and matching windows.
-- Split proofs cover arbitrary pairs, invalid three-pane sizes, extreme values, three-pane combinations of 1 and 2, and resizing a pane or stack.
+- Split proofs cover arbitrary pairs, invalid four-pane sizes, extreme values, four-pane combinations of 1 and 2, and resizing a pane or stack.
 - Group depth uses a single group with no parent, a self-reference or a missing parent. Layout checks cover all three-node parent graphs with valid indices and chains at and just beyond the depth limit.
 - The URI proof checks every offset into three arbitrary bytes. The clock proof checks acceptance and numeric value for four ASCII base-36 counter digits. Kani-only entry points expose the private parsers in the browsing and sync crates.
 - Frame and individual progress checks use arbitrary floating-point inputs. Aggregate progress combines an unknown-size download with a completed byte count for a known size. Frecency covers the fallback visit time. The cleanup timer varies both timestamps and the retry flag.

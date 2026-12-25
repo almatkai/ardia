@@ -1,7 +1,7 @@
 use super::*;
 
 #[kani::proof]
-#[kani::unwind(4)]
+#[kani::unwind(5)]
 fn invalid_resize() {
     let sizes: [f64; MAX_SPLIT_PANES] = kani::any();
     kani::assume(sizes.iter().any(|s| !s.is_finite() || *s <= 0.0));
@@ -78,10 +78,10 @@ fn slot_resize() {
 }
 
 #[kani::proof]
-#[kani::unwind(4)]
-fn three_shares() {
+#[kani::unwind(5)]
+fn four_shares() {
     let size = || if kani::any() { 1.0 } else { 2.0 };
-    let shares = shares_of_one(&[size(), size(), size()]).unwrap();
+    let shares = shares_of_one(&[size(), size(), size(), size()]).unwrap();
     assert!(shares.len() == MAX_SPLIT_PANES);
     assert!(shares.iter().all(|v| v.is_finite() && *v > EPSILON));
     assert!((shares.iter().sum::<f64>() - 1.0).abs() <= EPSILON);

@@ -405,7 +405,7 @@ pub fn parse_restore(
                 .collect::<Result<Vec<_>, String>>()?;
             let panes: usize = slots.iter().map(|slot| slot.tabs().len()).sum();
             if !(2..=ardia_state::splits::MAX_SPLIT_PANES).contains(&panes) {
-                return Err(format!("splits[{i}] must hold two or three tabs"));
+                return Err(format!("splits[{i}] must hold two to four tabs"));
             }
             for (n, slot) in slots.iter().enumerate() {
                 for tab in slot.tabs() {
@@ -591,7 +591,7 @@ mod tests {
                     { "slots": [{ "tabId": "a" }, { "tabId": "b" }] },
                     { "slots": [{ "tabId": "c" }] },
                 ] }),
-                "splits[1] must hold two or three tabs",
+                "splits[1] must hold two to four tabs",
             ),
         ] {
             let error = parse(options.clone()).err().unwrap_or_default();

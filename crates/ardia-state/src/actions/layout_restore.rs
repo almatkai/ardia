@@ -360,7 +360,7 @@ impl Tx<'_> {
             let at = || format!("splits[{s}]");
             let panes: Vec<usize> = split.slots.iter().flat_map(LayoutSlot::tabs).collect();
             if panes.len() < 2 || panes.len() > MAX_SPLIT_PANES {
-                return Err(entry_at(at(), "a split holds two or three tabs"));
+                return Err(entry_at(at(), "a split holds two to four tabs"));
             }
             for (n, pane) in panes.iter().enumerate() {
                 if *pane >= tabs {

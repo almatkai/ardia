@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-pub const MAX_SPLIT_PANES: usize = 3;
+pub const MAX_SPLIT_PANES: usize = 4;
 const EPSILON: f64 = 1e-6;
 
 string_enum!(SplitSide { Left = "left", Right = "right", Top = "top", Bottom = "bottom" } default Right);
@@ -789,23 +789,45 @@ mod tests {
                 .iter()
                 .all(|s| (s.size() - 1.0 / 3.0).abs() < 1e-9)
         );
-        assert_eq!(MAX_SPLIT_PANES, 3);
+        assert_eq!(MAX_SPLIT_PANES, 4);
+        let four = three
+            .inserted(&TabId::new("c"), &TabId::new("d"), SplitSide::Right)
+            .unwrap();
+        assert_eq!(four.tab_ids(), tabs(&["a", "b", "c", "d"]));
+        assert!(four.slots.iter().all(|s| (s.size() - 0.25).abs() < 1e-9));
         assert!(
-            three
-                .inserted(&TabId::new("c"), &TabId::new("d"), SplitSide::Bottom)
+            four.inserted(&TabId::new("d"), &TabId::new("e"), SplitSide::Bottom)
                 .is_none()
         );
         assert!(
-            three
-                .inserted(&TabId::new("a"), &TabId::new("e"), SplitSide::Left)
+            four.inserted(&TabId::new("a"), &TabId::new("e"), SplitSide::Left)
                 .is_none()
         );
-        assert!(!SplitView::can_insert(Some(&three), "a", SplitSide::Left));
+        assert!(!SplitView::can_insert(Some(&four), "a", SplitSide::Left));
         let stacked = pair
             .inserted(&TabId::new("b"), &TabId::new("c"), SplitSide::Bottom)
             .unwrap();
         assert_eq!(stacked.pane_count(), 3);
         assert!(stacked.is_stacked("c"));
+        let corners = stacked
+            .inserted(&TabId::new("a"), &TabId::new("d"), SplitSide::Bottom)
+            .unwrap();
+        assert_eq!(corners.pane_count(), 4);
+        assert!(
+            corners
+                .pane_boxes()
+                .iter()
+                .all(|(_, pane)| pane.width == 0.5 && pane.height == 0.5)
+        );
+        assert_eq!(
+            corners
+                .neighbor("d", PaneDirection::Right)
+                .unwrap()
+                .as_str(),
+            "c"
+        );
+        assert_eq!(corners.normalized(), corners);
+        assert!(!SplitView::can_insert(Some(&corners), "a", SplitSide::Left));
         assert!(SplitView::can_insert(None, "a", SplitSide::Left));
     }
 
