@@ -1,4 +1,4 @@
-const installZapPicker = (name) => {
+const installZapPicker = (name, styling = false) => {
   const DEPTH = 32;
   const SELECTOR = 1024;
   const STATE_CLASS = /^(?:is-|has-)?(?:active|hover|hovered|focus|focused|open|opened|selected|visible|show|shown|hidden|current|loaded|loading)$/i;
@@ -42,7 +42,8 @@ const installZapPicker = (name) => {
   const host = document.createElement("ardia-zap");
   host.style.cssText = "all:initial;display:block;position:fixed;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;background:transparent;overflow:hidden;cursor:crosshair;z-index:2147483647";
   const outline = document.createElement("div");
-  outline.style.cssText = "position:fixed;box-sizing:border-box;border:2px solid #d93036;border-radius:2px;pointer-events:none;display:none";
+  outline.style.cssText = "position:fixed;box-sizing:border-box;border:2px solid;border-radius:2px;pointer-events:none;display:none";
+  outline.style.borderColor = styling ? "#0a84ff" : "#d93036";
   host.attachShadow({ mode: "closed" }).append(outline);
 
   const key = Symbol.for(name);
@@ -80,10 +81,26 @@ const installZapPicker = (name) => {
     host.remove();
     deliver({ kind: "left" });
   };
+  const seen = (color) => {
+    const alpha = color.includes("/") ? color.split("/")[1] : color.startsWith("rgba") ? color.split(",")[3] : "1";
+    return Number.parseFloat(alpha) > 0.02;
+  };
+  const filled = (element) => {
+    const style = getComputedStyle(element);
+    return seen(style.backgroundColor) || style.backgroundImage !== "none";
+  };
+  const HOLDS = "img,picture,video,canvas,svg,iframe,input,textarea,select,button";
+  const isEmptyFrame = (element) =>
+    !element.matches(HOLDS) && !filled(element) && ![...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.data.trim());
+  const aimed = (target) => {
+    if (!styling) return target;
+    for (let at = target; at && at !== document.body && at !== document.documentElement; at = at.parentElement) if (!isEmptyFrame(at)) return at;
+    return target;
+  };
   const under = () => {
     const found = point ? document.elementsFromPoint(point.x, point.y).find((element) => element !== host) : null;
     const target = found?.ownerSVGElement || found;
-    return target && target !== document.documentElement && target !== document.body ? target : null;
+    return target && target !== document.documentElement && target !== document.body ? aimed(target) : null;
   };
   const update = () => {
     const target = under();

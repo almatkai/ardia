@@ -12,6 +12,7 @@ use gpui::{
     Stateful, Styled, Subscription, Task, Window, canvas, div, img, prelude::*,
 };
 
+use crate::host::PickAim;
 use crate::look::Palette;
 use crate::msg::{Emit, Msg};
 use crate::primitives::a11y::{Accessible, Role};
@@ -27,6 +28,7 @@ use crate::scale::px;
 use crate::window::layout::Rect;
 
 mod code;
+mod element;
 mod menu;
 mod parts;
 mod reset;
@@ -34,6 +36,7 @@ mod zap;
 
 use code::CodeSection;
 pub use code::SAVE_AFTER;
+use element::Layer;
 use menu::{MenuPlace, PanelMenu};
 use parts::Part;
 
@@ -129,7 +132,9 @@ pub struct BoostPanel {
     at: Point<f32>,
     room: f32,
     page: Page,
-    zapping: Option<Task<()>>,
+    target: Option<SharedString>,
+    layer: Layer,
+    zapping: Option<(PickAim, Task<()>)>,
     code: CodeSection,
     menu: PanelMenu,
     scroll: ScrollHandle,
@@ -232,6 +237,8 @@ impl BoostPanel {
             at: gpui::point(0.0, 0.0),
             room: f32::MAX,
             page,
+            target: None,
+            layer: Layer::default(),
             zapping: None,
             code: CodeSection::default(),
             menu: PanelMenu::default(),
@@ -279,6 +286,8 @@ impl BoostPanel {
         }
         if self.zapping() {
             self.stop_zapping(cx);
+        } else if self.target.is_some() {
+            self.show_whole_page(cx);
         } else {
             self.close(window, cx);
         }
@@ -336,6 +345,7 @@ impl BoostPanel {
         ardia_telemetry::counts::count("boost_panel_resets");
         self.stop_zapping(cx);
         self.code.forget_typing();
+        self.target = None;
         self.store(None, cx);
     }
 
@@ -359,11 +369,29 @@ impl BoostPanel {
 
     fn color_part(&mut self, tint: Option<Tint>, cx: &mut Context<Self>) {
         let part = self.part;
-        self.edit(|boost| part.set_tint(boost, tint), cx);
+        let layer = self.layer;
+        match self.target.clone() {
+            Some(target) => self.edit(
+                |boost| {
+                    boost.style_element(&target, |element| layer.shade_mut(element).tint = tint);
+                },
+                cx,
+            ),
+            None => self.edit(|boost| part.set_tint(boost, tint), cx),
+        }
+    }
+
+    fn tint(&self, boost: &Boost) -> Option<Tint> {
+        match &self.target {
+            Some(target) => boost
+                .element(target)
+                .and_then(|element| self.layer.shade(element).tint),
+            None => self.part.tint(boost),
+        }
     }
 
     fn nudge_pad(&mut self, dx: f64, dy: f64, cx: &mut Context<Self>) {
-        let (x, y) = pad_point(self.part.tint(&self.boost()));
+        let (x, y) = pad_point(self.tint(&self.boost()));
         self.color_part(pad_tint(x + dx, y + dy), cx);
     }
 
@@ -633,7 +661,7 @@ impl BoostPanel {
         let moved = Rc::clone(&bounds);
         let focus = keyboard_focus(&"boost-pad".into(), true, window, cx);
         let ring = focus.is_focused(window) && window.last_input_was_keyboard();
-        let tint = self.part.tint(boost);
+        let tint = self.tint(boost);
         let (x, y) = pad_point(tint);
         let value = tint.map_or_else(
             || crate::i18n::t("None").to_owned(),
@@ -851,14 +879,32 @@ impl BoostPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let reset = (live && value != 100).then(|| {
+        let changed = live && value != 100;
+        let reset = move |boost: &mut Boost| set(boost, 100);
+        self.slider_with(id, label, value, range, changed, set, reset, window, cx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn slider_with(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        value: u16,
+        range: RangeInclusive<u16>,
+        changed: bool,
+        set: impl Fn(&mut Boost, u16) + 'static,
+        back: impl Fn(&mut Boost) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let reset = changed.then(|| {
             self.reset_button(
                 format!("{id}-reset"),
                 "Reset",
                 window,
                 cx,
                 move |this, _, cx| {
-                    this.edit(|boost| set(boost, 100), cx);
+                    this.edit(|boost| back(boost), cx);
                 },
             )
         });
@@ -1073,12 +1119,20 @@ impl Render for BoostPanel {
         let p = self.p;
         let boost = self.boost();
         let dim = if boost.enabled { 1.0 } else { DIMMED };
+        let whole = self.target.is_none();
         let header = self.header(&boost, window, cx);
-        let parts = self.part_tabs(&boost, window, cx);
+        let bar = self.target_bar(&boost, window, cx);
+        let parts = match &self.target {
+            Some(target) => self.layer_tabs(target, &boost, window, cx),
+            None => self.part_tabs(&boost, window, cx),
+        };
         let pad = self.pad(&boost, window, cx);
-        let shade = self.part_sliders(&boost, window, cx);
+        let shade = match &self.target {
+            Some(target) => self.layer_sliders(target, &boost, window, cx),
+            None => self.part_sliders(&boost, window, cx),
+        };
         let tint_reset = self.reset_mark(
-            (boost.enabled && self.part.tint(&boost).is_some()).then_some("boost-tint-reset"),
+            (boost.enabled && self.tint(&boost).is_some()).then_some("boost-tint-reset"),
             "Reset Color",
             reset::INSIDE,
             window,
@@ -1099,6 +1153,7 @@ impl Render for BoostPanel {
         let text = self.text_row(&boost, window, cx);
         let zap = self.zap_section(&boost, window, cx);
         let code = self.code_section(&boost, window, cx);
+        let elements = self.element_section(&boost, window, cx);
         let menu = self.open_menu(window, cx);
         crate::content::web_slot::page_hole_shell(div().id("boost-panel"), radius::panel())
             .debug_selector(|| "boost-panel".into())
@@ -1152,15 +1207,19 @@ impl Render for BoostPanel {
                     .flex()
                     .flex_col()
                     .gap(px(PAD))
+                    .children(bar.map(|bar| div().flex_none().opacity(dim).child(bar)))
                     .child(div().flex_none().opacity(dim).child(parts))
                     .child(self.resettable(pad, tint_reset).flex_none().opacity(dim))
                     .children(shade.map(|rows| div().flex_none().opacity(dim).child(rows)))
-                    .child(tools)
-                    .children(adjust.map(|rows| div().flex_none().opacity(dim).child(rows)))
-                    .child(self.resettable(fonts, font_reset).flex_none().opacity(dim))
-                    .child(div().flex_none().opacity(dim).child(text))
-                    .child(zap.opacity(dim))
-                    .child(code),
+                    .child(elements.opacity(dim))
+                    .when(whole, |this| {
+                        this.child(tools)
+                            .children(adjust.map(|rows| div().flex_none().opacity(dim).child(rows)))
+                            .child(self.resettable(fonts, font_reset).flex_none().opacity(dim))
+                            .child(div().flex_none().opacity(dim).child(text))
+                            .child(zap.opacity(dim))
+                            .child(code)
+                    }),
             )
             .children(menu)
     }
