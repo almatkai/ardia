@@ -9,6 +9,7 @@
  "{count} spaces": "{count} 个空间",
  "{count} open tab": "{count} 个打开的标签页",
  "{count} open tabs": "{count} 个打开的标签页",
+ "This deletes {spaces} and {tabs}. This profile's history, bookmarks and site data stay on this computer. This cannot be undone.": "这将删除 {spaces} 和 {tabs}。此个人资料的历史记录、书签和网站数据会保留在这台电脑上。此操作无法撤销。",
  "This deletes {spaces} and {tabs}, together with this profile's history, bookmarks and site data. This cannot be undone.": "这将删除 {spaces} 和 {tabs}，以及此个人资料的历史记录、书签和网站数据。此操作无法撤销。",
  "This deletes this space and its tabs. The profile's logins and Favorites stay.": "这将删除此空间及其标签页。个人资料的登录信息和收藏夹将保留。",
  "A closed tab group": "已关闭的标签页组",

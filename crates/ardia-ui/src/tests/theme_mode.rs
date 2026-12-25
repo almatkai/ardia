@@ -605,16 +605,12 @@ fn settings_opened_from_incognito_light_stays_light_and_confirms_without_main_wi
                 .all(|appearance| *appearance == gpui::BackdropAppearance::Light),
         "Settings popovers pin their NSVisualEffectView appearance to light: {popover_appearances:?}"
     );
-    use crate::settings::DeletedData;
-    let shared = if crate::popovers::tab_menu_extras::TAB_CONTAINERS {
-        DeletedData::OnlyContainers
-    } else {
-        DeletedData::Nothing
-    };
-    for (profile, shares, deleted) in [
-        ("default", false, DeletedData::Nothing),
-        ("work", false, DeletedData::Everything),
-        ("work", true, shared),
+    let stays = "bookmarks and site data stay on this computer. This cannot be undone.";
+    let goes = "bookmarks and site data. This cannot be undone.";
+    for (profile, shares, ending) in [
+        ("default", false, Some(stays)),
+        ("work", false, Some(goes)),
+        ("work", true, None),
     ] {
         if shares {
             let work = host.store().snapshot().profile_order[1].clone();
@@ -654,11 +650,17 @@ fn settings_opened_from_incognito_light_stays_light_and_confirms_without_main_wi
             );
         });
         cx.run_until_parked();
-        assert_eq!(
-            questions()[before..],
-            [crate::settings::delete_profile_question("", deleted).message],
-            "Settings asks about {profile} even when only an Incognito window is open"
-        );
+        let asked = questions()[before..].to_vec();
+        match ending {
+            Some(ending) => assert!(
+                matches!(asked.as_slice(), [message] if message.ends_with(ending)),
+                "Settings asks about {profile} even when only an Incognito window is open: {asked:?}"
+            ),
+            None => assert!(
+                asked.is_empty(),
+                "the one profile left, with both spaces, can't be deleted: {asked:?}"
+            ),
+        }
     }
 }
 
