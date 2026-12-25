@@ -220,7 +220,7 @@ pub const METHODS: &[SocketMethod] = &[
         "splits.create", true, Now(create), "split",
         "Show tabs of one window side by side",
         schema::obj(json!({
-            "tabs": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 3, "description": "2 to 3 tab ids of one window"},
+            "tabs": {"type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": ardia_state::splits::MAX_SPLIT_PANES, "description": "2 to 4 tab ids of one window"},
             "orientation": schema::one_of(&["horizontal", "vertical"], "Side by side (horizontal) or stacked (vertical)")
         }), &["tabs"])
     },
