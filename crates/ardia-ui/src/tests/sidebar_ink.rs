@@ -38,6 +38,11 @@ fn open(theme: Option<ProfileTheme>, cx: &mut TestAppContext) -> Browser {
             patch: SettingsPatch::new().set("appearance", "dark"),
             from_sync: false,
         });
+        host.dispatch(Action::CreateProfile {
+            name: "Work".into(),
+            color: None,
+            icon: None,
+        });
         let theme = theme.map(Arc::new);
         for profile in host.store().snapshot().profile_order.to_vec() {
             host.dispatch(Action::UpdateProfile {
@@ -55,6 +60,7 @@ fn open(theme: Option<ProfileTheme>, cx: &mut TestAppContext) -> Browser {
 
 struct Marks {
     marks: Vec<(Bounds<Pixels>, Hsla)>,
+    dots: Vec<(Bounds<Pixels>, Hsla)>,
     backdrop: FallbackBackdrop,
     size: [f32; 2],
 }
@@ -70,7 +76,7 @@ fn sidebar_marks(browser: &Browser, cx: &mut TestAppContext) -> Marks {
         gradients: view.look().backdrop_gradients(window, view.host.as_ref()),
         active: true,
     });
-    let marks = browser.update(cx, |_, window, _| {
+    let (marks, dots) = browser.update(cx, |_, window, _| {
         let scale = window.scale_factor();
         let scene = window.painted_scene();
         let mono = scene
@@ -81,21 +87,32 @@ fn sidebar_marks(browser: &Browser, cx: &mut TestAppContext) -> Marks {
             .subpixel_sprites
             .iter()
             .map(|sprite| (sprite.bounds, sprite.content_mask.bounds, sprite.color));
-        mono.chain(subpixel)
-            .map(|(bounds, mask, color)| {
-                let shown = bounds.intersect(&mask);
-                (shown.map(|value| px(value.0 / scale)), color)
-            })
-            .filter(|(shown, color)| {
-                shown.size.width > px(1.0)
-                    && shown.size.height > px(1.0)
-                    && color.a > 0.3
-                    && sidebar.contains(&shown.center())
-            })
-            .collect()
+        let dots = scene.quads.iter().filter_map(|quad| {
+            let size = quad.bounds.size.map(|side| side.0 / scale);
+            let dot = size.width.max(size.height) < 8.0;
+            let fill = quad.background.as_solid().filter(|_| dot)?;
+            Some((quad.bounds, quad.content_mask.bounds, fill))
+        });
+        let shown = |(bounds, mask, color): (
+            Bounds<gpui::ScaledPixels>,
+            Bounds<gpui::ScaledPixels>,
+            Hsla,
+        )| {
+            let shown = bounds.intersect(&mask).map(|value| px(value.0 / scale));
+            let seen = shown.size.width > px(1.0)
+                && shown.size.height > px(1.0)
+                && color.a > 0.3
+                && sidebar.contains(&shown.center());
+            seen.then_some((shown, color))
+        };
+        (
+            mono.chain(subpixel).filter_map(shown).collect::<Vec<_>>(),
+            dots.filter_map(shown).collect::<Vec<_>>(),
+        )
     });
     Marks {
         marks,
+        dots,
         backdrop,
         size,
     }
@@ -105,6 +122,7 @@ impl Marks {
     fn least_contrast(&self) -> f32 {
         self.marks
             .iter()
+            .chain(&self.dots)
             .map(|(bounds, color)| {
                 let at = bounds.center();
                 let shown = self
@@ -148,6 +166,9 @@ fn sidebar_marks_read_on_the_part_of_the_art_behind_each_of_them(cx: &mut TestAp
             },
             "top {top}, bottom {bottom}: the ink turns with the art"
         );
+        assert!(!marks.dots.is_empty(), "the footer paints a dot per space");
+        let turned = |(_, color): &(_, Hsla)| (color.l > 0.5) == (top > bottom);
+        assert!(marks.dots.iter().all(turned), "the dots turn with the art");
         let least = marks.least_contrast();
         assert!(
             least >= 2.9,

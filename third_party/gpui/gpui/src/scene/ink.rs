@@ -281,17 +281,21 @@ impl Scene {
             return primitive;
         }
         let most_line = MOST_LINE_SIDE * self.ink.scale;
-        let thin = |bounds: Bounds<ScaledPixels>| {
-            bounds.size.width.0.min(bounds.size.height.0) <= most_line
+        let least_fill = LEAST_FILL_SIDE * self.ink.scale;
+        let a_line_or_a_dot = |bounds: Bounds<ScaledPixels>| {
+            let (width, height) = (bounds.size.width.0, bounds.size.height.0);
+            width.min(height) <= most_line || width.max(height) < least_fill
         };
         let (ink, bounds) = match &primitive {
             Primitive::MonochromeSprite(sprite) => (sprite.color, sprite.bounds),
             Primitive::SubpixelSprite(sprite) => (sprite.color, sprite.bounds),
             Primitive::Underline(line) => (line.color, line.bounds),
-            Primitive::Quad(quad) if thin(quad.bounds) => match quad.background.as_solid() {
-                Some(fill) => (fill, quad.bounds),
-                None => return primitive,
-            },
+            Primitive::Quad(quad) if a_line_or_a_dot(quad.bounds) => {
+                match quad.background.as_solid() {
+                    Some(fill) => (fill, quad.bounds),
+                    None => return primitive,
+                }
+            }
             _ => return primitive,
         };
         let bounds = self.ink_bounds(bounds);
@@ -400,6 +404,23 @@ mod tests {
             vec![grey, crate::black(), crate::white(), grey]
         );
         assert!(!scene.effects_active());
+    }
+
+    #[test]
+    fn a_dot_is_ink_and_a_larger_fill_is_not() {
+        let mut scene = Scene::default();
+        let grey = crate::hsla(0., 0., 0.5, 1.);
+        scene.push_ink(Some(InkScope::new(Split)), 2.);
+        scene.insert_primitive(quad(rect(0., 0., 12., 12.), grey));
+        scene.insert_primitive(quad(rect(0., 20., 16., 16.), grey));
+        scene.insert_primitive(quad(rect(0., 40., 60., 12.), grey));
+        scene.pop_ink();
+        let shown: Vec<_> = scene
+            .quads
+            .iter()
+            .filter_map(|quad| quad.background.as_solid())
+            .collect();
+        assert_eq!(shown, vec![crate::black(), grey, grey]);
     }
 
     #[test]
