@@ -3,6 +3,7 @@ use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, pre
 use super::{CardSpec, SidebarSpec};
 use crate::scale::px;
 use crate::window::chrome::Chrome;
+use crate::window::ink_ground::inked;
 use crate::window::layout::Rect;
 use crate::window::place_at::PlaceAt;
 
@@ -12,10 +13,17 @@ pub struct TabStripSpec {
     pub sink: f32,
 }
 
-pub fn draw_tab_strip(c: &Chrome, spec: &TabStripSpec, _: &mut Window, _: &mut App) -> AnyElement {
-    crate::sidebar::tab_strip::with_selected_sink(spec.sink, || {
+pub fn draw_tab_strip(
+    c: &Chrome,
+    spec: &TabStripSpec,
+    window: &mut Window,
+    _: &mut App,
+) -> AnyElement {
+    let ground = c.strip_ink_ground(spec.rect.bottom(), window);
+    let strip = crate::sidebar::tab_strip::with_selected_sink(spec.sink, || {
         gpui::hot_call!(crate::sidebar::tab_strip::tab_strip, &c.ink(), spec.rect)
-    })
+    });
+    inked(ground, strip.into_any_element()).into_any_element()
 }
 
 pub(super) fn stationary(view: gpui::AnyView, clip: Rect, fresh: bool) -> AnyElement {
@@ -37,13 +45,15 @@ pub fn draw_sidebar(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    crate::sidebar::group_list::motion::with_folds(window, cx, |window| {
+    let ground = c.sidebar_ink_ground(window);
+    let sidebar = crate::sidebar::group_list::motion::with_folds(window, cx, |window| {
         if c.layout.sidebar.is_some() {
             gpui::hot_call!(crate::sidebar::docked_sidebar, c, window, spec.rect)
         } else {
             gpui::hot_call!(crate::sidebar::sidebar_body, c, window)
         }
-    })
+    });
+    inked(ground, sidebar.into_any_element()).into_any_element()
 }
 
 pub fn draw_card(c: &Chrome, spec: &CardSpec, window: &mut Window, cx: &mut App) -> AnyElement {

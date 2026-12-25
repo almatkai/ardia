@@ -721,7 +721,11 @@ fn paint_line(
         align_width,
         wrap_boundaries,
     );
-    window.paint_layer(line_bounds, |window| {
+    let ink_line = line_bounds
+        .intersect(&window.content_mask().bounds)
+        .scale(window.scale_factor());
+    let outer_ink_line = window.next_frame.scene.set_ink_line(Some(ink_line));
+    let painted = window.paint_layer(line_bounds, |window| {
         let padding_top = (line_height - layout.ascent - layout.descent) / 2.;
         let baseline_offset = point(px(0.), padding_top + layout.ascent);
         let underline_y_offset = underline_y_offset(line_height, layout.ascent, layout.descent);
@@ -987,7 +991,9 @@ fn paint_line(
         }
 
         Ok(())
-    })
+    });
+    window.next_frame.scene.set_ink_line(outer_ink_line);
+    painted
 }
 
 /// Painting backgrounds walks every glyph and opens a layer, so callers skip it when there's

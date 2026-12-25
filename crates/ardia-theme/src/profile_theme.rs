@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use std::f64::consts::PI;
 use std::sync::Arc;
 
+pub mod legible;
 mod selection;
 
 pub const MAX_THEME_STOPS: usize = 3;
@@ -316,13 +317,13 @@ impl ThemeLook {
     }
 
     pub fn opaque_tint(&self, dark: bool) -> [RgbaColor; 2] {
-        if self.art.is_some() {
+        if let Some(art) = &self.art {
             let mut darkest = RgbaColor::WHITE;
             let mut lightest = RgbaColor::BLACK;
             for column in 0..5 {
                 for row in 0..17 {
-                    let color =
-                        unit_color(self.composite(dark, column as f64 * 0.075, row as f64 / 16.0));
+                    let shown = self.composite(dark, column as f64 * 0.075, row as f64 / 16.0);
+                    let color = unit_color(art.effects.toned(shown));
                     if color.luminance() < darkest.luminance() {
                         darkest = color;
                     }

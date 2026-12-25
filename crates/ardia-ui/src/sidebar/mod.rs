@@ -87,6 +87,7 @@ use crate::sidebar::scroll_edge::{
     EDGE_INSET, edge_line, edge_slot, hidden_below, list_edge_lift, scrolled_past_top, span_of,
 };
 use crate::window::chrome::Chrome;
+use crate::window::ink_ground::inked;
 use crate::window::layout::{ARC_FIELD_GAP, ARC_FIELD_ROW, Rect};
 pub use empty_field::{EmptyFieldButtons, empty_field_buttons};
 use page_snapshots::CachedPageSnapshot;
@@ -1742,7 +1743,7 @@ fn pages(
     page_height: f32,
 ) -> AnyElement {
     if let Some(draft) = create_slide::frame(c.window.id.as_str(), c.layout.sidebar_width) {
-        return create_slide::pages(c, draft, page_height);
+        return create_slide::pages(c, window, draft, page_height);
     }
     let width = c.layout.sidebar_width;
     let current = c.window.profile_id.clone();
@@ -1906,6 +1907,11 @@ fn pages(
             }
             page(chrome, &profile, page_height, top_apps_anchored, None)
         };
+        let ground = chrome.sidebar_ink_ground(window);
+        let body = inked(
+            ground.map(|ground| ground.moved(gpui::point(px(offset), px(0.0)))),
+            body,
+        );
         Some(
             div()
                 .id(SharedString::from(format!("sidebar-page:{profile}")))
@@ -1943,7 +1949,7 @@ fn pages(
         .children(anchored_profile.map(|profile| {
             let inner = sidebar_inner_width(c);
             let grid = if profile == current {
-                tile_grid(c, &profile, inner, drag::GridPlace::Fixed)
+                tile_grid(c, &profile, inner, drag::GridPlace::Fixed).into_any_element()
             } else {
                 let sections =
                     model::shared_sections_for(c.state, c.window.id.as_str(), Some(&profile));
@@ -1958,7 +1964,11 @@ fn pages(
                     p: &ink.p,
                     ..*c
                 };
-                tile_grid(&chrome, &profile, inner, drag::GridPlace::Fixed)
+                inked(
+                    chrome.sidebar_ink_ground(window),
+                    tile_grid(&chrome, &profile, inner, drag::GridPlace::Fixed).into_any_element(),
+                )
+                .into_any_element()
             };
             div()
                 .id("shared-top-apps")
