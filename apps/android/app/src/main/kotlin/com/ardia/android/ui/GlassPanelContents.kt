@@ -389,7 +389,7 @@ internal fun CreatePanel(browser: Browser, state: GlassBarState, dark: Boolean) 
     fun row(id: String, icon: ImageVector, text: String, onPress: () -> Unit) =
         GlassRowItem(state, "create:$id", text, dark, onPress) { Symbol(icon, size = 22.dp, tint = GlassInk.ink(dark)) }
     Column {
-        if (separate) row("profile", ArdiaSymbols.macbookAndIphone, "New profile") { state.open(GlassPanel.EditProfile(null, GlassPart.Plus)) }
+        if (separate) row("profile", SpaceIcons.person, "New profile") { state.open(GlassPanel.EditProfile(null, GlassPart.Plus)) }
         if (!incognito) row("space", ArdiaSymbols.squareOnSquareDashed, "New space") { state.open(GlassPanel.EditSpace(null, GlassPart.Plus)) }
         if (tab != null) row("folder", ArdiaSymbols.folderFill, "New folder") { state.open(GlassPanel.NewFolder(tab.id)) }
         if (snapshot.canReopen && !incognito) row("reopen", ArdiaSymbols.arrowUturnBackward, "Reopen closed tab") { state.close(); browser.reopenLastClosed() }

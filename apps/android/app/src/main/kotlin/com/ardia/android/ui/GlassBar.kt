@@ -449,6 +449,7 @@ private fun PlusButton(browser: Browser, state: GlassBarState, dark: Boolean, on
                     down.consume()
                     var travelled = Offset.Zero
                     var strayed = false
+                    var heldMs = 0L
                     val lifted = try {
                         withTimeout(GlassBarSize.HOLD_MS) {
                             while (true) {
@@ -456,6 +457,7 @@ private fun PlusButton(browser: Browser, state: GlassBarState, dark: Boolean, on
                                 change.consume()
                                 travelled += change.position - change.previousPosition
                                 if (travelled.getDistance() > slack) strayed = true
+                                heldMs = change.uptimeMillis - down.uptimeMillis
                                 if (!change.pressed) return@withTimeout true
                             }
                             @Suppress("UNREACHABLE_CODE")
@@ -467,7 +469,7 @@ private fun PlusButton(browser: Browser, state: GlassBarState, dark: Boolean, on
                     if (lifted != null) {
                         if (lifted && !strayed) {
                             haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                            search()
+                            if (heldMs < GlassBarSize.HOLD_MS) search() else state.open(GlassPanel.Create)
                         }
                         return@awaitEachGesture
                     }

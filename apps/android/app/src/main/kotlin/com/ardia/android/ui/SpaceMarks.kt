@@ -57,6 +57,8 @@ object SpaceIcons {
         drawn("space.hammer", "M14.4 5.6 10.7 1.9c-1.4-.9-3.6-.9-5.4.4l1.4 1 -1.3 1.3 3.3 3.3 1.4-1.4 1.8 1.6Z", "M8.4 7.4l-5.9 6.1", 2.4f)
     }
 
+    val person by lazy { drawn("profile.person", "M8 1.75a3.1 3.1 0 1 1 0 6.2a3.1 3.1 0 1 1 0-6.2ZM8 9.2c3.5 0 5.9 1.75 5.9 4.1 0 .6-.4.95-1 .95H3.1c-.6 0-1-.35-1-.95 0-2.35 2.4-4.1 5.9-4.1Z") }
+
     val choices = listOf("star.fill", "house.fill", "leaf.fill", "airplane", "hammer.fill", "paintpalette.fill", "folder.fill", "globe", "moon.fill", "sun.max.fill", "sparkles", "play.fill")
 
     fun named(name: String?): ImageVector? = when (name?.removeSuffix(".fill")) {
