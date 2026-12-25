@@ -35,6 +35,9 @@ Ardia builds on and ships third-party software under its own licenses, including
   the phone apps' Liquid Glass lens and rim light are a port of its glass shader's height profile, refraction
   and specular math (packages/phone/android/src/main/java/com/ardia/phone/LiquidGlass.kt on Android,
   packages/phone/ios/ArdiaKit/Sources/ArdiaDesign/LiquidGlassShader.swift on iPhone)
+- expo-liquid-glass-ui-android by AboodyAlaze (MIT, see third_party/expo-liquid-glass-ui-android/LICENSE),
+  https://github.com/AboodyAlaze/expo-liquid-glass-ui-android: the Android app's bottom bar and its panels draw glass
+  with a port of its AGSL shader (apps/android/app/src/main/kotlin/com/ardia/android/glass/GlassShader.kt)
 - liquid-glass by Bilal Abdullah Gürşen (MIT, see third_party/liquid-glass/LICENSE), https://github.com/bilalgursen/liquid-glass:
   its shared WebGL2 glass engine and DOM snapshot, vendored from commit 6b3913ff171ad592a4d8c8b8a9d72fb64647c305 with a
   leading `// @ts-nocheck` and Ardia's patches (listeners released on WebGL context loss and once no glass is left, no
