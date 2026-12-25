@@ -3,7 +3,7 @@ use ardia_state::commands::{COMMANDS, Command};
 use ardia_state::shortcuts::Platform;
 use gpui::SharedString;
 
-use crate::settings::panes::{menu_position, profile_shortcut_rows};
+use crate::settings::panes::{menu_paths, menu_position, profile_shortcut_rows};
 
 const EXPANDED: [Command; 2] = [Command::TabSwitcher, Command::SelectTab];
 
@@ -57,6 +57,7 @@ pub(super) fn expanded_rows(
     state: &BrowserState,
 ) -> impl Iterator<Item = ((usize, usize), SharedString, SharedString)> {
     let profiles_at = menu_position(Command::NextProfile.id());
+    let profiles_after = if menu_paths().is_empty() { 3 } else { 0 };
     EXPANDED
         .into_iter()
         .flat_map(|command| {
@@ -72,7 +73,7 @@ pub(super) fn expanded_rows(
         .chain(
             profile_shortcut_rows(state)
                 .into_iter()
-                .map(move |(id, title)| ((profiles_at, 0), id, title)),
+                .map(move |(id, title)| ((profiles_at, profiles_after), id, title)),
         )
 }
 

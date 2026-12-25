@@ -810,7 +810,9 @@ fn scan_sources(root: &Path, scan: fn(&str, &str) -> Vec<String>) -> Vec<String>
             if test_only(&relative) {
                 continue;
             }
-            let text = std::fs::read_to_string(&file).expect("read Rust source");
+            let text = std::fs::read_to_string(&file)
+                .expect("read Rust source")
+                .replace("\r\n", "\n");
             found.extend(scan(&relative, &text));
         }
     }
