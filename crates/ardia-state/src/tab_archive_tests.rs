@@ -1,5 +1,6 @@
 use super::*;
 use crate::closed::{ClosedGroup, ClosedTab, ClosedWindow};
+use crate::ids::WindowId;
 
 fn work() -> ProfileId {
     ProfileId::new("p:work")
@@ -40,7 +41,7 @@ fn only_real_pages_outside_incognito_are_kept() {
     for url in ["", "about:blank", "ardia://newtab", "javascript:alert(1)"] {
         assert_eq!(ArchivedTab::new(url, "", &work(), 1), None, "{url}");
     }
-    let private = work().incognito();
+    let private = ProfileId::incognito(&WindowId::new("w-1"), &work());
     assert_eq!(
         ArchivedTab::new("https://a.example/", "", &private, 1),
         None
