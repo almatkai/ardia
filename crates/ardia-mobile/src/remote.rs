@@ -205,6 +205,7 @@ pub enum SettingKey {
     ArchiveCardShown,
     SwipeHintShown,
     DeckGrid,
+    TabsStayInPlace,
     Color,
     CustomTheme,
     PresetThemes,

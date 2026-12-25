@@ -59,6 +59,7 @@ internal class WebViewPage(
     setup: PageSetup,
     private var popup: PopupRequest?,
 ) : Page, DiscardablePage {
+    internal val profile: String? = setup.profile
     private val mutableState = MutableStateFlow(PageState(url = setup.url, title = setup.title))
     private val mutableView = MutableStateFlow<View?>(null)
     private val mutableRequest = MutableStateFlow<PageRequest?>(null)
@@ -228,7 +229,7 @@ internal class WebViewPage(
     override fun makeLive() {
         if (webView != null || released) return
         if (!processRecovery.loadsWhenMadeLive(isShownNow())) return
-        val web = engine.createWebView(isPrivate)
+        val web = engine.createWebView(isPrivate, profile)
         configure(web)
         sizeLikeShownPage(web)
         webView = web
@@ -1393,6 +1394,7 @@ internal class WebViewPage(
                     referer = mutableState.value.url?.takeIf(BrowserUrl::isWeb),
                     isPrivate = isPrivate,
                     privateSession = if (isPrivate) engine.currentPrivateSession() else null,
+                    profile = profile,
                 ),
             ),
         )

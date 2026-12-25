@@ -116,6 +116,7 @@ import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.input.pointer.positionChange
 import com.ardia.android.browse.SearchOrigin
+import com.ardia.android.browse.SwipeLine
 import com.ardia.design.LocalReduceMotion
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -260,7 +261,8 @@ fun TabDeck(
     val allGroups by browser.store.groups.collectAsState()
     var naming by remember { mutableStateOf<GroupNaming?>(null) }
     val backEnabled = !exiting && !overlayVisible && naming == null
-    val ordered = remember(all, grid) { if (grid) all.sortedBy { it.position } else all }
+    val byPlace = grid || SwipeLine.staysInPlace(values)
+    val ordered = remember(all, byPlace) { if (byPlace) all.sortedBy { it.position } else all }
     val groups = remember(ordered, allGroups) { TabGroupLayout.scoped(allGroups, ordered.map { it.id }) }
     val slots = remember(ordered, groups, query) { TabGroupLayout.deck(ordered, groups, query) }
     val tabs = remember(slots) { slots.map { it.tab } }

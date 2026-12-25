@@ -96,8 +96,12 @@ object TelemetryWords {
                     listOf("video_assistant_opened", "video_assistant_gestures", "video_assistant_controls"),
                 ),
                 SentItem(
-                    "In the same daily counts: how often you chose Grid for your tabs, how often you chose a new app icon in Settings › Appearance › App Icon, and how often the phone refused the change. Counts only, never which icon",
-                    listOf("deck_grid_shown", "app_icons_changed", "app_icon_changes_failed"),
+                    "In the same daily counts: how often you chose Grid for your tabs, how often you chose to keep tabs in place, how often you chose a new app icon in Settings › Appearance › App Icon, and how often the phone refused the change. Counts only, never which icon",
+                    listOf("deck_grid_shown", "tabs_kept_in_place", "app_icons_changed", "app_icon_changes_failed"),
+                ),
+                SentItem(
+                    "In the same daily counts: how often you moved to another Space or profile, made a new one on this phone, and opened a panel from the bottom bar. Counts only, never a name, an icon, a color or which tabs were there, and never while browsing privately",
+                    listOf("spaces_switched", "profiles_switched", "spaces_created", "profiles_created", "bar_panels_opened"),
                 ),
                 SentItem(
                     "In the same daily counts: how often Ardia checked GitHub for a newer version of the app, how often a new version first put its dot on Settings, how often you tapped Download in Settings › About, how often the phone had nothing that could download it, how often Ardia started Android’s install of a checked download, how often that install was cancelled, failed or finished, and how often a download didn’t match the release’s checksum and was deleted. Counts only, never which version it offered",
