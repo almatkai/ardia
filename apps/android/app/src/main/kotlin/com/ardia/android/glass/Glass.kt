@@ -97,13 +97,16 @@ fun rememberGlassPower(): GlassPower {
 
 @Stable
 class GlassBackdrop {
+    internal var under by mutableStateOf<GlassBackdrop?>(null)
     internal class Source(val layer: GraphicsLayer) {
         var origin by mutableStateOf(Offset.Zero)
     }
 
     private val sources = mutableStateListOf<Source>()
-    internal val source: Source? get() = sources.lastOrNull()
+    internal val source: Source? get() = sources.lastOrNull()?.takeUnless { it.layer.isReleased }
+    internal val stack: List<Source> get() = under?.stack.orEmpty() + listOfNotNull(source)
     var floor by mutableStateOf<Color?>(null)
+    internal val ground: Color? get() = floor ?: under?.ground
 
     internal fun add(source: Source) {
         sources += source
@@ -117,7 +120,7 @@ class GlassBackdrop {
 val LocalGlassBackdrop = staticCompositionLocalOf { GlassBackdrop() }
 
 @Composable
-fun Modifier.glassSource(backdrop: GlassBackdrop): Modifier {
+fun Modifier.glassSource(backdrop: GlassBackdrop, active: () -> Boolean = { true }): Modifier {
     if (!rememberGlassPower().lens) return this
     val layer = rememberGraphicsLayer()
     val source = remember(layer) { GlassBackdrop.Source(layer) }
@@ -127,6 +130,10 @@ fun Modifier.glassSource(backdrop: GlassBackdrop): Modifier {
     }
     return onGloballyPositioned { source.origin = it.positionInRoot() }
         .drawWithContent {
+            if (!active()) {
+                drawContent()
+                return@drawWithContent
+            }
             layer.compositingStrategy = CompositingStrategy.Offscreen
             layer.record { this@drawWithContent.drawContent() }
             drawLayer(layer)
@@ -204,15 +211,15 @@ fun Modifier.glass(backdrop: GlassBackdrop, look: () -> GlassLook, radius: Dp, t
     return onGloballyPositioned { place = it.positionInRoot() }.drawBehind {
         val now = look()
         val glow = if (still) 0f else touch?.press?.value ?: 0f
-        val source = backdrop.source
-        if (lens == null || source == null || source.layer.isReleased || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        val stack = backdrop.stack
+        if (lens == null || stack.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             frosted(now, radius.toPx())
             return@drawBehind
         }
         val pad = ceil(now.blur.toPx() * 2f)
         layer.record(size = IntSize(ceil(size.width + pad * 2).toInt(), ceil(size.height + pad * 2).toInt())) {
-            drawRect((backdrop.floor ?: now.tint).copy(alpha = 1f))
-            translate(source.origin.x - place.x + pad, source.origin.y - place.y + pad) { drawLayer(source.layer) }
+            drawRect((backdrop.ground ?: now.tint).copy(alpha = 1f))
+            stack.forEach { source -> translate(source.origin.x - place.x + pad, source.origin.y - place.y + pad) { drawLayer(source.layer) } }
         }
         layer.renderEffect = lens.effect(size, pad, radius.toPx(), now, density, touch?.point ?: Offset.Zero, glow)
         translate(-pad, -pad) { drawLayer(layer) }

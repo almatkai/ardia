@@ -33,6 +33,14 @@ object GlassInk {
 
     fun well(dark: Boolean): Color = if (dark) Color(0x24FFFFFF) else Color(0x14000000)
 
+    fun plate(dark: Boolean): Color = if (dark) Color(0x1AFFFFFF) else Color(0x9EFFFFFF)
+
+    fun veil(dark: Boolean): Color = if (dark) Color(0xA8101014) else Color(0xA8F6F5F9)
+
+    fun badge(dark: Boolean): Color = if (dark) Color(0xE62B2A30) else Color(0xEBFFFFFF)
+
+    fun disc(dark: Boolean): Color = if (dark) Color(0x33FFFFFF) else Color(0xD9FFFFFF)
+
     fun hairline(dark: Boolean): Color = if (dark) Color(0x26FFFFFF) else Color(0x1F000000)
 
     fun danger(dark: Boolean): Color = if (dark) Color(0xFFFFB4AB) else Color(0xFFB3261E)
@@ -46,4 +54,7 @@ object GlassInk {
     fun rim(dark: Boolean): Color = Color.White.copy(alpha = if (dark) 0.24f else 0.8f)
 
     val shadow = Color(0x40000000)
+    val deep = Color(0xFF141318)
+    val scrim = Color(0x47000000)
+    val plain = Color(0xFF8A8F9C)
 }

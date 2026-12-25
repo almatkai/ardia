@@ -51,7 +51,6 @@ import com.ardia.android.glass.LocalGlassBackdrop
 import com.ardia.android.glass.glassSource
 import com.ardia.android.theme.LocalAppDark
 import com.ardia.android.theme.LocalBarLook
-import com.ardia.android.theme.LocalMaterialDesign
 import com.ardia.android.theme.LocalShownTheme
 import com.ardia.design.LocalProfileLook
 import com.ardia.design.LocalReduceMotion
@@ -78,7 +77,6 @@ fun StartScreen(browser: Browser, searchProgress: State<Float>) {
     val appLook = LocalProfileLook.current
     val dark = LocalAppDark.current
     val scheme = MaterialTheme.colorScheme
-    val material = LocalMaterialDesign.current
     val shownTheme = LocalShownTheme.current
     val startStore = rememberStartPreferences()
     val startPreferences by startStore.current.collectAsState()
@@ -86,7 +84,7 @@ fun StartScreen(browser: Browser, searchProgress: State<Float>) {
     val spaceThemes = remember(spaces, dark) { spaces.associate { space -> space.syncId to space.theme?.let { spaceTheme(it, dark) } } }
     val themeOf = { space: ViewProfile? ->
         when {
-            material || incognito || backdropLook != null -> null
+            incognito || backdropLook != null -> null
             colorChoice != null || space == null -> shownTheme
             else -> spaceThemes[space.syncId]
         }
@@ -95,7 +93,6 @@ fun StartScreen(browser: Browser, searchProgress: State<Float>) {
     val gradientOf = { look: ProfileLook, theme: StoredTheme? ->
         when {
             useBackdrop -> startGradient(look, dark, false)
-            material -> listOf(scheme.surface, if (incognito) scheme.surface else scheme.surfaceContainerLow)
             theme != null -> theme.backdrop.mapNotNull { LookRgb.parse(it)?.color }.let { if (it.size == 1) it + it else it }.ifEmpty { startGradient(look, dark, incognito) }
             else -> startGradient(look, dark, incognito)
         }
@@ -129,8 +126,8 @@ fun StartScreen(browser: Browser, searchProgress: State<Float>) {
                 StartBackdrop(stops, themeOf(currentSpace), Modifier.fillMaxSize())
             }
         }
-        val plate = if (material && !useBackdrop) scheme.surfaceContainerHigh else startPlate(stops, dark, incognito)
-        val ink = if (material && !useBackdrop) scheme.onSurface else startInk(dark, incognito)
+        val plate = startPlate(stops, dark, incognito)
+        val ink = startInk(dark, incognito)
         val obscured = searching || spacesOpen || airTrafficOpen
         val shelfMax = maxHeight * SHELF_SHARE
         Column(

@@ -1,5 +1,6 @@
 package com.ardia.android.ui
 
+import com.ardia.android.glass.glassPlate
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -55,6 +55,7 @@ import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
 import com.ardia.design.Spacing
 import com.ardia.design.TextRole
+import com.ardia.android.glass.GlassField
 
 private class RootEntry(
     val pane: SettingsPane,
@@ -147,8 +148,7 @@ internal fun SettingsHome(browser: Browser, sync: AndroidSync?, selectedCategory
                     .fillMaxWidth()
                     .settingsMargins()
                     .padding(top = Spacing.tight)
-                    .clip(Corners.card)
-                    .background(MaterialTheme.colorScheme.surfaceBright),
+                    .glassPlate(Corners.panel),
             ) {
                 rows.forEach { entry ->
                     key(entry.pane) {
@@ -210,33 +210,5 @@ private fun SyncStatus(state: SyncState) {
 
 @Composable
 private fun SettingsSearch(query: String, onQuery: (String) -> Unit) {
-    val focus = LocalFocusManager.current
-    val scheme = MaterialTheme.colorScheme
-    val label = "Search Settings"
-    TextField(
-        value = query,
-        onValueChange = onQuery,
-        modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .settingsMargins()
-            .padding(vertical = Spacing.tight)
-            .semantics { contentDescription = label },
-        singleLine = true,
-        textStyle = TextRole.Body.style,
-        placeholder = { Text(label, style = TextRole.Body.style) },
-        leadingIcon = { Symbol(ArdiaSymbols.magnifyingglass, size = Bar.fieldIcon) },
-        trailingIcon = if (query.isEmpty()) null else {
-            { BarIconButton(ArdiaSymbols.xmarkCircleFill, "Clear Search", { onQuery("") }) }
-        },
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-        shape = Corners.pill,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = scheme.surfaceBright,
-            unfocusedContainerColor = scheme.surfaceBright,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-        ),
-    )
+    Row(Modifier.fillMaxWidth().settingsMargins()) { GlassSearch(query, onQuery, "Search Settings", onClose = null, focused = false) }
 }

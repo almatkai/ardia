@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,6 +53,8 @@ import com.ardia.mobile.TabOrigin
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Calendar
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassDialog
 
 private val archiveChoices = listOf(
     "oneHour" to "After 1 hour",
@@ -538,12 +538,12 @@ internal fun ClearDataPane(browser: Browser, syncOffered: Boolean, done: () -> U
         item { SettingsButtonRow("Clear Data…", destructive = true, enabled = !choice.isEmpty, busy = clearing) { confirming = true } }
     }
     if (confirming) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { confirming = false },
             title = { Text(clearTitle(choice, range)) },
             text = { Text(clearMessage(choice)) },
             confirmButton = {
-                TextButton(onClick = {
+                GlassTextButton(onClick = {
                     confirming = false
                     clearing = true
                     val from = range.since(System.currentTimeMillis())
@@ -554,9 +554,9 @@ internal fun ClearDataPane(browser: Browser, syncOffered: Boolean, done: () -> U
                         browser.notice("Cleared Browsing Data")
                         done()
                     }
-                }) { Text("Clear Data", color = scheme.error) }
+                }, danger = true) { Text("Clear Data") }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+            dismissButton = { GlassTextButton(onClick = { confirming = false }) { Text("Cancel") } },
         )
     }
 }

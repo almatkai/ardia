@@ -1,5 +1,7 @@
 package com.ardia.android.reading
 
+import com.ardia.design.Radius
+import com.ardia.android.glass.glassPanel
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -68,8 +70,7 @@ fun ListenBar(session: BrowseForMe, talk: TalkToMe, modifier: Modifier = Modifie
     val output = (state as? EarListening.State.Playing)?.output ?: (state as? EarListening.State.Paused)?.output
     val aloud = state == EarListening.State.Playing(ListeningOutput.Speaker)
     val fraction by animateFloatAsState(bar.fraction.toFloat().coerceIn(0f, 1f), tween(250, easing = LinearEasing), label = "listened")
-    val shape = Corners.panel
-    Box(modifier.fillMaxWidth().widthIn(max = 680.dp).clip(shape).background(scheme.surfaceContainerHigh, shape)) {
+    Box(modifier.fillMaxWidth().widthIn(max = 680.dp).glassPanel(Radius.panel)) {
         Box(Modifier.matchParentSize()) {
             Box(Modifier.fillMaxHeight().fillMaxWidth(fraction).background(scheme.primary.copy(alpha = 0.18f)))
         }

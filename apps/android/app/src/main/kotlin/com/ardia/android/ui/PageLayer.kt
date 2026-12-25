@@ -1,5 +1,8 @@
 package com.ardia.android.ui
 
+import com.ardia.design.LocalArdiaDarkTheme
+import com.ardia.android.theme.GlassInk
+import com.ardia.android.glass.glassPlate
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -536,8 +539,7 @@ fun FindBar(page: Page, onClose: () -> Unit) {
             modifier = Modifier
                 .weight(1f)
                 .height(Bar.field)
-                .clip(CircleShape)
-                .background(scheme.surfaceContainerHigh)
+                .glassPlate(CircleShape, GlassInk.well(LocalArdiaDarkTheme.current))
                 .padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

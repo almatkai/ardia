@@ -1,5 +1,9 @@
 package com.ardia.android.ui
 
+import com.ardia.android.glass.glassPlate
+import com.ardia.android.glass.GlassTheme
+import com.ardia.android.glass.GlassFill
+import androidx.compose.foundation.selection.toggleable
 import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
@@ -56,15 +60,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -98,8 +97,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -128,6 +125,9 @@ import com.ardia.design.IllustrationPalette
 import com.ardia.design.Corners
 import com.ardia.design.Radius
 import com.ardia.design.MenuLayout
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassSwitch
+import com.ardia.android.glass.GlassButton
 
 private enum class OnboardingStep(val key: String) {
     Welcome("welcome"),
@@ -218,7 +218,7 @@ private data class DefaultBrowserStatus(val isDefault: Boolean, val canAsk: Bool
 @Composable
 fun NativeOnboarding(browser: Browser, visible: Boolean) {
     AnimatedVisibility(visible = visible, enter = EnterTransition.None, exit = fadeOut(tween(OnboardingMotion.closeMs))) {
-        OnboardingFlow(browser)
+        GlassTheme { OnboardingFlow(browser) }
     }
 }
 
@@ -286,9 +286,9 @@ private fun OnboardingFlow(browser: Browser) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(scheme.surface)
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
     ) {
+        GlassGround()
         AnimatedContent(
             targetState = step,
             transitionSpec = { stepTransition(forward, reduced, shift) },
@@ -372,9 +372,10 @@ private fun accented(before: String, accent: String, after: String): AnnotatedSt
 @Composable
 private fun PrimaryAction(title: String, onClick: () -> Unit) {
     val size = ButtonDefaults.MediumContainerHeight
-    Button(
+    GlassButton(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().heightIn(min = size),
+        fill = GlassFill.Strong,
         contentPadding = ButtonDefaults.contentPaddingFor(size),
     ) {
         Text(title, style = ButtonDefaults.textStyleFor(size), textAlign = TextAlign.Center)
@@ -383,7 +384,7 @@ private fun PrimaryAction(title: String, onClick: () -> Unit) {
 
 @Composable
 private fun SecondaryAction(title: String, onClick: () -> Unit) {
-    TextButton(
+    GlassTextButton(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -400,35 +401,17 @@ private fun Actions(top: Dp = OnboardingLayout.actionsTop, modifier: Modifier = 
     )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OnboardingList(rows: List<ListRow>) {
-    val colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-    ) {
+    val line = MaterialTheme.colorScheme.outlineVariant
+    Column(Modifier.fillMaxWidth().glassPlate(Corners.panel)) {
         rows.forEachIndexed { index, row ->
-            val shapes = ListItemDefaults.segmentedShapes(index = index, count = rows.size)
             val toggle = row.toggle
-            if (toggle != null) {
-                SegmentedListItem(
-                    onClick = { toggle.onChange(!toggle.checked) },
-                    shapes = shapes,
-                    colors = colors,
-                    modifier = Modifier.semantics {
-                        role = Role.Switch
-                        toggleableState = ToggleableState(toggle.checked)
-                    },
-                    trailingContent = { Switch(checked = toggle.checked, onCheckedChange = null) },
-                    content = { Text(row.title) },
-                )
-            } else {
-                SegmentedListItem(
-                    shapes = shapes,
-                    colors = colors,
-                    content = { Text(row.title) },
-                )
+            val press = if (toggle == null) Modifier else Modifier.toggleable(toggle.checked, role = Role.Switch) { toggle.onChange(it) }
+            if (index > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(line))
+            Row(Modifier.fillMaxWidth().then(press).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(row.title, modifier = Modifier.weight(1f), style = MaterialType.bodyLarge)
+                if (toggle != null) GlassSwitch(checked = toggle.checked, onCheckedChange = null)
             }
         }
     }
@@ -649,7 +632,7 @@ private fun LinkBubble() {
                 .width(210.dp)
                 .dropShadow(cardShape, Shadow(radius = 16.dp, color = Color.Black.copy(alpha = 0.10f), offset = DpOffset(0.dp, 4.dp)))
                 .clip(cardShape)
-                .background(scheme.surfaceContainer),
+                .background(scheme.surface),
         ) {
             Box(Modifier.fillMaxWidth().height(64.dp).background(Brush.verticalGradient(listOf(OnboardingInk.plumTop, OnboardingInk.plumBottom))))
             Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -921,7 +904,7 @@ private fun ConnectSheet(sync: AndroidSync, visible: Boolean, reduced: Boolean, 
                     .windowInsetsPadding(WindowInsets.systemBars)
                     .padding(top = 10.dp)
                     .clip(Corners.top(Radius.panel))
-                    .background(scheme.surfaceContainer)
+                    .background(scheme.surface)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
             ) {
                 Row(Modifier.fillMaxWidth().height(Bar.topAppBar).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
