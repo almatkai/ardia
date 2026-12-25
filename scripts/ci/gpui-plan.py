@@ -57,6 +57,7 @@ GPUI_INPUTS = (
     "engine/patches/build/env.sh", "apps/browser/official-plugins.json", "apps/browser/ardios-plugins.json",
     "packages/core/src/tlds.ts", "packages/core/src/bangList.json",
     "extras/plugins/opencode-sidechat/plugin.json", "extras/plugins/zen-tiling-shell/plugin.json",
+    "extras/plugins/agent/*",
     ".github/workflows/gpui.yml",
 )
 MAC_SOURCES = ("crates/*.mm", "third_party/*.mm", "engine/*.mm", "crates/*.swift", "third_party/*.swift", "engine/*.swift")

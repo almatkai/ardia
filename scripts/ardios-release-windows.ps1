@@ -134,7 +134,7 @@ if (-not (Test-Path -LiteralPath $Key -PathType Leaf)) {
   throw "no update key at ${Key}: without the private half of ARDIOS_WINDOWS_PUBLIC_KEY no installed Ardios takes this update"
 }
 if ($Publish) {
-  if ((Invoke-Native { & gh auth status *> $null }) -ne 0) { throw "gh isn't signed in: run gh auth login" }
+  if ((Invoke-Native { & gh auth token *> $null }) -ne 0) { throw "gh isn't signed in: run gh auth login" }
   & git -C $root fetch -q --prune origin
   if (-not (& git -C $root branch -r --contains $commit)) { throw "push $commit first: the release points at it on GitHub" }
   $python = (Get-Command python -ErrorAction SilentlyContinue).Source
