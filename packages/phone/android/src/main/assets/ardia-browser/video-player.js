@@ -254,7 +254,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       on(video, "timeupdate", () => { this.place(); this.refresh(); });
       on(video, "play", () => this.show());
       on(video, "loadstart emptied", () => { this.begun = false; });
-      on(player, "click", (event) => { event.preventDefault(); event.stopPropagation(); if (this.heldFast) { this.heldFast = false; return; } this.tapped(event.clientX); });
+      on(player, "click", (event) => { event.preventDefault(); event.stopPropagation(); if (this.heldFast) { this.heldFast = false; return; } this.tapped(event.clientX, event.timeStamp); });
       on(player, "dblclick contextmenu", (event) => { event.preventDefault(); event.stopPropagation(); });
       on(player, "pointerdown", (event) => this.pressed(event));
       on(player, "pointerup pointercancel pointerleave", () => this.released());
@@ -407,9 +407,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       return share < 0.36 ? -1 : share > 0.64 ? 1 : 0;
     }
 
-    tapped(x) {
+    tapped(x, now) {
       if (this.cover) { this.playOrPause(); return; }
-      const now = performance.now();
       const side = lengthOf(this.video) ? this.sideOf(x) : 0;
       if (side && now < this.burstUntil && side === this.tapSide) { this.leap(side); return; }
       if (side && side === this.tapSide && now - this.tapAt < TWICE_MS) {
@@ -420,6 +419,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       }
       this.tapAt = now;
       this.tapSide = side;
+      this.burstUntil = 0;
       clearTimeout(this.tapTimer);
       const act = () => (this.player.classList.contains("on") ? this.hide() : this.show());
       if (side) this.tapTimer = setTimeout(act, TWICE_MS);

@@ -70,6 +70,7 @@ internal class PlayerTaps {
         }
         side = next
         at = now
+        burstUntil = Long.MIN_VALUE / 2
         return if (next == 0) Answer.Toggle else Answer.ToggleSoon
     }
 
