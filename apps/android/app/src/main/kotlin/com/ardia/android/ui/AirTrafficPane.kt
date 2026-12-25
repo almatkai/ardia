@@ -43,12 +43,12 @@ import com.ardia.android.browse.AirTrafficRule
 import com.ardia.android.browse.AirTrafficRules
 import com.ardia.android.browse.AirTrafficStore
 import com.ardia.android.browse.Browser
+import com.ardia.android.spaces.BarSpace
 import com.ardia.android.browse.LinkConditionKind
 import com.ardia.android.theme.MaterialType
 import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
 import com.ardia.design.Spacing
-import com.ardia.mobile.Space
 
 object AirTrafficWords {
     const val INCOGNITO = "Incognito"
@@ -105,8 +105,8 @@ data class RuleDraft(
 fun AirTrafficPane(browser: Browser, onClose: () -> Unit) {
     val store = browser.airTraffic
     val rules by store.rules.collectAsState()
-    val spaces by browser.store.spaces.collectAsState()
-    val spaceNames = remember(spaces) { spaces.associate { it.id to it.name.ifBlank { "Untitled Space" } } }
+    val lineup by browser.spaces.lineup.collectAsState()
+    val spaceNames = remember(lineup) { lineup.spaces.associate { it.id to it.name.ifBlank { "Untitled Space" } } }
     var draft by remember { mutableStateOf<RuleDraft?>(null) }
     BackHandler { if (draft != null) draft = null else onClose() }
     val scheme = MaterialTheme.colorScheme
@@ -139,7 +139,7 @@ fun AirTrafficPane(browser: Browser, onClose: () -> Unit) {
     draft?.let { current ->
         RuleEditor(
             draft = current,
-            spaces = spaces,
+            spaces = lineup.spaces,
             onChange = { draft = it },
             onSave = { if (save(store, current)) draft = null },
             onDelete = current.id?.let { id -> { store.delete(id); draft = null } },
@@ -174,7 +174,7 @@ private fun RuleRow(rule: AirTrafficRule, spaceNames: Map<String, String>, onEdi
 @Composable
 private fun RuleEditor(
     draft: RuleDraft,
-    spaces: List<Space>,
+    spaces: List<BarSpace>,
     onChange: (RuleDraft) -> Unit,
     onSave: () -> Unit,
     onDelete: (() -> Unit)?,
