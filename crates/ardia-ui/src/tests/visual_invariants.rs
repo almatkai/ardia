@@ -698,7 +698,12 @@ fn profile_icons_stay_icons_whichever_side_the_address_bar_is_on(cx: &mut TestAp
     let order = browser.state().profile_order.clone();
     let dot_cell = crate::sidebar::footer::switcher_cell(false);
     for address in ["toolbar", "sidebar"] {
-        browser.patch(cx, SettingsPatch::new().set("addressBar", address));
+        browser.patch(
+            cx,
+            SettingsPatch::new()
+                .set("sidebarWidth", 250.0)
+                .set("addressBar", address),
+        );
         for id in order.iter() {
             let width = f32::from(browser.drawn(cx, dot_selector(id)).size.width);
             assert!(

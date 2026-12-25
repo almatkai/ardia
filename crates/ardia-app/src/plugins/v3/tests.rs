@@ -1639,6 +1639,7 @@ fn agent_context_line_follows_the_active_tab_to_a_new_page(cx: &mut TestAppConte
     });
 }
 
+#[cfg(unix)]
 fn press(cx: &mut TestAppContext, panel: &gpui::Entity<ShellView>, label: &str) {
     let snapshot = cx.update(|cx| panel.read(cx).snapshot().cloned()).unwrap();
     let handler = snapshot
@@ -1658,6 +1659,7 @@ fn press(cx: &mut TestAppContext, panel: &gpui::Entity<ShellView>, label: &str) 
     assert!(runtime.dispatch(view_id, snapshot.generation, handler, &Value::Null));
 }
 
+#[cfg(unix)]
 fn type_into(cx: &mut TestAppContext, panel: &gpui::Entity<ShellView>, text: &str) {
     let snapshot = cx.update(|cx| panel.read(cx).snapshot().cloned()).unwrap();
     let change = snapshot

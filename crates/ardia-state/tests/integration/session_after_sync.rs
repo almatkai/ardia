@@ -85,7 +85,11 @@ fn chosen_by_an_ardios_user(fixture: &str) -> Value {
 fn keeps_ardios_choices(state: &BrowserState) {
     let saved = state.to_session_value();
     for (key, value) in ardios_choices().as_object().expect("settings") {
-        assert_eq!(&saved["settings"][key], value, "{key}");
+        let kept = &saved["settings"][key];
+        match value.as_f64() {
+            Some(number) => assert_eq!(kept.as_f64(), Some(number), "{key}"),
+            None => assert_eq!(kept, value, "{key}"),
+        }
     }
     let art = &saved["profiles"][SPACE]["theme"]["art"];
     assert_eq!(art["hardness"], json!(81.0));
