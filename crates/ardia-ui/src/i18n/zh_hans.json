@@ -419,6 +419,7 @@
  "Cancel": "取消",
  "Canceled": "已取消",
  "Cannot Add New Pane": "无法添加新窗格",
+ "Two tabs already share this part of the split. Add the tab beside them.": "分屏的这一部分已有两个标签页。请将标签页添加到它们旁边。",
  "Capitalize": "首字母大写",
  "Capture Full Page": "截取整个网页",
  "Capture Part of Page": "截取部分网页",

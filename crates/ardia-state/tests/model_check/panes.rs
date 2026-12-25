@@ -52,9 +52,10 @@ fn pane_moves(s: &BrowserState, a: &mut Vec<Action>) {
                 split: split.clone(),
             },
         ]);
-        if stacked(s) {
+        for (slot, _) in v.slots.iter().enumerate().filter(|(_, x)| x.is_stack()) {
             a.push(Action::RestackSplit {
                 split: split.clone(),
+                slot,
                 stack_sizes: [1., 3.],
             });
         }

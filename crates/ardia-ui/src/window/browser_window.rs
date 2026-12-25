@@ -1686,14 +1686,15 @@ impl BrowserWindowView {
         {
             return;
         }
-        if let Msg::Store(Action::OpenSplitPane { window: target, .. }) = &msg
-            && crate::content::split_view::split_maxed_out(&self.state, target.as_str())
+        if let Msg::Store(Action::OpenSplitPane {
+            window: target,
+            side,
+            ..
+        }) = &msg
+            && let Some(toast) =
+                crate::content::split_view::no_room_toast(&self.state, target, *side)
         {
-            self.dispatch(
-                crate::content::split_view::maxed_out_toast(target),
-                window,
-                cx,
-            );
+            self.dispatch(toast, window, cx);
             return;
         }
         if let Msg::Store(action) = &msg {

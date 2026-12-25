@@ -1,9 +1,6 @@
 use super::*;
 use crate::omnibox::url::same_page;
-use crate::{
-    split_origins::{PaneOrigins, map_slot_ids, mirror_split},
-    splits::SplitSlot,
-};
+use crate::split_origins::{PaneOrigins, map_slot_ids, mirror_split};
 use std::collections::BTreeSet;
 
 mod dropped_copies;
@@ -33,8 +30,13 @@ fn is_tile(t: &Tab) -> bool {
     t.pin.as_ref().is_some_and(TabPin::is_tile)
 }
 
-fn stack_at(v: &SplitView) -> Option<usize> {
-    v.slots.iter().position(SplitSlot::is_stack)
+fn stacks_of(v: &SplitView) -> Vec<usize> {
+    v.slots
+        .iter()
+        .enumerate()
+        .filter(|(_, slot)| slot.is_stack())
+        .map(|(at, _)| at)
+        .collect()
 }
 
 pub(super) fn with_splits(s: &BrowserState, w: &BrowserWindow, mut x: Section) -> Section {
@@ -303,7 +305,11 @@ fn split_sig(v: &SplitView) -> String {
         "S{}\u{1}{:?}\u{1}{}",
         keys.join("\u{3}"),
         v.orientation,
-        stack_at(v).map(|i| i.to_string()).unwrap_or_default(),
+        stacks_of(v)
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(","),
     )
 }
 
@@ -1134,7 +1140,7 @@ impl Tx<'_> {
         let same = |v: &SplitView, x: &SplitView| {
             v.tab_ids() == x.tab_ids()
                 && v.orientation == x.orientation
-                && stack_at(v) == stack_at(x)
+                && stacks_of(v) == stacks_of(x)
         };
         let stale: Vec<SplitId> = self
             .s

@@ -518,15 +518,12 @@ impl BrowserWindowView {
                     )
                 }) {
                     ardia_telemetry::counts::count("bar_split_full_tabs");
-                    if crate::content::split_view::split_maxed_out(
+                    if let Some(toast) = crate::content::split_view::no_room_toast(
                         &self.state,
-                        self.window_id.as_str(),
+                        &self.window_id,
+                        SplitSide::Right,
                     ) {
-                        self.dispatch(
-                            crate::content::split_view::maxed_out_toast(&self.window_id),
-                            window,
-                            cx,
-                        );
+                        self.dispatch(toast, window, cx);
                     }
                     self.dispatch(
                         Action::NewTab {

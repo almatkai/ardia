@@ -1525,7 +1525,14 @@ fn a_short_stack_keeps_each_handle_in_its_own_page(cx: &mut TestAppContext) {
     set_shares(&b, cx, &upper, vec![0.04, 0.96]);
     let restack = |cx: &mut TestAppContext, stack_sizes| {
         let split = split.clone();
-        b.act(cx, Action::RestackSplit { split, stack_sizes });
+        b.act(
+            cx,
+            Action::RestackSplit {
+                split,
+                slot: 0,
+                stack_sizes,
+            },
+        );
     };
     restack(cx, [0.05, 0.95]);
     for height in [1000., 400., 1000.] {

@@ -35,25 +35,21 @@ impl AppCoordinator {
         let need_window = || window.clone().ok_or_else(|| "there's no window".to_owned());
         let need_tab = || tab.clone().ok_or_else(|| "there's no tab".to_owned());
         match parsed {
-            Command::OpenSplitPane | Command::OpenSplitPaneBelow
-                if ardia_ui::content::split_view::split_maxed_out(
-                    state,
-                    need_window()?.as_str(),
-                ) =>
-            {
-                act(ardia_ui::content::split_view::maxed_out_toast(
-                    &need_window()?,
-                ))
-            }
             cmd @ (Command::OpenSplitPane | Command::OpenSplitPaneBelow) => {
-                act(Action::OpenSplitPane {
-                    window: need_window()?,
-                    side: match cmd {
-                        Command::OpenSplitPane => SplitSide::Right,
-                        _ => SplitSide::Bottom,
-                    },
-                    url: None,
-                })
+                let window = need_window()?;
+                let side = match cmd {
+                    Command::OpenSplitPane => SplitSide::Right,
+                    _ => SplitSide::Bottom,
+                };
+                act(
+                    ardia_ui::content::split_view::no_room_toast(state, &window, side).unwrap_or(
+                        Action::OpenSplitPane {
+                            window,
+                            side,
+                            url: None,
+                        },
+                    ),
+                )
             }
             cmd @ (Command::FocusNextPane | Command::FocusPreviousPane) => act(Action::FocusPane {
                 window: need_window()?,

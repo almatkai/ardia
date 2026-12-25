@@ -431,8 +431,12 @@ impl SplitView {
         Some(self.with_pane_ids(&swapped))
     }
 
+    pub fn is_full(&self) -> bool {
+        self.pane_count() >= MAX_SPLIT_PANES
+    }
+
     fn insertion_at(&self, anchor: &str, side: SplitSide) -> Option<(usize, bool)> {
-        if self.pane_count() >= MAX_SPLIT_PANES {
+        if self.is_full() {
             return None;
         }
         let at = self.slots.iter().position(|s| s.holds(anchor))?;
@@ -668,16 +672,16 @@ impl SplitView {
         })
     }
 
-    pub fn restacked(&self, stack_sizes: [f64; 2]) -> Option<SplitView> {
+    pub fn restacked(&self, slot: usize, stack_sizes: [f64; 2]) -> Option<SplitView> {
         let shares = shares_of_one(&stack_sizes)?;
         let mut out = self.clone();
-        let slot = out.slots.iter_mut().find(|s| s.is_stack())?;
-        if let SplitSlot::Stack {
+        let SplitSlot::Stack {
             stack_sizes: sizes, ..
-        } = slot
-        {
-            *sizes = [shares[0], shares[1]];
-        }
+        } = out.slots.get_mut(slot)?
+        else {
+            return None;
+        };
+        *sizes = [shares[0], shares[1]];
         Some(out)
     }
 
@@ -728,7 +732,9 @@ mod tests {
                 },
             ],
         );
-        let restacked = stacked.restacked([f64::MAX, f64::MAX]).expect("a restack");
+        let restacked = stacked
+            .restacked(1, [f64::MAX, f64::MAX])
+            .expect("a restack");
         assert!(matches!(
             restacked.slots[1],
             SplitSlot::Stack {
@@ -736,7 +742,7 @@ mod tests {
                 ..
             }
         ));
-        assert!(stacked.restacked([1e-308, 1e308]).is_none());
+        assert!(stacked.restacked(1, [1e-308, 1e308]).is_none());
     }
 
     #[test]
@@ -827,6 +833,21 @@ mod tests {
             "c"
         );
         assert_eq!(corners.normalized(), corners);
+        let lowered = corners.restacked(1, [1.0, 3.0]).unwrap();
+        let sizes = |view: &SplitView, at: usize| match &view.slots[at] {
+            SplitSlot::Stack { stack_sizes, .. } => *stack_sizes,
+            SplitSlot::Pane { .. } => panic!("slot {at} is a stack"),
+        };
+        assert_eq!(sizes(&lowered, 0), [0.5, 0.5], "the other column stays");
+        assert_eq!(sizes(&lowered, 1), [0.25, 0.75]);
+        assert!(corners.restacked(2, [0.5, 0.5]).is_none());
+        assert!(four.restacked(0, [0.5, 0.5]).is_none());
+        let three = corners.without_panes(&HashSet::from([TabId::new("d")]));
+        assert_eq!(three.slots.len(), 2);
+        assert_eq!(three.tab_ids(), tabs(&["a", "b", "c"]));
+        let two = three.without_panes(&HashSet::from([TabId::new("a")]));
+        assert_eq!(two.orientation, Orientation::Vertical);
+        assert_eq!(two.tab_ids(), tabs(&["b", "c"]));
         assert!(!SplitView::can_insert(Some(&corners), "a", SplitSide::Left));
         assert!(SplitView::can_insert(None, "a", SplitSide::Left));
     }
