@@ -519,7 +519,7 @@ fn closing_a_window_saves_it_and_parks_its_pins_for_the_next_one() {
 }
 
 #[test]
-fn splits_hold_two_to_three_panes_and_dissolve_below_two() {
+fn splits_hold_two_to_four_panes_and_dissolve_below_two() {
     let mut e = Env::new();
     let [a, _x, b] = e.tabs(["a.com", "x.com", "b.com"]);
     let split = e.split(&[&a, &b], Orientation::Horizontal);
@@ -531,11 +531,17 @@ fn splits_hold_two_to_three_panes_and_dissolve_below_two() {
     let a1 = open_pane(&mut e, Some("c.com"));
     e.act(a1);
     assert_eq!(e.s().splits[&split].pane_count(), 3);
-    let a2 = open_pane(&mut e, None);
-    e.invalid(a2);
+    let a2 = open_pane(&mut e, Some("d.com"));
+    e.act(a2);
+    assert_eq!(e.s().splits[&split].pane_count(), 4);
+    let a3 = open_pane(&mut e, None);
+    e.invalid(a3);
     let (active, window) = (e.active(), e.win.clone());
     e.act(Action::FocusPane { window, delta: 1 });
     assert_ne!(e.active(), active);
+    let last = e.s().splits[&split].tab_ids()[3].clone();
+    e.close(&[&last], false);
+    assert_eq!(e.s().splits[&split].pane_count(), 3);
     e.close(&[&a], false);
     assert_eq!(e.s().splits[&split].pane_count(), 2);
     e.check();

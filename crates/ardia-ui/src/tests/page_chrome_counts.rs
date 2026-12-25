@@ -148,6 +148,7 @@ fn a_bar_split_into_a_full_split_opens_a_background_tab_and_counts_it(cx: &mut T
     let first = browser.active();
     open_pane(&browser, cx, "https://b.test/");
     open_pane(&browser, cx, "https://c.test/");
+    open_pane(&browser, cx, "https://d.test/");
     let panes = browser
         .state()
         .split_of(first.as_str())

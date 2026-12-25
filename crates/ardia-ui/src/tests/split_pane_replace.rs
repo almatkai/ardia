@@ -375,7 +375,7 @@ fn a_full_split_takes_a_sidebar_tab_on_a_pane_and_still_rejects_new_panes(cx: &m
     let preview = hover_row_over(&browser, cx, &loose, edge).expect("a drop highlight");
     assert!(
         preview.origin.x < page.origin.x + px(16.)
-            && preview.size.width > page.size.width / 3.0 - px(40.),
+            && preview.size.width > page.size.width / full.len() as f32 - px(40.),
         "a full split offers the whole pane, never a new edge: {preview:?}"
     );
     release_at(&browser, cx, edge);
