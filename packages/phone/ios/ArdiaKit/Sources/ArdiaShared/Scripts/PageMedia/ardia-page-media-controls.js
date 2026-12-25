@@ -17,10 +17,16 @@
   let floatScope = 0;
   let fullscreenVideo = null;
   let fullscreenSelection = null;
+  let playerVideo = null;
+  const shownInPlayer = (video) => { playerVideo = video instanceof HTMLVideoElement && typeof WeakRef === "function" ? new WeakRef(video) : null; };
+  const isInside = (element, shown) => {
+    for (let at = element; at; at = at.parentNode || at.host) if (at === shown) return true;
+    return false;
+  };
   const fullscreen = () => {
     const shown = document.fullscreenElement || document.webkitFullscreenElement;
     const last = fullscreenVideo && fullscreenVideo.deref();
-    const videos = [last, current, ...recent.slice().reverse(), shown, ...document.querySelectorAll("video")].filter((one) => one instanceof HTMLVideoElement && attached(one) && (shown ? shown === one || shown.contains(one) : one.webkitDisplayingFullscreen === true || one.webkitPresentationMode === "fullscreen" || one === last));
+    const videos = [last, playerVideo && playerVideo.deref(), current, ...recent.slice().reverse(), shown, ...document.querySelectorAll("video")].filter((one) => one instanceof HTMLVideoElement && attached(one) && (shown ? isInside(one, shown) : one.webkitDisplayingFullscreen === true || one.webkitPresentationMode === "fullscreen" || one === last));
     const selected = fullscreenSelection && fullscreenSelection.deref();
     const chosen = videos.includes(selected) ? selected : videos.find(isPlaying) || videos[0] || null;
     fullscreenSelection = chosen ? new WeakRef(chosen) : null;
@@ -309,5 +315,5 @@
     const pending = run && run.element === element ? run : cancelled.get(element);
     return !!pending && pending.target === generationOf(stamp) && pending.playback === playbackOf(element);
   };
-  return { fullscreen, adjust, documentGone: () => { reset(); if (rollback) command(null, "cancelSystem", rollback.target, rollback.request); floating = null; closingFloat = null; }, floatingCommand, intentionalPause, canTakeOver, snapshot, attached, resolve, reset, command, changed, interrupted, clearPause, cancel, valid, playbackOf, settleHold, emptied: (element) => playbackIds.delete(element), interacted: (element) => { if (cancelled.delete(element)) freshPlayback(element); }, otherPlayback: (element, stamp) => generationOf(stamp) > 0 && generationOf(stamp) !== playbackOf(element), get pause() { return pause; }, handles: (name) => ["confirmSystem", "cancelSystem", "systemPause", "systemPlay"].includes(name) };
+  return { fullscreen, shownInPlayer, isInside, adjust, documentGone: () => { reset(); if (rollback) command(null, "cancelSystem", rollback.target, rollback.request); floating = null; closingFloat = null; }, floatingCommand, intentionalPause, canTakeOver, snapshot, attached, resolve, reset, command, changed, interrupted, clearPause, cancel, valid, playbackOf, settleHold, emptied: (element) => playbackIds.delete(element), interacted: (element) => { if (cancelled.delete(element)) freshPlayback(element); }, otherPlayback: (element, stamp) => generationOf(stamp) > 0 && generationOf(stamp) !== playbackOf(element), get pause() { return pause; }, handles: (name) => ["confirmSystem", "cancelSystem", "systemPause", "systemPlay"].includes(name) };
 })()

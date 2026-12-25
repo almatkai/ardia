@@ -5,7 +5,6 @@
 
   const PLAYER = Symbol.for("ardia.videoPlayer");
   const POP_OUT = Symbol.for("ardia.videoPopOut");
-  const OWNED = Symbol.for("ardia.videoOwned");
   const NATIVE_FLOAT = __ARDIA_NATIVE_FLOAT__;
   const SHOWN_MS = 3000;
   const NARROWEST = 200;
@@ -96,7 +95,7 @@ svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2.1;stroke-linecap
   };
 
   const show = (video) => {
-    if (!isVideo(video) || video[OWNED] || !hasPicture(video)) return;
+    if (!isVideo(video) || !hasPicture(video)) return;
     if (fullscreenNow() || pictureInPictureNow()) return;
     const rect = video.getBoundingClientRect();
     if (!bigEnough(rect) || !onScreen(rect)) return;

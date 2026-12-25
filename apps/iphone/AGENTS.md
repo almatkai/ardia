@@ -336,8 +336,8 @@ These are read only when `ArdiaTestBuild` is YES (the Debug configuration). Rele
 
 - Android's glass bottom bar has no iPhone counterpart: swiping between profiles and spaces, spaces and profiles made on
   the phone, the tabs panel over the page, and the create menu on a held plus. Settings → Tabs also has no choice of tab order.
-- Android draws its own player over page videos, inline and in full screen, and puts it over the site's own player except
-  on YouTube and Netflix. iPhone keeps the system player and the site's players.
+- Android draws its own player over every full screen video except on Netflix, and leaves the site's player alone on the
+  page. iPhone keeps the system player and the site's players in both places.
 - Android's tab switcher lays the cards side by side over a blurred picture of the tab, with a row of site icons below
   that swipes through them, and a Close All button with Undo. iPhone keeps the overlapping stack.
 - Pairing with a real Mac end to end, the QR scanner and Face ID on a device, and widgets placed on a real Home Screen
