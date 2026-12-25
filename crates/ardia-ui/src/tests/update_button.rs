@@ -2,7 +2,7 @@ use ardia_state::Action;
 use ardia_state::settings::SettingsPatch;
 use gpui::{Bounds, Modifiers, Pixels, TestAppContext, px};
 
-use super::support::{Browser, InWindow, MacGlass, SteppedClock, apply_settings as settings};
+use super::support::{Browser, SteppedClock, apply_settings as settings};
 use crate::host::PendingUpdate;
 use crate::mock::HostCall;
 
@@ -77,12 +77,6 @@ fn inside(button: Bounds<Pixels>, size: gpui::Size<Pixels>) -> bool {
 fn overlaps(a: Bounds<Pixels>, b: Bounds<Pixels>) -> bool {
     let shared = a.intersect(&b);
     shared.size.width > px(0.5) && shared.size.height > px(0.5)
-}
-
-fn overlaps_scaled(a: Bounds<gpui::ScaledPixels>, b: Bounds<gpui::ScaledPixels>) -> bool {
-    let shared = a.intersect(&b);
-    shared.size.width > gpui::ScaledPixels::from(0.5)
-        && shared.size.height > gpui::ScaledPixels::from(0.5)
 }
 
 fn edge_hover(browser: &Browser, cx: &mut TestAppContext, over: bool) {
