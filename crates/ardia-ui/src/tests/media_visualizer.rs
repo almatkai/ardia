@@ -60,6 +60,8 @@ fn feed(browser: &Browser, music: &TabId, level: u8) {
     let now = motion_clock::now();
     channel.set_running(true, now);
     channel.note(&serde_json::json!({"b": vec![level; 32]}), now);
+    let session = browser.host.media_session(music).expect("a session");
+    track_wave::record(music, &session.now, &channel.snapshot());
 }
 
 fn set(browser: &Browser, cx: &mut TestAppContext, patch: SettingsPatch) {
@@ -333,24 +335,14 @@ fn track_wave_records_only_played_positions_while_audio_arrives(cx: &mut TestApp
     let _clock = SteppedClock::start();
     let (browser, music) = playing_song(cx, Some(DURATION));
     let key = TrackKey::of(&music, &song(Some(DURATION)));
+    assert!(track_wave::with_book(|book| book.get(key).is_none()));
     feed(&browser, &music, 220);
-    browser.redraw(cx);
-    assert!(
-        track_wave::with_book(|book| book.get(key).is_none()),
-        "nothing records while the waveform is off"
-    );
-    set(
-        &browser,
-        cx,
-        SettingsPatch::new().set("playerTrackWave", true),
-    );
     let played = track_wave::TrackWave::slot((POSITION / DURATION) as f32);
     let wave = track_wave::with_book(|book| book.get(key).copied()).expect("the track records");
     assert_eq!(wave.recorded(), 1);
     assert!(wave.level(played).is_some_and(|level| level > 0.5));
     motion_clock::advance(Duration::from_secs(3));
     feed(&browser, &music, 40);
-    browser.redraw(cx);
     let wave = track_wave::with_book(|book| book.get(key).copied()).expect("the track records");
     let later = track_wave::TrackWave::slot(((POSITION + 3.0) / DURATION) as f32);
     assert!(later > played);

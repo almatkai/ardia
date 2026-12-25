@@ -12,6 +12,7 @@ pub(super) const INSTALL: &str = include_str!("../spectrum_tap.js");
 pub(super) const READ: &str = "globalThis.__ardiaSpectrumRead?.() ?? null";
 pub(super) const STOP: &str = "globalThis.__ardiaSpectrumStop?.(); true";
 pub(super) const POLL_EVERY: Duration = Duration::from_millis(33);
+pub(super) const RECORD_EVERY: Duration = Duration::from_millis(125);
 pub(super) const MOST_LATE: usize = 25;
 const WORLD: &str = "ardia-music-spectrum";
 pub(super) const SEARCH_AFTER: [Duration; 4] = [
@@ -129,6 +130,8 @@ pub(super) async fn run(
     channel: &SpectrumChannel,
     clock: Clock,
     canceled: oneshot::Receiver<()>,
+    pace: impl Fn() -> Duration,
+    heard: impl Fn(),
 ) {
     let mut canceled = canceled.fuse();
     let mut context = None;
@@ -183,7 +186,7 @@ pub(super) async fn run(
         let Some(world) = context else {
             break;
         };
-        let due = clock.now() + POLL_EVERY;
+        let due = clock.now() + pace();
         let polled = evaluate(engine, tab, world, READ).fuse();
         futures::pin_mut!(polled);
         let polled = futures::select_biased! {
@@ -193,7 +196,9 @@ pub(super) async fn run(
         match polled {
             Evaluation::Value(value) if !value.is_null() => {
                 late = 0;
-                consume(channel, &value, &mut previous);
+                if consume(channel, &value, &mut previous) {
+                    heard();
+                }
                 if value.get("lost").and_then(Value::as_bool) == Some(true) {
                     let since = *lost_since.get_or_insert_with(|| clock.now());
                     let waited = clock.now().saturating_duration_since(since);
