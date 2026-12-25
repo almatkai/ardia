@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use ardia_state::boosts::{Boost, Boosts, TextCase};
-use gpui::{AnyElement, App, Entity, IntoElement, RenderOnce, SharedString, Window};
+use gpui::{
+    AnyElement, App, Entity, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, Window, div,
+};
 
 use super::{
     LibraryBar, SectionBody, SectionRow, after_yes, row_button, section_page, section_row,
@@ -40,7 +43,14 @@ pub fn what_it_changes(boost: &Boost) -> Vec<&'static str> {
         (!boost.elements.is_empty(), "Styled elements"),
         (!boost.zaps.is_empty(), "Hidden items"),
         (!boost.css.trim().is_empty(), "CSS"),
-        (!boost.js.trim().is_empty(), "JavaScript"),
+        (
+            !boost.js.trim().is_empty() && boost.js_enabled,
+            "JavaScript",
+        ),
+        (
+            !boost.js.trim().is_empty() && !boost.js_enabled,
+            "JavaScript (off)",
+        ),
     ] {
         if named {
             parts.push(part);
@@ -85,6 +95,11 @@ impl BoostsSection {
         }
     }
 
+    fn command(&self, command: SharedString) -> impl Fn(&mut Window, &mut App) + use<> {
+        let emit = self.emit.clone();
+        move |window, cx| emit.send(Msg::Command(command.clone()), window, cx)
+    }
+
     fn row(&self, ui: &Entity<BoostsUi>, site: &str, boost: &Boost) -> AnyElement {
         let p = self.bar.p;
         let host = &self.bar.host;
@@ -104,13 +119,8 @@ impl BoostsSection {
             boost.clone(),
             ui.downgrade(),
         );
-        let edit = |id: &str| {
-            let (emit, command) = (self.emit.clone(), format!("{id}:{site}"));
-            move |window: &mut Window, cx: &mut App| {
-                emit.send(Msg::Command(command.clone().into()), window, cx);
-            }
-        };
-        let open = edit(crate::boost_panel::EDIT_SITE);
+        let edit = || self.command(format!("{}:{site}", crate::boost_panel::EDIT_SITE).into());
+        let open = edit();
         let remove = (
             Arc::clone(host),
             self.bar.window.clone(),
@@ -125,31 +135,38 @@ impl BoostsSection {
                 detail: summary(boost).into(),
                 label: crate::i18n::tf("Edit the Boost for {name}", &named).into(),
                 controls: vec![
-                    Toggle::new(
-                        SharedString::from(format!("library-boost-on:{site}")),
-                        boost.enabled,
-                        &p,
-                    )
-                    .label(crate::i18n::tf("Use the Boost for {name}", &named))
-                    .on_toggle(move |on, _, cx| {
-                        let (host, site, boost, ui) = &toggled;
-                        crate::boosts::store(
-                            host.as_ref(),
-                            site,
-                            Some(Boost {
-                                enabled: on,
-                                ..boost.clone()
+                    div()
+                        .debug_selector({
+                            let site = site.to_owned();
+                            move || format!("library-boost-on:{site}")
+                        })
+                        .child(
+                            Toggle::new(
+                                SharedString::from(format!("library-boost-on:{site}")),
+                                boost.enabled,
+                                &p,
+                            )
+                            .label(crate::i18n::tf("Use the Boost for {name}", &named))
+                            .on_toggle(move |on, _, cx| {
+                                let (host, site, boost, ui) = &toggled;
+                                crate::boosts::store(
+                                    host.as_ref(),
+                                    site,
+                                    Some(Boost {
+                                        enabled: on,
+                                        ..boost.clone()
+                                    }),
+                                );
+                                let _ = ui.update(cx, |_, cx| cx.notify());
                             }),
-                        );
-                        let _ = ui.update(cx, |_, cx| cx.notify());
-                    })
-                    .into_any_element(),
+                        )
+                        .into_any_element(),
                     row_button(
                         format!("library-boost-edit:{site}"),
                         Icon::Pencil,
                         "Edit Boost",
                         &p,
-                        edit(crate::boost_panel::EDIT_SITE),
+                        edit(),
                     ),
                     row_button(
                         format!("library-boost-remove:{site}"),
@@ -235,6 +252,8 @@ mod tests {
         boost.dark = true;
         boost.zap("#promo");
         boost.js = "run()".into();
+        assert_eq!(summary(&boost), "Colors, Hidden items, JavaScript (off)");
+        boost.js_enabled = true;
         assert_eq!(summary(&boost), "Colors, Hidden items, JavaScript");
     }
 

@@ -70,6 +70,14 @@ fn boosts_are_listed_switched_edited_and_removed(cx: &mut TestAppContext) {
     assert!(browser.bounds(cx, "library-boosts").is_some());
     let kept = |site: &str| browser.host.boosts().get(site).cloned();
 
+    browser.click(cx, "library-boost-on:news.example");
+    assert!(!kept("news.example").unwrap().enabled);
+    assert!(browser.host.site_paint("news.example").is_none());
+    browser.redraw(cx);
+    browser.click(cx, "library-boost-on:news.example");
+    assert!(kept("news.example").unwrap().enabled);
+    assert!(browser.host.site_paint("news.example").is_some());
+
     browser.host.set_confirm_answer(false);
     browser.click(cx, "library-boost-remove:shop.example");
     assert!(kept("shop.example").is_some(), "Cancel keeps it");
