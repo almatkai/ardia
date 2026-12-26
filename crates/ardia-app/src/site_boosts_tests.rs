@@ -303,6 +303,28 @@ fn the_painter_never_adds_a_shadow_to_text() {
 }
 
 #[test]
+fn the_toolbar_is_told_after_every_repaint() {
+    for repaint in [
+        "roots.forEach(undress);",
+        "root.adoptedStyleSheets = next;",
+        "made.replaceSync(out.join(\"\\n\"));",
+        "if (changed || !document.adoptedStyleSheets.includes(base)) roots.forEach(dress);",
+    ] {
+        let after: Vec<&str> = PAINTER.split(repaint).skip(1).collect();
+        assert!(!after.is_empty(), "{repaint}");
+        for rest in after {
+            assert!(rest.trim_start().starts_with("tell();"), "{repaint}");
+        }
+    }
+    assert!(PAINTER.contains("root.setAttribute(\"class\", marked)"));
+    for sampler in [
+        include_str!("../../ardia-engine/src/page_script.js"),
+        include_str!("../../ardia-webkit/assets/webkit/world.js"),
+    ] {
+        assert!(sampler.contains("attributeFilter: [\"class\", \"style\", \"data-theme\"]"));
+    }
+}
+#[test]
 fn a_look_reaches_the_page_and_is_taken_off_with_the_boost() {
     let look = Boost {
         look: Some(ardia_state::boosts::Look::Soft),

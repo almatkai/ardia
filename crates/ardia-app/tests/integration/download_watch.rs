@@ -93,7 +93,8 @@ fn set_folders(engine: &MockBrowserEngine) -> Vec<String> {
 
 fn users_downloads_engine() -> Arc<MockBrowserEngine> {
     let engine = Arc::new(MockBrowserEngine::started());
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/Users/someone".to_owned());
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let home = std::env::var(name).unwrap_or_else(|_| "/Users/someone".to_owned());
     let folder = format!("{home}/Downloads");
     engine.set_service_handler("ac_downloads_settings", move |_, _| {
         Ok(json!({ "folder": folder, "askWhereToSave": false, "managed": false }))
