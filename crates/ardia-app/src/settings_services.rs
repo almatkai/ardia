@@ -932,8 +932,8 @@ pub fn local_copy_folder(data_dir: &std::path::Path, isolated: bool) -> std::pat
     if isolated {
         return data_dir.join("Downloads");
     }
-    std::env::var_os("HOME")
-        .map(|home| std::path::PathBuf::from(home).join("Downloads"))
+    crate::plugins::folders::home_dir()
+        .map(|home| home.join("Downloads"))
         .unwrap_or_else(|| data_dir.join("Downloads"))
 }
 
@@ -1372,6 +1372,15 @@ mod tests {
         )
         .expect("json");
         assert_eq!(doc["sharing"], true);
+    }
+
+    #[test]
+    fn a_local_copy_goes_to_the_users_downloads_and_a_scratch_one_stays_in_its_data_dir() {
+        let data = std::path::Path::new("scratch-data");
+        let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let home = std::path::PathBuf::from(std::env::var_os(name).expect("a home"));
+        assert_eq!(local_copy_folder(data, false), home.join("Downloads"));
+        assert_eq!(local_copy_folder(data, true), data.join("Downloads"));
     }
 
     #[test]
