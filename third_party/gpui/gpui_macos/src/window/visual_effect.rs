@@ -1198,6 +1198,8 @@ mod tests {
                 [
                     Retained::as_ptr(&stack.gradient),
                     Retained::as_ptr(&stack.overlay_gradient),
+                    Retained::as_ptr(&stack.raster),
+                    Retained::as_ptr(&stack.raster_over),
                 ]
             );
             let group_opacity: f32 = msg_send![&*stack.gradient_group, opacity];

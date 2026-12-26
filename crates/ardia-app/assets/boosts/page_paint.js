@@ -621,7 +621,8 @@
     const theirs = root.adoptedStyleSheets.filter((sheet) => !ours.has(sheet));
     const wanted = root === document ? [base] : [];
     if (shown.photos) wanted.push(pictures);
-    if (isColored()) wanted.push(...mirrorsIn(root, theirs));
+    const look = globalThis[Symbol.for("ardia.site.boost.look")];
+    if (isColored()) wanted.push(...mirrorsIn(root, theirs.filter((sheet) => !look?.sheets.includes(sheet))));
     const next = [...theirs, ...wanted];
     const now = root.adoptedStyleSheets;
     if (now.length !== next.length || now.some((sheet, at) => sheet !== next[at])) {

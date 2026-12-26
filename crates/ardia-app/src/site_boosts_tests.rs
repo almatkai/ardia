@@ -301,3 +301,16 @@ fn zapped_selectors_reach_every_open_tab_of_the_site() {
 fn the_painter_never_adds_a_shadow_to_text() {
     assert!(!PAINTER.contains("text-shadow"));
 }
+
+#[test]
+fn a_look_reaches_the_page_and_is_taken_off_with_the_boost() {
+    let look = Boost {
+        look: Some(ardia_state::boosts::Look::Soft),
+        ..Boost::default()
+    };
+    let on = live_paint_js(look.paint().as_ref());
+    assert!(on.contains("(\"soft\");\n("));
+    assert!(on.contains("\"look\":\"soft\""));
+    let off = live_paint_js(None);
+    assert_eq!(off.matches("(null);\n").count(), 2);
+}

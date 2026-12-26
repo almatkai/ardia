@@ -74,7 +74,7 @@ fn styler_points_keyboard_hex_done_and_session_follow_the_real_controls(cx: &mut
     assert_ne!(stored(&browser), Some(kept.clone()));
     browser.keys(cx, "escape");
     assert!(browser.bounds(cx, "theme-styler-panel").is_none());
-    assert_eq!(stored(&browser), Some(kept.clone()));
+    assert_eq!(stored(&browser).as_ref(), Some(&kept));
     #[cfg(target_os = "macos")]
     {
         let reopened = browser.reopened(cx);

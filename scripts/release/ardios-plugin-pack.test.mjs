@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { testFolder } from "../lib/test-folder.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const packer = join(root, "scripts/release/ardios-plugin-pack.py");
@@ -27,7 +27,7 @@ function write(base, files) {
 }
 
 function demo(manifest = {}) {
-  const scratch = mkdtempSync(join(tmpdir(), "ardios-pack-"));
+  const scratch = testFolder("ardios-pack-");
   const folder = join(scratch, "demo");
   write(folder, {
     "plugin.json": JSON.stringify({ manifest: 3, id: "demo", name: "Demo", version: "0.1.0", main: "src/main.ts", ...manifest }),
@@ -110,7 +110,7 @@ test("a packed plugin pins as any from a local folder", () => {
 });
 
 test("the any layout check refuses programs", () => {
-  const scratch = mkdtempSync(join(tmpdir(), "ardios-pack-"));
+  const scratch = testFolder("ardios-pack-");
   const out = join(scratch, "out");
   mkdirSync(out);
   write(join(scratch, "src/demo"), {
@@ -133,7 +133,7 @@ test("the any layout check refuses programs", () => {
 });
 
 test("installsOff must be true", () => {
-  const scratch = mkdtempSync(join(tmpdir(), "ardios-pack-"));
+  const scratch = testFolder("ardios-pack-");
   const result = python(pinTool, ["--pin", pinFile(scratch, { installsOff: false }), "check"]);
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /installsOff must be true or left out/);
@@ -145,7 +145,7 @@ test("the shipped Ardios catalog passes the pin checks", () => {
 });
 
 test("the Agent packs as any and its entry passes the pin checks", () => {
-  const scratch = mkdtempSync(join(tmpdir(), "ardios-pack-"));
+  const scratch = testFolder("ardios-pack-");
   const { path } = pack(join(root, "extras/plugins/agent"), join(scratch, "out"));
   assert.match(path, /agent-plugin-0\.1\.0-any\.tar\.gz$/);
   const listing = spawnSync("tar", ["-tzf", path], { encoding: "utf8" });

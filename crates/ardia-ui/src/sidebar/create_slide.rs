@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::{
-    GLOW_ROOM, TILES_TO_LIST, drag, folders, grid_height, model, page, page_active, pinned_shown,
+    GLOW_ROOM, drag, folders, grid_height, model, page, page_active, pinned_shown,
     sidebar_inner_width, sidebar_top_gap, tile_grid, top_apps_fit,
 };
 use crate::scale::px;
@@ -472,7 +472,7 @@ pub(super) fn pages(c: &Chrome, window: &Window, draft: Frame, page_height: f32)
             cells,
             sidebar_inner_width(c),
             c.state.settings.balanced_top_apps,
-        ) + TILES_TO_LIST
+        ) + ardia_theme::layout::sidebar::pinned_to_list()
     } else {
         0.0
     };

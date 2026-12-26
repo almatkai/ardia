@@ -489,19 +489,19 @@ impl AppCoordinator {
         entries.reverse();
         let added = entries.len();
         if added > 0 {
-            let mut next = (*self.store.snapshot()).clone();
-            let mut closed = (*next.closed).clone();
-            let mut cleaned = closed.cleaned_tabs.clone();
-            cleaned.extend(entries);
-            cleaned.sort_by_key(|c| c.closed_at);
-            let over = cleaned
-                .len()
-                .saturating_sub(ardia_state::closed::MAX_CLEANED);
-            cleaned.drain(..over);
-            closed.cleaned_tabs = cleaned;
-            next.closed = std::sync::Arc::new(closed);
-            self.already_archived(&next);
-            self.store.replace(next);
+            self.store.edit(|state| {
+                let mut next = state.clone();
+                let closed = std::sync::Arc::make_mut(&mut next.closed);
+                let cleaned = &mut closed.cleaned_tabs;
+                cleaned.extend(entries.iter().cloned());
+                cleaned.sort_by_key(|c| c.closed_at);
+                let over = cleaned
+                    .len()
+                    .saturating_sub(ardia_state::closed::MAX_CLEANED);
+                cleaned.drain(..over);
+                self.already_archived(&next);
+                Some((next, ()))
+            });
         }
         self.archive_tabs(archived);
         out.tabs = added;
@@ -699,7 +699,7 @@ impl AppCoordinator {
         if usable.is_empty() {
             return (0, 0, None);
         }
-        let Some(window) = self.import_window(profile) else {
+        let Some(window) = self.window_for_tabs(profile, usable.len()) else {
             return (0, 0, None);
         };
         let mut groups = 0;

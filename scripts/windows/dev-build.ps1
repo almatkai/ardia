@@ -56,6 +56,8 @@ Set-DefaultEnv "CARGO_NET_RETRY" "10"
 Set-DefaultEnv "CARGO_HTTP_MULTIPLEXING" "false"
 Set-DefaultEnv "CARGO_HTTP_TIMEOUT" "180"
 Set-DefaultEnv "CARGO_NET_GIT_FETCH_WITH_CLI" "true"
+$env:CARGO_PROFILE_CI_PACKAGE_STRIP = "none"
+$env:CARGO_PROFILE_RELEASE_STRIP = "none"
 New-Item -ItemType Directory -Path $cache -Force | Out-Null
 
 Push-Location $repository
