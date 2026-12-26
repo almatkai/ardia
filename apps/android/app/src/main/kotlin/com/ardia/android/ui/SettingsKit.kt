@@ -65,6 +65,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -193,6 +195,13 @@ internal fun SettingsIconBadge(vector: ImageVector, tint: SettingsBadgeTint) {
 }
 
 @Composable
+internal fun SettingsHeroTile(vector: ImageVector, tint: SettingsBadgeTint, side: Dp = SettingsLayout.heroTile) {
+    Box(Modifier.size(side).clip(Corners.field).background(tint.container), contentAlignment = Alignment.Center) {
+        Symbol(vector, size = side * 0.52f, tint = tint.content)
+    }
+}
+
+@Composable
 internal fun SettingsAvatarTile(vector: ImageVector, side: Dp = SettingsLayout.avatar) {
     val scheme = MaterialTheme.colorScheme
     Box(Modifier.size(side).clip(CircleShape).background(scheme.secondaryContainer), contentAlignment = Alignment.Center) {
@@ -212,30 +221,30 @@ internal fun HalfFilledCircle(size: Dp, color: Color = LocalContentColor.current
 }
 
 @Composable
-private fun SettingsSegmentedRow(
+internal fun SettingsSegmentedRow(
     title: String,
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     supporting: String? = null,
     enabled: Boolean = true,
-    selected: Boolean = false,
+    selected: Boolean? = null,
+    actionRole: Role = Role.Button,
     titleColor: Color? = null,
     supportingColor: Color? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val interactive = enabled && onClick != null
     val alpha = if (enabled) 1f else 0.38f
     Row(
         modifier
             .fillMaxWidth()
-            .then(if (selected) Modifier.background(scheme.secondaryContainer) else Modifier)
-            .clickable(enabled = interactive, onClick = onClick ?: {})
+            .then(if (selected == true) Modifier.background(scheme.secondaryContainer) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = actionRole, onClick = onClick) else Modifier)
             .heightIn(min = 56.dp)
             .alpha(alpha)
             .padding(horizontal = Spacing.page, vertical = 10.dp)
-            .semantics { this.selected = selected },
+            .then(if (selected != null) Modifier.semantics { this.selected = selected } else Modifier),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.page),
     ) {
@@ -261,18 +270,20 @@ internal fun SettingsNavRow(
     onClick: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val supporting = value ?: detail
-    val supportingColor = if (valueActs && value != null) scheme.primary else null
+    val supporting = detail ?: value
+    val aside = value.takeIf { detail != null }
+    val valueColor = if (valueActs) scheme.primary else scheme.onSurfaceVariant
     SettingsSegmentedRow(
         title = title,
         onClick = onClick,
         supporting = supporting,
         enabled = enabled,
-        supportingColor = supportingColor,
+        supportingColor = valueColor.takeIf { detail == null },
         leading = leading,
-        trailing = if (dot || opensOutside) {
+        trailing = if (aside != null || dot || opensOutside) {
             {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (aside != null) Text(aside, style = MaterialType.bodyMedium, color = valueColor, maxLines = 1)
                     if (dot) NoticeDot()
                     if (opensOutside) Symbol(ArdiaSymbols.arrowUpForward, size = 18.dp, tint = LocalContentColor.current)
                 }
@@ -303,6 +314,8 @@ internal fun SettingsToggleRow(
     SettingsSegmentedRow(
         title = title,
         onClick = { onChange(!on) },
+        actionRole = Role.Switch,
+        modifier = Modifier.semantics { toggleableState = ToggleableState(on) },
         supporting = detail,
         enabled = enabled,
         leading = leading,
@@ -329,6 +342,7 @@ internal fun SettingsCheckRow(
         supporting = detail,
         enabled = enabled,
         selected = checked,
+        actionRole = Role.RadioButton,
         trailing = { GlassRadio(checked, enabled = enabled) },
     )
 }
@@ -391,6 +405,7 @@ internal fun SettingsButtonRow(
     destructive: Boolean = false,
     enabled: Boolean = true,
     busy: Boolean = false,
+    leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -400,6 +415,7 @@ internal fun SettingsButtonRow(
         onClick = onClick,
         enabled = enabled && !busy,
         titleColor = if (enabled) color else null,
+        leading = leading,
         trailing = if (busy) {
             { CircularProgressIndicator(Modifier.size(20.dp), color = scheme.primary, strokeWidth = 2.dp) }
         } else {
@@ -409,7 +425,12 @@ internal fun SettingsButtonRow(
 }
 
 @Composable
-internal fun SettingsHero(title: String, subtitle: String, leading: @Composable () -> Unit) {
+internal fun SettingsHero(
+    title: String,
+    subtitle: String? = null,
+    action: (@Composable () -> Unit)? = null,
+    leading: @Composable () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
@@ -418,7 +439,8 @@ internal fun SettingsHero(title: String, subtitle: String, leading: @Composable 
     ) {
         leading()
         Text(title, modifier = Modifier.semantics { heading() }, style = MaterialType.headlineSmall, color = scheme.onSurface, textAlign = TextAlign.Center)
-        Text(subtitle, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        action?.let { Box(Modifier.padding(top = 8.dp), contentAlignment = Alignment.Center) { it() } }
     }
 }
 

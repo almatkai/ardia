@@ -37,22 +37,6 @@ impl CreateForm {
     }
 }
 
-pub fn share_title(single: bool) -> &'static str {
-    if single {
-        "Share data with current profile"
-    } else {
-        "Share data with another profile"
-    }
-}
-
-pub fn share_description(single: bool) -> &'static str {
-    if single {
-        "This profile will share your cookies, logins, passwords, extensions, bookmarks and history with your current profile. Tabs stay separate."
-    } else {
-        "This profile will share your cookies, logins, passwords, extensions, bookmarks and history with another profile you choose. Tabs stay separate."
-    }
-}
-
 pub fn chosen_name(typed: &str, profile_count: usize) -> String {
     let name = typed.trim();
     if name.is_empty() {
@@ -112,19 +96,6 @@ pub fn color_stack(colors: &[Hsla], dark: bool) -> AnyElement {
         .into_any_element()
 }
 
-pub fn group_swatches(state: &BrowserState, group: &DataGroup) -> Vec<Hsla> {
-    group
-        .profile_ids
-        .iter()
-        .map(|id| {
-            state.profile(id.as_str()).map_or_else(
-                || rgba(tokens::UNKNOWN_SWATCH).into(),
-                |profile| hsla(profile.color.preset().spec().swatch),
-            )
-        })
-        .collect()
-}
-
 pub fn group_label(state: &BrowserState, group: &DataGroup) -> SharedString {
     let names: Vec<String> = group
         .profile_ids
@@ -146,12 +117,6 @@ mod tests {
     fn names_fall_back_like_the_store() {
         assert_eq!(chosen_name("  Work ", 2), "Work");
         assert_eq!(chosen_name("   ", 2), "Profile 3");
-    }
-
-    #[test]
-    fn share_copy_depends_on_group_count() {
-        assert_eq!(share_title(true), "Share data with current profile");
-        assert!(share_description(false).contains("another profile you choose"));
     }
 
     #[test]

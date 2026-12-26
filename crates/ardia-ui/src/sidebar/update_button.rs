@@ -11,7 +11,8 @@ use crate::primitives::a11y::Accessible;
 use crate::primitives::controls::{progress_ring, tooltip};
 use crate::primitives::icons::{Icon, icon};
 use crate::settings::updates::{format_update_bytes, format_update_transfer};
-use crate::sidebar::header::{DOWNLOADS_GLYPH, DOWNLOADS_SIZE};
+use crate::sidebar::footer_corner;
+use crate::sidebar::header::{DOWNLOADS_GLYPH, DOWNLOADS_SIZE, downloads_button_shown};
 use crate::window::caption_buttons::CaptionInk;
 use crate::window::chrome::Chrome;
 use crate::window::place_at::PlaceAt;
@@ -109,7 +110,8 @@ fn preparing_tooltip(
     update: &PendingUpdate,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let show_tip = tooltip(SharedString::from(tip(update)), c.p);
-    let prepare = (cfg!(target_os = "macos") && update.downloaded).then(|| c.host.clone());
+    let prepare = (crate::platform::Platform::current().is_mac() && update.downloaded)
+        .then(|| c.host.clone());
     move |window, cx| {
         if let Some(host) = &prepare {
             host.update_command(crate::host::UpdateCommand::PrepareInstall);
@@ -119,6 +121,28 @@ fn preparing_tooltip(
 }
 
 pub fn update_button(c: &Chrome) -> Option<AnyElement> {
+    appearing(c, |button| button)
+}
+
+pub fn footer_button(c: &Chrome) -> Option<AnyElement> {
+    let takes_corner = !downloads_button_shown(c);
+    appearing(c, |button| {
+        let own = ardia_theme::tokens::radius::toolbar();
+        let themed = own != ardia_theme::tokens::radius::TOOLBAR;
+        button.when(takes_corner, |button| {
+            button
+                .rounded(px(footer_corner::footer_corner_radius(c, own, themed)))
+                .when(footer_corner::in_window_corner(c), |button| {
+                    button.continuous_corners()
+                })
+        })
+    })
+}
+
+fn appearing(
+    c: &Chrome,
+    shape: impl FnOnce(gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div>,
+) -> Option<AnyElement> {
     let update = pending(c)?;
     let key = SharedString::from(format!("update-button-appear:{}", update.version));
     let ink = CaptionInk {
@@ -126,11 +150,18 @@ pub fn update_button(c: &Chrome) -> Option<AnyElement> {
         ..CaptionInk::of_palette(c.p)
     };
     Some(
-        button(c, update, ink)
+        shape(button(c, update, ink))
             .with_animation(
                 ElementId::Name(key),
                 Animation::new(APPEAR),
-                |button, delta| button.opacity(appear_level(delta)),
+                |button, delta| {
+                    let level = appear_level(delta);
+                    if level < 1.0 {
+                        button.opacity(level)
+                    } else {
+                        button
+                    }
+                },
             )
             .into_any_element(),
     )

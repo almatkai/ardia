@@ -13,6 +13,7 @@ thread_local! {
     static TICKS: Cell<usize> = const { Cell::new(0) };
     static SPACE_SWITCHES: Cell<usize> = const { Cell::new(0) };
     static WALL_PERFORMER: Cell<Option<fn(Wall)>> = const { Cell::new(None) };
+    #[cfg(test)]
     static WALLS: std::cell::RefCell<Vec<Wall>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -27,12 +28,14 @@ pub fn install_wall_performer(perform: fn(Wall)) {
 }
 
 pub fn wall(kind: Wall) {
+    #[cfg(test)]
     WALLS.with_borrow_mut(|walls| walls.push(kind));
     if let Some(perform) = WALL_PERFORMER.with(Cell::get) {
         perform(kind);
     }
 }
 
+#[cfg(test)]
 pub fn take_walls() -> Vec<Wall> {
     WALLS.with_borrow_mut(std::mem::take)
 }

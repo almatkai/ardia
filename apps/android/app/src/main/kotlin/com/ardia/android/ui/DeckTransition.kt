@@ -6,6 +6,7 @@ import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,9 +29,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.parseTone
-import com.ardia.android.theme.LocalBarLook
 import com.ardia.browser.PageState
 import com.ardia.mobile.Tab
+import com.ardia.android.theme.LocalBarLook
 import kotlin.math.max
 
 data class DeckRect(

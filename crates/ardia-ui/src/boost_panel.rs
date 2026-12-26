@@ -706,7 +706,7 @@ impl BoostPanel {
                     .left(px(margin))
                     .top(px(margin))
                     .size(px(WHEEL))
-                    .child(img(crate::theme_editor::pad_image()).absolute().size_full())
+                    .child(img(crate::color_wheel::image()).absolute().size_full())
                     .child(
                         canvas(move |b, _, _| recorded.set(b), |_, _, _, _| {})
                             .absolute()

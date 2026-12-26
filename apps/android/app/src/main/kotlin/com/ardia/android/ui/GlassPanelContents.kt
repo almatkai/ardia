@@ -217,7 +217,7 @@ internal fun AddressPanel(browser: Browser, state: GlassBarState, dark: Boolean)
     val title = live.title.ifBlank { tab.title }.ifBlank { shownHost(url) }
     var field by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     Column {
-        GlassHeader(title, dark) { Favicon(live.faviconUrl ?: tab.faviconUrl, url, 24.dp) }
+        GlassHeader(title, dark) { Favicon(live.faviconUrl ?: tab.faviconUrl, url, 24.dp, isPrivate = tab.isPrivate) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GlassAction(ArdiaSymbols.chevronLeft, "Back", dark, Modifier.weight(1f), enabled = live.canGoBack) { state.close(); page?.goBack() }
             GlassAction(ArdiaSymbols.chevronRight, "Forward", dark, Modifier.weight(1f), enabled = live.canGoForward) { state.close(); page?.goForward() }
@@ -360,11 +360,11 @@ private fun TabCard(browser: Browser, tab: Tab, current: Boolean, dark: Boolean,
             if (shown != null) {
                 Image(shown, null, Modifier.fillMaxSize().padding(if (current) 2.dp else 0.dp).clip(rowShape), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
             } else {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Favicon(tab.faviconUrl, tab.url, 32.dp) }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Favicon(tab.faviconUrl, tab.url, 32.dp, isPrivate = tab.isPrivate) }
             }
         }
         Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Favicon(tab.faviconUrl, tab.url, 18.dp)
+            Favicon(tab.faviconUrl, tab.url, 18.dp, isPrivate = tab.isPrivate)
             Text(title, Modifier.weight(1f), style = MaterialType.bodyMedium, color = GlassInk.ink(dark), maxLines = 1, overflow = TextOverflow.Ellipsis)
             BarIconButton(ArdiaSymbols.xmark, "Close $title", { browser.closeTab(tab.id) }, tint = GlassInk.quietInk(dark), size = 18.dp, width = 40.dp)
         }

@@ -94,6 +94,7 @@ internal fun DeckCards(
     chrome: () -> Float,
     modifier: Modifier = Modifier,
     onNewGroup: (Tab) -> Unit,
+    nextAfter: (Tab) -> String?,
 ) {
     val canClose by rememberUpdatedState(!exiting)
     val haptics = LocalHapticFeedback.current
@@ -151,7 +152,7 @@ internal fun DeckCards(
                     onClose = {
                         if (canClose) {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            browser.closeTab(tab.id)
+                            browser.closeTab(tab.id, next = nextAfter(tab))
                         }
                     },
                 )
@@ -314,6 +315,6 @@ private fun DeckHeader(
 internal fun TabMark(tab: Tab, plate: Dp, glyph: Dp, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     Box(modifier.size(plate).glassPlate(CircleShape, GlassInk.disc(LocalArdiaDarkTheme.current)), contentAlignment = Alignment.Center) {
-        if (tab.isPrivate) IncognitoMark(glyph, scheme.onSurface, closed = true) else Favicon(tab.faviconUrl, tab.url, glyph, bare = true)
+        if (tab.isPrivate) IncognitoMark(glyph, scheme.onSurface, closed = true) else Favicon(tab.faviconUrl, tab.url, glyph, isPrivate = tab.isPrivate, bare = true)
     }
 }

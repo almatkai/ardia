@@ -266,6 +266,7 @@ fn finished(id: &str, name: &str) -> Download {
         staging: None,
         start_time: None,
         file: None,
+        tab: None,
         extra: Default::default(),
     }
 }
