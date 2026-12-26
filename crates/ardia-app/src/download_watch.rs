@@ -141,7 +141,7 @@ async fn keep_downloads_in(
             return;
         }
     };
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = crate::plugins::folders::home_dir();
     let Some(target) = scratch_download_folder(true, data_dir, home.as_deref(), &current) else {
         return;
     };
