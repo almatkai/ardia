@@ -293,7 +293,12 @@ impl ThemeLook {
         if let Some(art) = &self.art {
             return 1.0 - art.transparency / 100.0;
         }
-        1.0 - clamp01(self.translucency) * (1.0 - arc_layer_alpha(self.intensity))
+        let alpha = if crate::theme_look::full_space_tint() {
+            full_layer_alpha(self.intensity)
+        } else {
+            arc_layer_alpha(self.intensity)
+        };
+        1.0 - clamp01(self.translucency) * (1.0 - alpha)
     }
 
     pub fn underlay_alpha(&self, dark: bool) -> f64 {
@@ -540,6 +545,10 @@ fn unit_color([r, g, b]: [f64; 3]) -> RgbaColor {
 
 pub fn arc_layer_alpha(intensity: f64) -> f64 {
     0.2 + 0.55 * clamp01(intensity)
+}
+
+pub fn full_layer_alpha(intensity: f64) -> f64 {
+    0.2 + 0.8 * clamp01(intensity)
 }
 
 pub fn backdrop_under_grey(underlay_alpha: f64, dark: bool) -> f64 {
@@ -1289,6 +1298,16 @@ impl Theme {
         adaptive_ink: bool,
     ) -> Self {
         let shown = custom.shown(app_dark, source);
+        Self::custom_shown(custom, color, &shown, source, adaptive_ink)
+    }
+
+    pub fn custom_shown(
+        custom: &Arc<ProfileTheme>,
+        color: ProfileColor,
+        shown: &ShownLook,
+        source: LookSource,
+        adaptive_ink: bool,
+    ) -> Self {
         let dark = shown.dark;
         let look = &shown.look.look;
         let preset = Theme::preset(ThemeFamily::Preset(color), dark);

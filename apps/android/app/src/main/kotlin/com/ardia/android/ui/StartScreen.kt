@@ -21,6 +21,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -106,7 +107,12 @@ fun StartScreen(browser: Browser, searchProgress: State<Float>) {
     var customizing by rememberSaveable { mutableStateOf(false) }
     var airTrafficOpen by rememberSaveable { mutableStateOf(false) }
     val spacesRequested by browser.syncedSpacesRequested.collectAsState()
-    StartHomeEffect(browser, startPreferences, active = !incognito && !searching && !spacesRequested && !spacesOpen && !airTrafficOpen && !customizing)
+    val showsOwnScreen = spacesRequested || spacesOpen || airTrafficOpen || customizing
+    StartHomeEffect(browser, startPreferences, active = !incognito && !searching && !showsOwnScreen)
+    DisposableEffect(browser, showsOwnScreen) {
+        browser.startShowsOwnScreen = showsOwnScreen
+        onDispose { browser.startShowsOwnScreen = false }
+    }
     LaunchedEffect(spacesRequested) {
         if (spacesRequested) {
             spacesOpen = true

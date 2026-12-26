@@ -205,7 +205,11 @@ pub fn delete_question(
     crate::host::Confirmation {
         title: crate::i18n::tf("Delete “{name}”?", &[("name", &person.name)]),
         message: crate::i18n::tf(
-            "This deletes {spaces} and {tabs}, together with this profile's history, bookmarks and site data. This cannot be undone.",
+            if person.key.is_empty() {
+                "This deletes {spaces} and {tabs}. This profile's history, bookmarks and site data stay on this computer. This cannot be undone."
+            } else {
+                "This deletes {spaces} and {tabs}, together with this profile's history, bookmarks and site data. This cannot be undone."
+            },
             &[("spaces", &spaces), ("tabs", &tabs)],
         ),
         confirm: crate::i18n::t("Delete Profile").to_owned(),

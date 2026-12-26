@@ -2,13 +2,16 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 #include "ardia/core/ac_host_visibility.h"
+#include "ardia/desktop/ac_desktop_crash.h"
 #include "ardia/desktop/ac_desktop_engine_api.h"
 #include "ardia/desktop/ac_desktop_tab_calls.h"
 #include "base/functional/bind.h"
 #include "base/location.h"
+#include "base/no_destructor.h"
 #include "base/process/kill.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/stringprintf.h"
@@ -21,6 +24,7 @@
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/find_in_page/find_notification_details.h"
 #include "components/find_in_page/find_tab_helper.h"
+#include "components/javascript_dialogs/app_modal_dialog_controller.h"
 #include "components/sessions/content/session_tab_helper.h"
 #include "components/zoom/zoom_controller.h"
 #include "content/public/browser/media_session.h"
@@ -110,6 +114,18 @@ std::string PrimaryFrameOrigin(content::WebContents* contents) {
   return origin.opaque() ? std::string() : origin.Serialize();
 }
 
+class PageQuestionObserver : public javascript_dialogs::AppModalDialogObserver {
+ public:
+  void Notify(javascript_dialogs::AppModalDialogController* dialog) override {
+    content::WebContents* contents = dialog->web_contents();
+    DesktopTabObserver* tab =
+        contents ? DesktopTabObserver::FromWebContents(contents) : nullptr;
+    if (tab) {
+      tab->Send("questionShown", base::DictValue());
+    }
+  }
+};
+
 }
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(DesktopTabObserver);
@@ -123,6 +139,7 @@ DesktopTabObserver::DesktopTabObserver(
       key_(std::move(key)),
       delegate_(std::move(delegate)),
       discarded_(contents->WasDiscarded()),
+      document_count_(contents->GetController().GetLastCommittedEntry() ? 1 : 0),
       last_visible_url_(contents->GetVisibleURL().spec()) {}
 
 DesktopTabObserver::~DesktopTabObserver() {
@@ -160,6 +177,7 @@ DesktopTabObserver* DesktopTabObserver::Attach(
     observer->delegate_ = std::move(delegate);
   }
   if (observer) {
+    static base::NoDestructor<PageQuestionObserver> page_questions;
     DevToolsWindow::ardia_devtools_changed = [](content::WebContents* tab) {
       if (auto* bound = DesktopTabObserver::FromWebContents(tab)) {
         bound->SetDevToolsOpen(
@@ -339,6 +357,7 @@ void DesktopTabObserver::SendNavigation() {
   data.Set("canGoForward", controller.CanGoForward());
   data.Set("isLoading", shows_loading_ui);
   data.Set("committedUrl", contents->GetLastCommittedURL().spec());
+  data.Set("documentCount", document_count_);
   if (http_status_) {
     data.Set("httpStatus", http_status_);
   }
@@ -677,6 +696,11 @@ void DesktopTabObserver::DidFinishNavigation(content::NavigationHandle* handle) 
     }
   }
   if (handle->HasCommitted() && !handle->IsSameDocument()) {
+    if (!handle->IsErrorPage()) {
+      document_count_ = document_count_ == std::numeric_limits<int>::max()
+                            ? 1
+                            : document_count_ + 1;
+    }
     const net::HttpResponseHeaders* headers = handle->GetResponseHeaders();
     http_status_ = headers ? headers->response_code() : 0;
   }
@@ -810,9 +834,7 @@ void DesktopTabObserver::PrimaryMainFrameRenderProcessGone(
     return;
   }
   ClearMediaSession();
-  base::DictValue data;
-  data.Set("status", static_cast<int>(status));
-  Send("crashed", std::move(data));
+  Send("crashed", RendererCrash(status, web_contents()->GetCrashedErrorCode()));
 }
 
 void DesktopTabObserver::WasDiscarded() {

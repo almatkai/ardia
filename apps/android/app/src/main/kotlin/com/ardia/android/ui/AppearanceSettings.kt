@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +23,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -44,12 +47,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.Browser
+import com.ardia.android.theme.GlassInk
 import com.ardia.android.theme.LocalAppDark
+import com.ardia.android.theme.LocalBarLook
+import com.ardia.android.theme.LocalMaterialDesign
 import com.ardia.android.theme.MaterialType
 import com.ardia.android.theme.ThemeChoice
 import com.ardia.android.theme.accentOf
+import com.ardia.android.theme.barLookOf
 import com.ardia.android.theme.classicScheme
 import com.ardia.android.theme.lookOf
 import com.ardia.android.theme.LocalSyncedLook
@@ -104,13 +112,9 @@ internal object AppearanceWords {
     const val glass = "Glass"
     const val clarity = "Clarity"
     const val barMatch = "Match Bar to Page"
-    const val barMatchFooter = "When off, the bar stays light or dark with the app."
     const val barTint = "Bar Tint"
-    const val barTintFooter = "Uses the current Space’s color for the bar or the new tab button. The start page already uses that color."
     const val tintMenu = "Tint New Tab Menu"
     const val lightOrDark = "Light or dark"
-    const val schemeFooterSync = "Match My Mac follows your Mac. System follows this device."
-    const val schemeFooter = "System follows this device."
     const val followingMac = "Following your Mac's theme."
     const val stopMatching = "Stop matching to edit"
 }
@@ -156,13 +160,82 @@ private fun paletteOf(theme: StoredTheme, dark: Boolean): List<Color> =
 private val rainbow = listOf(0.0, 0.17, 0.33, 0.5, 0.67, 0.83).map { LookRgb.fromHsl(it, 0.75, 0.6).color }
 
 @Composable
+private fun PictureBarTheme(choice: ThemeChoice, scheme: ColorScheme, page: Color, content: @Composable () -> Unit) {
+    val dark = LocalAppDark.current
+    val synced = LocalSyncedLook.current
+    val bar = remember(choice, synced, dark, page) {
+        val own = choice.themeAt(dark, synced)
+        barLookOf(choice, own, lookOf(choice, own, synced), dark, incognito = false, pageTone = page.toArgb())
+    }
+    CompositionLocalProvider(LocalBarLook provides bar, LocalMaterialDesign provides choice.material) {
+        MaterialTheme(colorScheme = bar.scheme ?: scheme, content = content)
+    }
+}
+
+@Composable
+internal fun AppearancePreviewCard(choice: ThemeChoice) {
+    val dark = LocalAppDark.current
+    val synced = LocalSyncedLook.current
+    val own = remember(choice, synced, dark) { choice.themeAt(dark, synced) }
+    val look = remember(choice, own, synced) { lookOf(choice, own, synced) }
+    val scheme = MaterialTheme.colorScheme
+    val pageColor = if (dark) scheme.surfaceContainerLowest else scheme.surface
+    val ink = scheme.onSurface
+    val swatch = look.swatchColor
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .settingsMargins()
+            .padding(top = 8.dp)
+            .height(142.dp)
+            .clip(Corners.field)
+            .border(0.5.dp, scheme.outlineVariant.copy(alpha = 0.5f), Corners.field),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(pageColor)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Box(Modifier.fillMaxWidth(0.52f).height(9.dp).clip(CircleShape).background(ink.copy(alpha = 0.72f)))
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(ink.copy(alpha = 0.14f)))
+            Box(Modifier.fillMaxWidth(0.84f).height(6.dp).clip(CircleShape).background(ink.copy(alpha = 0.16f)))
+            Box(Modifier.fillMaxWidth(0.9f).height(6.dp).clip(CircleShape).background(swatch.copy(alpha = 0.48f)))
+            Box(Modifier.fillMaxWidth(0.65f).height(6.dp).clip(CircleShape).background(ink.copy(alpha = 0.16f)))
+        }
+        PictureBarTheme(choice, scheme, pageColor) {
+            val ink = GlassInk.ink(glassDark())
+            PictureBar(swatch, height = 34.dp, gap = 6.dp, reels = 10.dp, Modifier.background(pageColor).padding(horizontal = 10.dp, vertical = 8.dp), plus = { Symbol(ArdiaSymbols.plus, size = 14.dp, tint = ink) }) {
+                Text("ardia.dev", style = MaterialType.bodySmall, color = ink, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PictureBar(tone: Color, height: Dp, gap: Dp, reels: Dp, modifier: Modifier, plus: @Composable () -> Unit = {}, address: @Composable () -> Unit = {}) {
+    val dark = glassDark()
+    val piece = Modifier.height(height).clip(Corners.of(height * 0.36f)).background(GlassInk.fill(tone, dark, panel = false))
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+        Row(piece.padding(horizontal = reels * 0.8f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(reels * 0.6f)) {
+            Box(Modifier.size(reels).clip(CircleShape).background(tone))
+            Box(Modifier.size(reels).clip(CircleShape).background(GlassInk.quietInk(dark).copy(alpha = 0.6f)))
+        }
+        Box(piece.weight(1f), contentAlignment = Alignment.Center) { address() }
+        Box(piece.width(height), contentAlignment = Alignment.Center) { plus() }
+    }
+}
+
+@Composable
 internal fun InterfaceStyleGroup(browser: Browser, choice: ThemeChoice, interfaceStyle: String) {
     val selected = if (choice.material) "material" else "classic"
     SettingsGroup(header = AppearanceWords.interfaceStyle) {
         custom {
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp).selectableGroup().semantics { contentDescription = AppearanceWords.interfaceStyle },
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp).selectableGroup().semantics { contentDescription = AppearanceWords.interfaceStyle },
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 interfaceStyles.forEach { (id, label) ->
                     InterfaceSpecimen(id, label, choice, selected == id, Modifier.weight(1f)) {
@@ -186,46 +259,66 @@ private fun InterfaceSpecimen(id: String, label: String, choice: ThemeChoice, se
     val own = remember(requested, synced, dark) { requested.themeAt(dark, synced) }
     val look = remember(requested, own, synced) { lookOf(requested, own, synced) }
     val scheme = if (requested.material) schemeFor(context, requested, dark) else classicScheme(accentOf(own, look, dark), look, dark)
-    val backdrop = if (requested.material) listOf(scheme.surface, scheme.surfaceContainerLow) else look.windowTint(dark)
+    val accent = if (requested.material) scheme.primary else look.swatchColor
     Column(
         modifier.selectable(selected, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = label },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.fillMaxWidth().border(2.dp, if (selected) uiScheme.primary else Color.Transparent, Corners.field).padding(4.dp)) {
-            SpecimenDeck(id == "material", scheme, backdrop)
-            if (selected) {
-                Box(Modifier.padding(4.dp).size(16.dp).clip(CircleShape).background(uiScheme.primary), contentAlignment = Alignment.Center) {
-                    Symbol(ArdiaSymbols.checkmark, size = 10.dp, tint = uiScheme.onPrimary)
-                }
-            }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .border(2.dp, if (selected) uiScheme.primary else Color.Transparent, Corners.field)
+                .padding(3.dp),
+        ) {
+            StyleThumb(requested, scheme, swatch = accent)
         }
-        Text(label, style = if (selected) MaterialType.bodySmall.copy(fontWeight = FontWeight.SemiBold) else MaterialType.bodySmall, color = if (selected) uiScheme.onSurface else uiScheme.onSurfaceVariant)
+        Text(
+            label,
+            style = if (selected) MaterialType.bodySmall.copy(fontWeight = FontWeight.SemiBold) else MaterialType.bodySmall,
+            color = if (selected) uiScheme.onSurface else uiScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+        Box(
+            Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .then(
+                    if (selected) Modifier.background(uiScheme.primary) else Modifier.border(1.5.dp, uiScheme.outlineVariant, CircleShape),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (selected) Symbol(ArdiaSymbols.checkmark, size = 12.dp, tint = uiScheme.onPrimary)
+        }
     }
 }
 
 @Composable
-private fun SpecimenDeck(material: Boolean, scheme: ColorScheme, backdrop: List<Color>) {
-    Canvas(Modifier.fillMaxWidth().aspectRatio(0.82f).clip(Corners.tile)) {
-        drawRect(Brush.verticalGradient(backdrop))
-        val side = size.width * 0.1f
-        val cardWidth = (size.width - side * 3) / 2
-        val cardHeight = size.height * 0.3f
-        val corner = androidx.compose.ui.geometry.CornerRadius(if (material) side * 0.9f else side * 0.6f)
-        repeat(4) { at ->
-            val left = side + (at % 2) * (cardWidth + side)
-            val top = side + (at / 2) * (cardHeight + side * 0.8f)
-            drawRoundRect(if (material) scheme.surfaceContainerHighest else Color.White.copy(alpha = 0.85f), Offset(left, top), androidx.compose.ui.geometry.Size(cardWidth, cardHeight), corner)
+internal fun StyleThumb(choice: ThemeChoice, scheme: ColorScheme, swatch: Color) {
+    val pageSurface = MaterialTheme.colorScheme.surfaceContainerLowest
+    val pageInk = MaterialTheme.colorScheme.onSurface
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .clip(Corners.control)
+            .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), Corners.control),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .background(pageSurface)
+                .padding(7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(Modifier.fillMaxWidth(0.58f).height(4.dp).clip(CircleShape).background(pageInk.copy(alpha = 0.7f)))
+            Box(Modifier.fillMaxWidth(0.82f).height(4.dp).clip(CircleShape).background(swatch.copy(alpha = 0.55f)))
+            Box(Modifier.fillMaxWidth(0.65f).height(4.dp).clip(CircleShape).background(pageInk.copy(alpha = 0.25f)))
         }
-        val barHeight = size.height * 0.13f
-        val barTop = size.height - barHeight - side * 0.6f
-        drawRoundRect(
-            if (material) scheme.surfaceContainer else scheme.surfaceContainerLow,
-            Offset(side * 0.6f, barTop),
-            androidx.compose.ui.geometry.Size(size.width - side * 1.2f, barHeight),
-            androidx.compose.ui.geometry.CornerRadius(barHeight / 2),
-        )
-        drawCircle(scheme.primary, barHeight * 0.22f, Offset(size.width - side * 0.6f - barHeight / 2, barTop + barHeight / 2))
+        PictureBarTheme(choice, scheme, pageSurface) {
+            PictureBar(swatch, height = 14.dp, gap = 3.dp, reels = 5.dp, Modifier.background(pageSurface).padding(4.dp))
+        }
     }
 }
 
@@ -353,10 +446,8 @@ internal fun glassClarityText(clarity: Float): String {
 
 @Composable
 internal fun BarGroups(browser: Browser, choice: ThemeChoice) {
-    SettingsGroup(footer = AppearanceWords.barMatchFooter) {
+    SettingsGroup {
         item { SettingsToggleRow(AppearanceWords.barMatch, choice.barMatchesPage) { browser.store.setFlag(SettingKey.BAR_MATCHES_PAGE, it) } }
-    }
-    SettingsGroup(footer = AppearanceWords.barTintFooter) {
         item { SettingsPickerRow(AppearanceWords.barTint, barTints, choice.barTint) { browser.store.setText(SettingKey.BAR_TINT, it) } }
         item { SettingsToggleRow(AppearanceWords.tintMenu, choice.tintsNewTabMenu) { browser.store.setFlag(SettingKey.TINT_NEW_TAB_MENU, it) } }
     }
@@ -366,9 +457,14 @@ internal fun BarGroups(browser: Browser, choice: ThemeChoice) {
 internal fun SchemeGroup(browser: Browser, choice: ThemeChoice, offersSync: Boolean) {
     val scheme = offeredScheme(choice.scheme, offersSync)
     val shown = if (offersSync) schemeNames else schemeNames.filter { it.first != "matchMac" }
-    SettingsGroup(header = AppearanceWords.lightOrDark, footer = if (offersSync) AppearanceWords.schemeFooterSync else AppearanceWords.schemeFooter) {
-        shown.forEach { (id, title) ->
-            item { SettingsCheckRow(title, scheme == id) { browser.store.setText(SettingKey.SCHEME_CHOICE, id) } }
+    SettingsGroup {
+        item {
+            SettingsPickerRow(
+                AppearanceWords.lightOrDark,
+                shown,
+                scheme,
+                leading = { SettingsIconBadge(ArdiaSymbols.circleLefthalfFilled, SettingsBadgeTints.peach) },
+            ) { browser.store.setText(SettingKey.SCHEME_CHOICE, it) }
         }
     }
 }

@@ -374,7 +374,7 @@ private fun AddressFace(browser: Browser, model: PageBarModel?, pager: TabSwipeC
 
 @Composable
 private fun NeighbourLabel(tab: Tab, dark: Boolean, modifier: Modifier) {
-    FaceLabel(dark, modifier, shownHost(tab.url).ifBlank { tab.title }) { Favicon(tab.faviconUrl, tab.url, Bar.fieldIcon) }
+    FaceLabel(dark, modifier, shownHost(tab.url).ifBlank { tab.title }) { Favicon(tab.faviconUrl, tab.url, Bar.fieldIcon, isPrivate = tab.isPrivate) }
 }
 
 @Composable

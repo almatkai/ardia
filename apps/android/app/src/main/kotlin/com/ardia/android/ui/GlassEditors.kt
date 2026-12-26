@@ -70,7 +70,8 @@ private fun NameField(value: String, label: String, dark: Boolean, onDone: () ->
             cursorBrush = SolidColor(GlassInk.ink(dark)),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { onDone() }),
-            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label },
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            decorationBox = fieldLabel(label),
         )
     }
 }

@@ -98,7 +98,7 @@ if [ -n "$dirty" ]; then
 fi
 if [ "$publish" = 1 ]; then
   command -v gh >/dev/null || die "--publish needs the gh CLI, signed in (gh auth login)"
-  gh auth status >/dev/null 2>&1 || die "gh isn't signed in: run gh auth login"
+  gh auth token >/dev/null 2>&1 || die "gh isn't signed in: run gh auth login"
   git -C "$root" fetch -q origin
   [ -n "$(git -C "$root" branch -r --contains "$commit" 2>/dev/null)" ] || die "push $commit first: the release tag points at it on GitHub"
   release_branch="$(python3 -I "$root/scripts/ardios-release-train.py" branch "$version")"

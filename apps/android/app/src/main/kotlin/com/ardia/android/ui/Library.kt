@@ -3,7 +3,6 @@ package com.ardia.android.ui
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.itemsIndexed
-import android.content.Intent
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -64,6 +63,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.LibrarySection
+import com.ardia.android.browse.rememberDownloadOpener
 import com.ardia.android.theme.MaterialType
 import com.ardia.design.ArdiaSymbols
 import com.ardia.mobile.ArchiveCursor
@@ -591,6 +591,9 @@ private fun BookmarkList(browser: Browser, query: String, folder: BookmarkFolder
     }
 }
 
+internal fun failedDownloadDetail(record: DownloadRecord): String =
+    if (record.state == DownloadState.CANCELLED) "Cancelled" else shownHost(record.sourceUrl)
+
 @Composable
 private fun DownloadList(browser: Browser, confirmDeleteAll: Boolean, onConfirmed: () -> Unit) {
     val context = LocalContext.current
@@ -599,6 +602,7 @@ private fun DownloadList(browser: Browser, confirmDeleteAll: Boolean, onConfirme
     val running by browser.downloads.active.collectAsState()
     var records by remember(revision) { mutableStateOf<List<DownloadRecord>?>(null) }
     val scope = rememberCoroutineScope()
+    val opener = rememberDownloadOpener({ browser.library.value == LibrarySection.Downloads }, browser::notice)
     LaunchedEffect(revision) {
         records = runCatching { browser.store.downloads.list(500u) }.getOrDefault(emptyList())
     }
@@ -644,13 +648,17 @@ private fun DownloadList(browser: Browser, confirmDeleteAll: Boolean, onConfirme
                 ListItemRow(
                     leading = { Symbol(ArdiaSymbols.exclamationmarkTriangleFill, tint = scheme.error) },
                     headline = record.fileName,
-                    supporting = shownHost(record.sourceUrl),
+                    supporting = failedDownloadDetail(record),
                     onClick = { },
                     onLongClick = { scope.launch { runCatching { browser.store.downloads.remove(listOf(record.id)) } } },
                     trailingContent = {
                         GlassButton(onClick = {
-                            browser.openTab(record.sourceUrl, TabOrigin.TYPED, isPrivate = false, select = false)
-                            scope.launch { runCatching { browser.store.downloads.remove(listOf(record.id)) } }
+                            if (record.sourceUrl.isEmpty()) {
+                                browser.notice("Ardia can’t retry this one. Download it again from its page.")
+                            } else {
+                                browser.openTab(record.sourceUrl, TabOrigin.TYPED, isPrivate = false, select = false)
+                                scope.launch { runCatching { browser.store.downloads.remove(listOf(record.id)) } }
+                            }
                         }) { Text("Retry") }
                     },
                 )
@@ -662,15 +670,9 @@ private fun DownloadList(browser: Browser, confirmDeleteAll: Boolean, onConfirme
                 Box(Modifier.glassSegment(index, done.size)) { ListItemRow(
                     leading = { Symbol(ArdiaSymbols.docText, tint = scheme.onSurfaceVariant) },
                     headline = record.fileName,
-                    supporting = listOfNotNull(shownHost(record.sourceUrl), record.receivedBytes.takeIf { it > 0 }?.let { android.text.format.Formatter.formatShortFileSize(context, it) }).joinToString(" · "),
+                    supporting = listOfNotNull(shownHost(record.sourceUrl).ifEmpty { null }, record.receivedBytes.takeIf { it > 0 }?.let { android.text.format.Formatter.formatShortFileSize(context, it) }).joinToString(" · "),
                     trailing = record.finishedMs?.let { DateUtils.getRelativeTimeSpanString(it).toString() },
-                    onClick = {
-                        val uri = browser.downloads.locate(record.fileName)
-                        if (uri == null) browser.notice("This file isn’t in Downloads anymore") else {
-                            val open = Intent(Intent.ACTION_VIEW).setDataAndType(uri, record.mimeType ?: context.contentResolver.getType(uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                            runCatching { context.startActivity(open) }.onFailure { browser.notice("No app can open this file") }
-                        }
-                    },
+                    onClick = { opener.tap(record) },
                     onLongClick = { scope.launch { runCatching { browser.store.downloads.remove(listOf(record.id)) } } },
                 ) }
             }
