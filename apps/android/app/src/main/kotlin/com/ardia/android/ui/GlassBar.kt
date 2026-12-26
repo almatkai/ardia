@@ -136,6 +136,7 @@ fun GlassBar(browser: Browser, model: PageBarModel?, tabCount: Int, pager: TabSw
     val anchors = LocalSearchAnchors.current
     val lift = LocalDeckLift.current
     GlassBarRow(browser, if (model == null) SearchOrigin.Start else SearchOrigin.Page, passing, modifier) {
+        if (model?.quick == true) Box(Modifier.matchParentSize().quickEdge(true, Radius.panel))
         if (model != null) LoadWash(model.progress, model.loading, Modifier.matchParentSize())
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             AddressFace(browser, model, pager, dark, Modifier.weight(1f).fillMaxHeight()) {
@@ -440,7 +441,11 @@ private fun PlusButton(browser: Browser, state: GlassBarState, dark: Boolean, se
     val anchors = LocalSearchAnchors.current
     val incognito by browser.incognito.collectAsState()
     val origin by rememberUpdatedState(searchOrigin)
-    val search = {
+    val search = search@{
+        if (browser.search.value != null) {
+            if (browser.makeSearchQuick()) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            return@search
+        }
         browser.pictureShownTab()
         state.frames[GlassPart.Plus]?.let { anchors.note(origin, it) }
         browser.newTab()
@@ -454,6 +459,7 @@ private fun PlusButton(browser: Browser, state: GlassBarState, dark: Boolean, se
                 role = Role.Button
                 contentDescription = if (incognito) GlassBarWords.NEW_INCOGNITO else GlassBarWords.NEW_TAB
                 onClick { search(); true }
+                if (!incognito) customActions = listOf(CustomAccessibilityAction(QuickTab.NAME) { search(); browser.makeSearchQuick() })
                 onLongClick(GlassBarWords.CREATE) { state.open(GlassPanel.Create); true }
             }
             .pointerInput(state) {

@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use ardia_browsing_core::duplicates::{DuplicateCandidate, duplicate_ids};
 
 use super::{
-    AutoArchiveInterval, ClosedTab, Delta, Tab, TabsData, UNDO_LIMIT, end_position, insert_sorted,
-    is_auto_archive_due, most_recent,
+    AutoArchiveInterval, ClosedTab, Delta, Tab, TabOrigin, TabsData, UNDO_LIMIT, end_position,
+    insert_sorted, is_auto_archive_due, most_recent,
 };
 
 impl TabsData {
@@ -272,6 +272,10 @@ impl TabsData {
             position: end_position(&self.open),
             last_active_ms: now,
             is_private: false,
+            origin: match archived.origin {
+                TabOrigin::Quick => TabOrigin::Search,
+                origin => origin,
+            },
             ..archived
         };
         self.unarchive(&tab.id);
@@ -292,6 +296,9 @@ impl TabsData {
             .open
             .iter()
             .filter(|t| {
+                if t.origin == TabOrigin::Quick {
+                    return is_auto_archive_due(t.created_ms, now, AutoArchiveInterval::Day, false);
+                }
                 is_auto_archive_due(
                     t.last_active_ms,
                     now,

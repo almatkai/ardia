@@ -122,6 +122,7 @@ data class PageBarModel(
     val canGoForward: Boolean,
     val progress: Float,
     val loading: Boolean,
+    val quick: Boolean = false,
 )
 
 @Composable

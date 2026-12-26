@@ -1,5 +1,10 @@
 package com.ardia.android.ui
 
+import android.os.SystemClock
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import com.ardia.design.LocalArdiaDarkTheme
 import com.ardia.android.theme.GlassInk
 import com.ardia.android.glass.LocalGlassTone
@@ -247,6 +252,8 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
             token.cancel()
         }
     }
+    val plus = LocalGlassBar.current.frames[GlassPart.Plus]
+    val openedMs = remember(session.serial) { SystemClock.uptimeMillis() }
     val submit = { text: String ->
         val active = searchScope
         val url = if (active != null && text.isNotBlank()) browser.store.omnibox.scopedSearchUrl(active, text.trim()) else null
@@ -271,6 +278,19 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
                     )
                 }
             }
+            .pointerInput(session.serial, plus) {
+                val window = QuickTab.DOUBLE_TAP_MS
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (anchor != plus || !QuickTab.isSecondTap(down.position + stageOrigin.value, plus, openedMs, down.uptimeMillis, window, QuickTab.tapSlack.toPx())) return@awaitEachGesture
+                    down.consume()
+                    if (browser.makeSearchQuick()) haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.forEach { it.consume() }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = dismiss),
     ) {
         Box(
@@ -285,6 +305,7 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
                 .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.ime).union(WindowInsets.navigationBars))
                 .padding(horizontal = Spacing.tight, vertical = Spacing.hairline)
                 .glassPanel(Radius.panel)
+                .quickEdge(session.quick, Radius.panel)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
         ) {
             Column {
@@ -372,7 +393,7 @@ fun SearchSheet(browser: Browser, session: SearchSession, progress: Animatable<F
                     }
                     searchScope?.let { SearchScopePill(it, onExit = ::leaveScope) }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (field.text.isEmpty()) Text(SearchScopeRules.placeholder(searchScope), style = MaterialType.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1)
+                        if (field.text.isEmpty()) Text(if (session.quick && searchScope == null) QuickTab.PLACEHOLDER else SearchScopeRules.placeholder(searchScope), style = MaterialType.bodyLarge, color = scheme.onSurfaceVariant, maxLines = 1)
                         BasicTextField(
                             value = field,
                             onValueChange = { next ->

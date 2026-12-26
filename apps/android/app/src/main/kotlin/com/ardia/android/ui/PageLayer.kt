@@ -364,7 +364,7 @@ fun FrameLayout.adopt(view: View?) {
     addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 }
 
-fun barModel(browser: Browser, state: PageState, tabUrl: String, tabFavicon: String?, isPrivate: Boolean, tabCount: Int): PageBarModel {
+fun barModel(browser: Browser, state: PageState, tabUrl: String, tabFavicon: String?, isPrivate: Boolean, tabCount: Int, quick: Boolean): PageBarModel {
     val url = state.url ?: tabUrl
     val display = runCatching { displayUrl(url) }.getOrNull()
     val host = display?.hostUnicode?.takeIf { it.isNotEmpty() }?.removePrefix("www.") ?: shownHost(url)
@@ -379,6 +379,7 @@ fun barModel(browser: Browser, state: PageState, tabUrl: String, tabFavicon: Str
         canGoForward = state.canGoForward,
         progress = state.progress,
         loading = state.isLoading,
+        quick = quick,
     )
 }
 
@@ -443,7 +444,7 @@ fun BrowsingBar(
         tab.isPrivate,
         tabCount,
     ) {
-        barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, tabCount)
+        barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, tabCount, tab.isQuick)
     }
     val collapses = (settings[SettingKey.COLLAPSE_BOTTOM_BAR] as? SettingValue.Bool)?.v1 ?: true
     val scrollTracker = remember(tab.id) { ScrollFoldTracker() }

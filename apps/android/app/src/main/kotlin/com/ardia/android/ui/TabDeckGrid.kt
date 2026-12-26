@@ -1,5 +1,6 @@
 package com.ardia.android.ui
 
+import androidx.compose.ui.semantics.stateDescription
 import com.ardia.design.LocalArdiaDarkTheme
 import com.ardia.android.theme.GlassInk
 import androidx.activity.compose.BackHandler
@@ -336,6 +337,7 @@ private fun GridTile(
                         if (selected) onSelectedFrame(rect.takeUnless { coords.boundsInRoot().isEmpty })
                         transition.retargetCard(tab.id, rect, g.corner)
                     }
+                    .quickEdge(tab.isQuick, g.corner.dp, QuickTab.cardOutset)
                     .graphicsLayer {
                         shadowElevation = 6.dp.toPx()
                         shape = corner
@@ -344,6 +346,7 @@ private fun GridTile(
                     .background(floor)
                     .semantics {
                         contentDescription = "$title, ${shownHost(tab.url)}"
+                        if (tab.isQuick) stateDescription = QuickTab.TAB
                         this.selected = selected
                     }
                     .combinedClickable(

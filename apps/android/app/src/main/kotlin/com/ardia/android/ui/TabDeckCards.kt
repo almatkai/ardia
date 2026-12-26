@@ -1,5 +1,6 @@
 package com.ardia.android.ui
 
+import androidx.compose.ui.semantics.stateDescription
 import com.ardia.android.glass.glassFade
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -212,6 +213,7 @@ private fun DeckCard(
         Box(
             Modifier
                 .size(cardWidth, cardHeight)
+                .quickEdge(tab.isQuick, DeckGeometry.CORNER.dp, QuickTab.cardOutset, shown)
                 .drawWithContent { if (!hidden) drawContent() }
                 .graphicsLayer {
                     shadowElevation = 10.dp.toPx()
@@ -221,6 +223,7 @@ private fun DeckCard(
                 .background(floor)
                 .semantics {
                     contentDescription = "$title, ${shownHost(tab.url)}"
+                    if (tab.isQuick) stateDescription = QuickTab.TAB
                     onClick(label = "Open") { latestOpen(); true }
                     onLongClick(label = TabGroupWords.groupMenu) { menu = !exiting; true }
                     customActions = listOf(CustomAccessibilityAction(DeckMenuWords.closeTab) { close(); true })

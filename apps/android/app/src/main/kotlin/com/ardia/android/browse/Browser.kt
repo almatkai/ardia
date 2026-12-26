@@ -65,7 +65,7 @@ enum class Surface { Start, Browsing, Deck }
 
 enum class SearchOrigin { Start, Page, Deck }
 
-data class SearchSession(val origin: SearchOrigin, val text: String, val editsTabId: String?, val serial: Long)
+data class SearchSession(val origin: SearchOrigin, val text: String, val editsTabId: String?, val serial: Long, val quick: Boolean = false)
 
 enum class LibrarySection { History, Bookmarks, ReadingList, Downloads }
 
@@ -262,6 +262,7 @@ class Browser(
         }
         engine.keptProfiles = spaces::keptWebProfiles
         spaces.start()
+        store.apply(TabAction.RunAutoArchive(archiveInterval()))
         val selected = store.snapshot.value.selected()
         if (selected != null) {
             incognitoState.value = selected.isPrivate
@@ -272,7 +273,14 @@ class Browser(
     }
 
     fun runAutoArchive() {
+        val before = store.snapshot.value
         store.apply(TabAction.RunAutoArchive(archiveInterval()))
+        val now = store.snapshot.value
+        val kept = now.open.map { it.id }.toSet()
+        val gone = before.open.map { it.id }.filter { it !in kept }
+        gone.forEach(::forgetPage)
+        if (before.selectedId !in gone || surfaceState.value != Surface.Browsing) return
+        now.selected()?.takeUnless { it.isPrivate }?.let { showTab(it.id) } ?: showDeck()
     }
 
     fun archiveInterval(): AutoArchiveInterval = when (store.text(SettingKey.AUTO_ARCHIVE_INTERVAL)) {
@@ -407,6 +415,13 @@ class Browser(
         openSearch(origin)
     }
 
+    fun makeSearchQuick(): Boolean {
+        val session = searchState.value ?: return false
+        if (session.quick || session.editsTabId != null || incognitoState.value) return false
+        searchState.value = session.copy(quick = true)
+        return true
+    }
+
     fun newIncognitoTab() {
         incognitoState.value = true
         newTab()
@@ -459,7 +474,7 @@ class Browser(
                 return
             }
         }
-        openTab(url, origin, incognitoState.value)
+        openTab(url, if (session?.quick == true) TabOrigin.QUICK else origin, incognitoState.value)
     }
 
     fun switchToTab(id: String) {

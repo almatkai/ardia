@@ -254,6 +254,33 @@ fn auto_archive_spares_the_viewed_and_fresh_tabs() {
 }
 
 #[test]
+fn a_quick_tab_lives_one_day_whatever_the_setting_and_stays_once_restored() {
+    let day = AutoArchiveInterval::Day.duration_ms().unwrap();
+    for interval in AutoArchiveInterval::ALL {
+        let (mut data, _, _, c) = three();
+        select(&mut data, &c.id, 3);
+        let mut delta = Delta::default();
+        let request = OpenRequest::new("https://quick.example/", TabOrigin::Quick);
+        let quick = data.open_tab(&request, 10, next_id(), &mut delta);
+        assert_eq!(data.selected_id.as_ref(), Some(&quick.id));
+        data.run_auto_archive(interval, 10 + day - 1, &mut delta);
+        assert!(data.open.iter().any(|t| t.id == quick.id), "{interval:?}");
+        let mut late = Delta::default();
+        data.run_auto_archive(interval, 10 + day, &mut late);
+        assert!(!data.open.iter().any(|t| t.id == quick.id), "{interval:?}");
+        assert_ne!(data.selected_id.as_ref(), Some(&quick.id));
+        let archived = late.put.into_iter().find(|t| t.id == quick.id).unwrap();
+        assert!(data.restore_archived(archived, 11 + day, &mut delta));
+        data.run_auto_archive(AutoArchiveInterval::Never, i64::MAX, &mut delta);
+        assert!(data.open.iter().any(|t| t.id == quick.id), "{interval:?}");
+    }
+    assert_eq!(
+        TabOrigin::from_key(TabOrigin::Quick.key()),
+        TabOrigin::Quick
+    );
+}
+
+#[test]
 fn restoring_an_archived_tab_appends_and_selects_it() {
     let (mut data, a, _, c) = three();
     data.archive_tabs(

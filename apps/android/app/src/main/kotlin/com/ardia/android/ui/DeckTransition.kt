@@ -327,7 +327,7 @@ fun DeckTransitionPageBar(browser: Browser, tab: Tab, modifier: Modifier) {
     val matchingPage = page?.takeIf { it.id == tab.id }
     val state = matchingPage?.state?.collectAsState()?.value ?: PageState(url = tab.url, title = tab.title)
     val line = remember(snapshot, tab.isPrivate) { browser.swipeLine(tab.isPrivate) }
-    val model = barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, line.size)
+    val model = barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, line.size, tab.isQuick)
     MaterialTheme(colorScheme = LocalBarLook.current.scheme ?: MaterialTheme.colorScheme) {
         GlassBar(browser, model, line.size, pager = null, modifier = modifier, passing = true)
     }
