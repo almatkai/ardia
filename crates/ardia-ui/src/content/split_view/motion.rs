@@ -165,7 +165,9 @@ fn follows(split: &SplitView) -> bool {
 pub(crate) fn follow_pointer(action: &Action) {
     let mark = match action {
         Action::ResizeSplit { split, sizes } => Some((split.clone(), sizes.clone())),
-        Action::RestackSplit { split, stack_sizes } => Some((split.clone(), stack_sizes.to_vec())),
+        Action::RestackSplit {
+            split, stack_sizes, ..
+        } => Some((split.clone(), stack_sizes.to_vec())),
         _ => None,
     };
     FOLLOWING.set(mark);
@@ -280,7 +282,7 @@ fn dividers_between(
             };
             if far >= near {
                 out.push(Divider {
-                    kind: DividerKind::Stack,
+                    kind: DividerKind::Stack(index),
                     vertical: !horizontal,
                     rect: if horizontal {
                         Rect::new(a.x, near, a.w, far - near)

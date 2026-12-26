@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-pub const MAX_SPLIT_PANES: usize = 3;
+pub const MAX_SPLIT_PANES: usize = 4;
 const EPSILON: f64 = 1e-6;
 
 string_enum!(SplitSide { Left = "left", Right = "right", Top = "top", Bottom = "bottom" } default Right);
@@ -431,8 +431,12 @@ impl SplitView {
         Some(self.with_pane_ids(&swapped))
     }
 
+    pub fn is_full(&self) -> bool {
+        self.pane_count() >= MAX_SPLIT_PANES
+    }
+
     fn insertion_at(&self, anchor: &str, side: SplitSide) -> Option<(usize, bool)> {
-        if self.pane_count() >= MAX_SPLIT_PANES {
+        if self.is_full() {
             return None;
         }
         let at = self.slots.iter().position(|s| s.holds(anchor))?;
@@ -668,16 +672,16 @@ impl SplitView {
         })
     }
 
-    pub fn restacked(&self, stack_sizes: [f64; 2]) -> Option<SplitView> {
+    pub fn restacked(&self, slot: usize, stack_sizes: [f64; 2]) -> Option<SplitView> {
         let shares = shares_of_one(&stack_sizes)?;
         let mut out = self.clone();
-        let slot = out.slots.iter_mut().find(|s| s.is_stack())?;
-        if let SplitSlot::Stack {
+        let SplitSlot::Stack {
             stack_sizes: sizes, ..
-        } = slot
-        {
-            *sizes = [shares[0], shares[1]];
-        }
+        } = out.slots.get_mut(slot)?
+        else {
+            return None;
+        };
+        *sizes = [shares[0], shares[1]];
         Some(out)
     }
 
@@ -728,7 +732,9 @@ mod tests {
                 },
             ],
         );
-        let restacked = stacked.restacked([f64::MAX, f64::MAX]).expect("a restack");
+        let restacked = stacked
+            .restacked(1, [f64::MAX, f64::MAX])
+            .expect("a restack");
         assert!(matches!(
             restacked.slots[1],
             SplitSlot::Stack {
@@ -736,7 +742,7 @@ mod tests {
                 ..
             }
         ));
-        assert!(stacked.restacked([1e-308, 1e308]).is_none());
+        assert!(stacked.restacked(1, [1e-308, 1e308]).is_none());
     }
 
     #[test]
@@ -789,23 +795,60 @@ mod tests {
                 .iter()
                 .all(|s| (s.size() - 1.0 / 3.0).abs() < 1e-9)
         );
-        assert_eq!(MAX_SPLIT_PANES, 3);
+        assert_eq!(MAX_SPLIT_PANES, 4);
+        let four = three
+            .inserted(&TabId::new("c"), &TabId::new("d"), SplitSide::Right)
+            .unwrap();
+        assert_eq!(four.tab_ids(), tabs(&["a", "b", "c", "d"]));
+        assert!(four.slots.iter().all(|s| (s.size() - 0.25).abs() < 1e-9));
         assert!(
-            three
-                .inserted(&TabId::new("c"), &TabId::new("d"), SplitSide::Bottom)
+            four.inserted(&TabId::new("d"), &TabId::new("e"), SplitSide::Bottom)
                 .is_none()
         );
         assert!(
-            three
-                .inserted(&TabId::new("a"), &TabId::new("e"), SplitSide::Left)
+            four.inserted(&TabId::new("a"), &TabId::new("e"), SplitSide::Left)
                 .is_none()
         );
-        assert!(!SplitView::can_insert(Some(&three), "a", SplitSide::Left));
+        assert!(!SplitView::can_insert(Some(&four), "a", SplitSide::Left));
         let stacked = pair
             .inserted(&TabId::new("b"), &TabId::new("c"), SplitSide::Bottom)
             .unwrap();
         assert_eq!(stacked.pane_count(), 3);
         assert!(stacked.is_stacked("c"));
+        let corners = stacked
+            .inserted(&TabId::new("a"), &TabId::new("d"), SplitSide::Bottom)
+            .unwrap();
+        assert_eq!(corners.pane_count(), 4);
+        assert!(
+            corners
+                .pane_boxes()
+                .iter()
+                .all(|(_, pane)| pane.width == 0.5 && pane.height == 0.5)
+        );
+        assert_eq!(
+            corners
+                .neighbor("d", PaneDirection::Right)
+                .unwrap()
+                .as_str(),
+            "c"
+        );
+        assert_eq!(corners.normalized(), corners);
+        let lowered = corners.restacked(1, [1.0, 3.0]).unwrap();
+        let sizes = |view: &SplitView, at: usize| match &view.slots[at] {
+            SplitSlot::Stack { stack_sizes, .. } => *stack_sizes,
+            SplitSlot::Pane { .. } => panic!("slot {at} is a stack"),
+        };
+        assert_eq!(sizes(&lowered, 0), [0.5, 0.5], "the other column stays");
+        assert_eq!(sizes(&lowered, 1), [0.25, 0.75]);
+        assert!(corners.restacked(2, [0.5, 0.5]).is_none());
+        assert!(four.restacked(0, [0.5, 0.5]).is_none());
+        let three = corners.without_panes(&HashSet::from([TabId::new("d")]));
+        assert_eq!(three.slots.len(), 2);
+        assert_eq!(three.tab_ids(), tabs(&["a", "b", "c"]));
+        let two = three.without_panes(&HashSet::from([TabId::new("a")]));
+        assert_eq!(two.orientation, Orientation::Vertical);
+        assert_eq!(two.tab_ids(), tabs(&["b", "c"]));
+        assert!(!SplitView::can_insert(Some(&corners), "a", SplitSide::Left));
         assert!(SplitView::can_insert(None, "a", SplitSide::Left));
     }
 

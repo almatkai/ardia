@@ -363,8 +363,8 @@ fn split_rows_over_top_apps_full_split_limit_and_scrolled_selected_pill(cx: &mut
     let _clock = SteppedClock::start();
     let b = Side::open(cx);
     b.hold_makes(cx, "split");
-    let [t1, t2, c, d] = b.tabs(cx, ["a", "b", "c", "d"]);
-    b.split(cx, &[&t1, &t2, &c]);
+    let [t1, t2, t3, c, d] = b.tabs(cx, ["a", "b", "c", "d", "e"]);
+    b.split(cx, &[&t1, &t2, &t3, &c]);
     b.pin(cx, &c, TabPin::Row);
     b.settle(cx);
     let (from, onto) = (b.row(cx, &d).center(), b.row(cx, &c));

@@ -1572,6 +1572,21 @@ pub fn group_menu_with(
         false,
     ));
     placing.extend(shared_folder_items(group, shared));
+    if window.kind == WindowKind::Main
+        && state
+            .groups
+            .get(group)
+            .is_some_and(|group| group.pinned && !group.tab_ids.is_empty())
+    {
+        placing.push(
+            MenuItem::new("shareFile", "Share as File…")
+                .icon(Icon::Share)
+                .msg(Msg::Command(
+                    crate::share_sheet::ShareMsg::Folder(group.clone()).command(),
+                ))
+                .entry(),
+        );
+    }
     let sleepers: Vec<TabId> = members
         .iter()
         .filter(|t| can_sleep(state, window, t))

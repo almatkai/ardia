@@ -1054,39 +1054,32 @@ pub(super) fn show_all_msg(c: &Chrome) -> Msg {
     }
 }
 
-fn footer_links(c: &Chrome, easels: bool, tucked: bool) -> AnyElement {
-    div()
-        .px(px(panel::ROW_INSET))
-        .flex()
-        .justify_between()
-        .child(div().when(!easels, |this| this.flex_1()).child(footer_link(
-            c,
-            "downloads-view-all",
-            if easels {
-                "View all"
-            } else {
-                "View all downloads"
-            },
-            show_all_msg(c),
-            tucked,
-        )))
-        .when(easels, |this| {
-            this.child(div().flex_none().child(footer_link(
+fn footer_links(c: &Chrome, whole_library: bool, tucked: bool) -> AnyElement {
+    let row = div().px(px(panel::ROW_INSET)).flex().justify_between();
+    if !whole_library {
+        return row
+            .child(div().flex_1().child(footer_link(
                 c,
-                "downloads-archive",
-                "Archive",
-                Msg::command("showArchive"),
+                "downloads-view-all",
+                "View all downloads",
+                show_all_msg(c),
                 tucked,
             )))
-            .child(div().flex_none().child(footer_link(
-                c,
-                "downloads-easels",
-                "Easels",
-                Msg::command("showEasels"),
-                tucked,
-            )))
-        })
-        .into_any_element()
+            .into_any_element();
+    }
+    row.children(
+        [
+            ("downloads-library", "Library", "showLibrary"),
+            ("downloads-archive", "Archive", "showArchive"),
+            ("downloads-easels", "Easels", "showEasels"),
+        ]
+        .map(|(id, label, command)| {
+            div()
+                .flex_none()
+                .child(footer_link(c, id, label, Msg::command(command), tucked))
+        }),
+    )
+    .into_any_element()
 }
 
 fn footer_link(

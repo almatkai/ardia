@@ -452,8 +452,9 @@ fn a_full_split_refusal_shows_the_source_row_once_the_ghost_lands(cx: &mut TestA
     let a = browser.new_tab(cx, "https://a.test/");
     let b = browser.new_tab(cx, "https://b.test/");
     let c = browser.new_tab(cx, "https://c.test/");
+    let last = browser.new_tab(cx, "https://last.test/");
     let d = browser.new_tab(cx, "https://d.test/");
-    split(&browser, cx, &[&a, &b, &c]);
+    split(&browser, cx, &[&a, &b, &c, &last]);
     let from = browser.drawn(cx, row(&d));
     let onto = browser.drawn(cx, split_row(&browser, &a));
     let mut visual = browser.visual(cx);

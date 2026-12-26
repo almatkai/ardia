@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::coordinator::AppCoordinator;
 
-pub const KEEP: usize = 40;
+pub const KEEP: usize = DECODED_KEEP + 4;
 pub const DECODED_KEEP: usize =
     ardia_ui::sidebar::tab_switcher::MAX_ASKED_CARDS * ardia_state::splits::MAX_SPLIT_PANES;
 pub const PICTURE_SCALE: f64 = 0.25;
@@ -489,16 +489,19 @@ mod tests {
     }
 
     #[test]
-    fn the_last_forty_pictures_are_kept() {
+    fn only_the_latest_pictures_are_kept() {
         let mut pictures = TabPictures::default();
-        for n in 0..45 {
+        for n in 0..KEEP + 5 {
             pictures.keep_bytes(TabId::new(format!("t{n}")), vec![n as u8]);
         }
         assert_eq!(pictures.len(), KEEP);
         assert!(!has_bytes(&mut pictures, &TabId::new("t0")));
-        assert!(has_bytes(&mut pictures, &TabId::new("t44")));
+        assert!(has_bytes(
+            &mut pictures,
+            &TabId::new(format!("t{}", KEEP + 4))
+        ));
         pictures.keep_bytes(TabId::new("t5"), vec![5]);
-        pictures.keep_bytes(TabId::new("t45"), vec![45]);
+        pictures.keep_bytes(TabId::new(format!("t{}", KEEP + 5)), vec![45]);
         assert!(
             has_bytes(&mut pictures, &TabId::new("t5")),
             "a retaken picture is fresh again"

@@ -21,7 +21,7 @@ fn the_find_menu_hands_the_window_its_find_so_the_field_takes_the_keyboard() {
 fn the_split_menu_says_when_the_split_is_full() {
     let h = Harness::new("menufind");
     let window = h.window();
-    for _ in 0..2 {
+    for _ in 0..3 {
         h.app.run_command("openSplitPane", None).unwrap();
         h.pump();
     }
@@ -29,14 +29,14 @@ fn the_split_menu_says_when_the_split_is_full() {
     let active = state.active_tab(window.as_str()).expect("a tab").id.clone();
     assert_eq!(
         state.split_of(active.as_str()).map(|s| s.pane_count()),
-        Some(3)
+        Some(4)
     );
     h.app.run_command("openSplitPaneBelow", None).unwrap();
     h.pump();
     let state = h.app.store().snapshot();
     assert_eq!(
         state.split_of(active.as_str()).map(|s| s.pane_count()),
-        Some(3)
+        Some(4)
     );
     assert!(
         state

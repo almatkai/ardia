@@ -5,6 +5,7 @@ const APP_PAGES: &[&str] = &[
     "bookmarks",
     "downloads",
     "archive",
+    "library",
     "plugin",
     #[cfg(debug_assertions)]
     "design-system",
@@ -46,7 +47,7 @@ mod tests {
 
     #[test]
     fn every_list_page_opens_from_its_address() {
-        for page in ["history", "bookmarks", "downloads", "archive"] {
+        for page in ["history", "bookmarks", "downloads", "archive", "library"] {
             assert_eq!(
                 app_url_route(&format!("ardia://{page}")),
                 Some(AppRoute::Page(page))

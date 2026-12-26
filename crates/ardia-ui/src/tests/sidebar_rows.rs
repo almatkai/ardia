@@ -1192,19 +1192,30 @@ fn resting_a_tab_on_a_split_row_adds_until_full_then_shows_limit_toast(cx: &mut 
     });
     assert_eq!(
         b.state().split_of(c.as_str()).map(|s| s.tab_ids()),
-        Some(vec![a.clone(), mid, c])
+        Some(vec![a.clone(), mid.clone(), c.clone()])
     );
 
     let d = b.new_tab(cx, "https://d.test/");
     b.redraw(cx);
     b.settle_rows(cx);
-    rest_split(cx, &d, b.split_row_of(&a), 0.25, |v| {
+    rest_split(cx, &d, b.split_row_of(&a), 0.75, |v| {
+        assert!(v.debug_bounds("split-row-preview").is_some());
+    });
+    assert_eq!(
+        b.state().split_of(a.as_str()).map(|s| s.tab_ids()),
+        Some(vec![a.clone(), mid, c, d])
+    );
+
+    let e = b.new_tab(cx, "https://e.test/");
+    b.redraw(cx);
+    b.settle_rows(cx);
+    rest_split(cx, &e, b.split_row_of(&a), 0.25, |v| {
         assert!(v.debug_bounds("split-drop-half").is_some());
         assert!(v.debug_bounds("split-row-preview").is_none());
     });
     let state = b.state();
-    assert!(state.split_of(d.as_str()).is_none());
-    assert_eq!(state.split_of(a.as_str()).map(|s| s.pane_count()), Some(3));
+    assert!(state.split_of(e.as_str()).is_none());
+    assert_eq!(state.split_of(a.as_str()).map(|s| s.pane_count()), Some(4));
     let toasts = &state
         .window(b.window.as_str())
         .expect("window")
@@ -1212,7 +1223,7 @@ fn resting_a_tab_on_a_split_row_adds_until_full_then_shows_limit_toast(cx: &mut 
         .toasts;
     assert_eq!(
         toasts.back().map(|t| t.message.as_str()),
-        Some("Cannot Add New Pane\nSplit View can show up to 3 tabs at once.")
+        Some("Cannot Add New Pane\nSplit View can show up to 4 tabs at once.")
     );
 }
 

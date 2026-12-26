@@ -124,6 +124,7 @@ const AUTOMATION: &[(&str, Decision)] = &[
     ("newEasel", Decision::Run),
     ("showEasels", Decision::Run),
     ("showArchive", Decision::Run),
+    ("showLibrary", Decision::Run),
     ("downloads", Decision::Run),
     ("mergeAllWindows", Decision::Run),
     ("switchProfile", Decision::NeedsArgument),

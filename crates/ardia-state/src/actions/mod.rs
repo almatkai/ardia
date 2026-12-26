@@ -808,7 +808,11 @@ impl<'a> Tx<'a> {
             Action::Unsplit { split } => self.unsplit(split),
             Action::SwapPanes { a, b } => self.swap_panes(a, b),
             Action::ResizeSplit { split, sizes } => self.resize_split(split, sizes),
-            Action::RestackSplit { split, stack_sizes } => self.restack_split(split, stack_sizes),
+            Action::RestackSplit {
+                split,
+                slot,
+                stack_sizes,
+            } => self.restack_split(split, slot, stack_sizes),
             Action::FlipSplit { split } => self.flip_split(split),
             Action::ReverseSplit { split } => self.reverse_split(split),
             Action::FocusPane { window, delta } => self.focus_pane(&window, delta),

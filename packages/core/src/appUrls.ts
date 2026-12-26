@@ -1,6 +1,6 @@
 const APP_PREFIX = /^(view-source:)?ardia:(?:\/\/)?/i;
 
-const APP_PAGE_HOSTS = ["history", "bookmarks", "downloads", "archive", "plugin"] as const;
+const APP_PAGE_HOSTS = ["history", "bookmarks", "downloads", "archive", "library", "plugin"] as const;
 export type AppPageHost = (typeof APP_PAGE_HOSTS)[number];
 
 function split(url: string, prefix: RegExp): { viewSource: string; host: string; rest: string } | null {

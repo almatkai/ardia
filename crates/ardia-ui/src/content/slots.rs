@@ -47,7 +47,7 @@ pub(super) fn divider_mark(
     }
     let id = match divider.kind {
         DividerKind::Root(i) => format!("{split}:{i}"),
-        DividerKind::Stack => format!("{split}:stack"),
+        DividerKind::Stack(slot) => format!("{split}:stack-{slot}"),
     };
     if !inspect && !chrome_slots::shown_for(slot, window, Some(&id)) {
         return stock();

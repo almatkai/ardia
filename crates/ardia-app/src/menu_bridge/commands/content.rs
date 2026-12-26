@@ -35,25 +35,21 @@ impl AppCoordinator {
         let need_window = || window.clone().ok_or_else(|| "there's no window".to_owned());
         let need_tab = || tab.clone().ok_or_else(|| "there's no tab".to_owned());
         match parsed {
-            Command::OpenSplitPane | Command::OpenSplitPaneBelow
-                if ardia_ui::content::split_view::split_maxed_out(
-                    state,
-                    need_window()?.as_str(),
-                ) =>
-            {
-                act(ardia_ui::content::split_view::maxed_out_toast(
-                    &need_window()?,
-                ))
-            }
             cmd @ (Command::OpenSplitPane | Command::OpenSplitPaneBelow) => {
-                act(Action::OpenSplitPane {
-                    window: need_window()?,
-                    side: match cmd {
-                        Command::OpenSplitPane => SplitSide::Right,
-                        _ => SplitSide::Bottom,
-                    },
-                    url: None,
-                })
+                let window = need_window()?;
+                let side = match cmd {
+                    Command::OpenSplitPane => SplitSide::Right,
+                    _ => SplitSide::Bottom,
+                };
+                act(
+                    ardia_ui::content::split_view::no_room_toast(state, &window, side).unwrap_or(
+                        Action::OpenSplitPane {
+                            window,
+                            side,
+                            url: None,
+                        },
+                    ),
+                )
             }
             cmd @ (Command::FocusNextPane | Command::FocusPreviousPane) => act(Action::FocusPane {
                 window: need_window()?,
@@ -134,6 +130,9 @@ impl AppCoordinator {
             }
             Command::NewEasel => act(ardia_state::easels::create(state, &need_window()?)),
             Command::ShowEasels => act(ardia_state::easels::show(state, &need_window()?)),
+            Command::ShowLibrary => self
+                .open_internal_page(&need_window()?, PageKind::Library)
+                .map(|()| CommandOutcome::Ran),
             Command::ShowArchive => self
                 .open_internal_page(&need_window()?, PageKind::Archive)
                 .map(|()| CommandOutcome::Ran),

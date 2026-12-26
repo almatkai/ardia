@@ -376,6 +376,7 @@ pub enum Action {
     },
     RestackSplit {
         split: SplitId,
+        slot: usize,
         stack_sizes: [f64; 2],
     },
     FlipSplit {

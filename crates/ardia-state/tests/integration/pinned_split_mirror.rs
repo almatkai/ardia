@@ -235,6 +235,44 @@ fn a_pane_added_to_a_pinned_split_follows_in_the_other_window() {
 }
 
 #[test]
+fn a_two_by_two_grid_of_pinned_tabs_follows_in_the_other_window() {
+    let mut w = World::new();
+    let (x, other) = pinned_split(&mut w);
+    w.act(Action::FocusWindow {
+        window: x.w.clone(),
+    });
+    let shape = |w: &World, win: &WindowId| -> Vec<bool> {
+        w.state.splits[&split_in(w, win)]
+            .slots
+            .iter()
+            .map(|slot| slot.is_stack())
+            .collect()
+    };
+    for (anchor, url, stacks) in [
+        (&x.c, "https://e.com/", [false, true]),
+        (&x.b, "https://f.com/", [true, true]),
+    ] {
+        w.act(Action::ActivateTab {
+            tab: anchor.clone(),
+        });
+        w.act(Action::OpenSplitPane {
+            window: x.w.clone(),
+            side: SplitSide::Bottom,
+            url: Some(url.into()),
+        });
+        for win in [&x.w, &other] {
+            assert_eq!(shape(&w, win), stacks, "{url}");
+        }
+    }
+    for win in [&x.w, &other] {
+        assert_eq!(panes_of(&w, win), [["b", "f", "c", "e"]]);
+        listed_once(&w, win);
+        panes_together(&w, win);
+    }
+    check_invariants(&w.state);
+}
+
+#[test]
 fn closing_a_pane_in_the_mirror_keeps_the_split_everywhere() {
     let mut w = World::new();
     let (x, other) = pinned_split(&mut w);

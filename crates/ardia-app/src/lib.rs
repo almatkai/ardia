@@ -228,6 +228,7 @@ pub mod sharing_doc;
 pub use platform::app_shell as shell;
 mod next_start;
 mod quit_steps;
+pub mod share_files;
 pub mod shutdown_watchdog;
 pub mod sidebar_edge;
 pub mod site;

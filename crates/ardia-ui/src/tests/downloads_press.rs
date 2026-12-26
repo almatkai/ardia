@@ -591,7 +591,7 @@ fn downloads_at_the_window_corner_keep_their_rounded_edge(cx: &mut TestAppContex
         browser.redraw(cx);
         let button = browser.drawn(cx, "downloads-button");
         let panel = browser.drawn(cx, "downloads-popover");
-        let all = browser.drawn(cx, "downloads-view-all");
+        let all = browser.drawn(cx, "downloads-library");
         let easels = browser.drawn(cx, "downloads-easels");
         for inset in [
             all.left() - panel.left(),
@@ -766,7 +766,7 @@ fn the_library_button_reaches_the_easels_before_anything_is_downloaded(cx: &mut 
     browser.click(cx, "downloads-button");
     crate::sidebar::motion_clock::advance(std::time::Duration::from_millis(400));
     browser.redraw(cx);
-    let all = browser.drawn(cx, "downloads-view-all");
+    let all = browser.drawn(cx, "downloads-library");
     let easels = browser.drawn(cx, "downloads-easels");
     let panel = browser.drawn(cx, "downloads-popover");
     let archive = browser.drawn(cx, "downloads-archive");

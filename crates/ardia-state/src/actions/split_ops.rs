@@ -117,7 +117,7 @@ impl Tx<'_> {
             .ok_or(ActionError::Invalid("there is no tab to split"))?;
         let existing = self.s.split_of(anchor.as_str()).cloned();
         if !SplitView::can_insert(existing.as_deref(), anchor.as_str(), side) {
-            return Err(ActionError::Invalid("this split is full"));
+            return Err(ActionError::Invalid("this split has no room there"));
         }
         let lead = self.require_tab(&anchor)?;
         let tile = lead.pin.as_ref().is_some_and(TabPin::is_tile);
@@ -143,7 +143,7 @@ impl Tx<'_> {
         let view = match &existing {
             Some(split) => split
                 .inserted(&anchor, &tab, side)
-                .ok_or(ActionError::Invalid("this split is full"))?,
+                .ok_or(ActionError::Invalid("this split has no room there"))?,
             None => SplitView::paired(self.ids.split(), window.clone(), &anchor, &tab, side),
         };
         self.out.split = Some(view.id.clone());
@@ -224,7 +224,7 @@ impl Tx<'_> {
             }
             (Some(split), None) => split
                 .inserted(&anchor, tab, SplitSide::Right)
-                .ok_or(ActionError::Invalid("this split is full"))?,
+                .ok_or(ActionError::Invalid("this split has no room there"))?,
             (None, _) => SplitView::paired(
                 self.ids.split(),
                 window.clone(),
@@ -305,7 +305,7 @@ impl Tx<'_> {
             return Ok(());
         }
         if !SplitView::can_insert(existing.as_deref(), anchor.as_str(), side) {
-            return Err(ActionError::Invalid("this split is full"));
+            return Err(ActionError::Invalid("this split has no room there"));
         }
         if leaves_top_apps(&moving, &target) {
             let joins_lane = self.fresh_pane_joins_lane(&target, existing.as_deref());
@@ -348,7 +348,7 @@ impl Tx<'_> {
         let mut view = match existing {
             Some(split) => split
                 .inserted(anchor, tab, side)
-                .ok_or(ActionError::Invalid("this split is full"))?,
+                .ok_or(ActionError::Invalid("this split has no room there"))?,
             None => SplitView::paired(self.ids.split(), window.clone(), anchor, tab, side),
         };
         if let Some(origin) = tab_origin {
@@ -633,12 +633,15 @@ impl Tx<'_> {
     pub(super) fn restack_split(
         &mut self,
         split: SplitId,
+        slot: usize,
         stack_sizes: [f64; 2],
     ) -> Result<(), ActionError> {
         let view = self.require_split(&split)?;
-        let restacked = view.restacked(stack_sizes).ok_or(ActionError::Invalid(
-            "stack sizes must be positive and the split must hold a stack",
-        ))?;
+        let restacked = view
+            .restacked(slot, stack_sizes)
+            .ok_or(ActionError::Invalid(
+                "stack sizes must be positive and the slot must hold a stack",
+            ))?;
         self.replace_split(&split, Some(restacked));
         Ok(())
     }

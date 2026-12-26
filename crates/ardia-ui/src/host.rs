@@ -809,6 +809,21 @@ pub trait UiHost: crate::primitives::favicon::SiteIcons + Send + Sync + 'static 
 
     fn forget_archived(&self, _tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {}
 
+    fn save_shared(&self, _name: String, _text: String) -> crate::share_sheet::Saved {
+        futures::channel::oneshot::channel().1
+    }
+
+    fn open_shared(&self) -> crate::share_sheet::Opened {
+        futures::channel::oneshot::channel().1
+    }
+
+    fn easels(
+        &self,
+        _profile: &ProfileId,
+    ) -> futures::channel::oneshot::Receiver<Option<Vec<EaselRow>>> {
+        futures::channel::oneshot::channel().1
+    }
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         Arc::default()
     }
@@ -1577,6 +1592,13 @@ pub struct OnboardingSystemChoice {
     pub trial: bool,
     pub login: Option<bool>,
     pub dock: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EaselRow {
+    pub id: String,
+    pub name: String,
+    pub updated_at: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

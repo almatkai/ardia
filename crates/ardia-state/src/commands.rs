@@ -87,6 +87,8 @@ string_enum!(Command {
     NewEasel = "newEasel",
     ShowEasels = "showEasels",
     ShowArchive = "showArchive",
+    ShowLibrary = "showLibrary",
+    OpenSharedFile = "openSharedFile",
     Downloads = "downloads",
     MergeAllWindows = "mergeAllWindows",
     SwitchProfile = "switchProfile",
@@ -676,6 +678,13 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec(Command::ShowArchive, "Show Archive")
         .bar("Archive")
         .symbol("archivebox")
+        .window_off(),
+    spec(Command::ShowLibrary, "Show Library")
+        .bar("Library")
+        .symbol("tray")
+        .window_off(),
+    spec(Command::OpenSharedFile, "Open Shared File…")
+        .symbol("square.and.arrow.down")
         .window_off(),
     spec(Command::Downloads, "Downloads")
         .symbol("arrow.down.circle")

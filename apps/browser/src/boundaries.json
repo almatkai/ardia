@@ -836,6 +836,22 @@
       "detected": false
     },
     {
+      "id": "import:shared-file",
+      "source": "import",
+      "guard": "A Boost, space or folder somebody sent as a file (Share as File…). Desktop only, opened by the person through the open panel. The file is read off the main thread, must be a regular file and is cut off at 4 MiB. It must be JSON with the version this build writes, one known kind and no field the format doesn't name; at most 500 tabs and 256 folders, 32 levels deep, addresses of at most 4096 bytes that are http or https and carry no account, names of at most 200 characters without control or direction marks. A theme goes through ProfileTheme::sanitize and loses its photos. A Boost must already equal its own sanitized form, so selectors, styles and sizes pass the same checks as stored ones, and its script is always switched off. Nothing is added before the person sees the name, the number of tabs and the sites and presses Add; what is added is new, and a site that already has a Boost keeps it. Private windows neither write nor open one. A refusal is a fixed sentence without the path",
+      "checks": [
+        "crates/ardia-state/src/share.rs#pub fn from_text",
+        "crates/ardia-state/src/share_tests.rs#a_file_that_is_not_exactly_a_share_adds_nothing",
+        "crates/ardia-state/src/share_tests.rs#only_ordinary_web_addresses_come_in",
+        "crates/ardia-state/src/share_tests.rs#sizes_counts_and_depth_are_bounded",
+        "crates/ardia-state/src/share_tests.rs#a_boost_that_storage_would_change_is_refused",
+        "crates/ardia-app/src/share_files.rs#a_file_is_read_within_its_limits_and_problems_are_said_plainly",
+        "crates/ardia-ui/src/tests/share_files.rs#a_shared_boost_is_shown_first_and_arrives_with_its_script_off",
+        "crates/ardia-ui/src/tests/share_files.rs#a_private_window_shares_and_opens_nothing"
+      ],
+      "detected": false
+    },
+    {
       "id": "import:chromium-bookmarks-rust",
       "source": "import",
       "guard": "Rust Chromium bookmarks parser behind libardia_import, which the Mac reads every Chrome-family Bookmarks and AccountBookmarks file through (ChromiumBookmarks.swift, linked as libardia_apple in ArdiaCoreRS.xcframework): a Bookmarks file over 64 MiB is refused before it is read, RFC JSON only with at most 200 nested containers, 64 folder levels and 250,000 nodes; titles and URLs reach the tree verbatim and scheme policy stays with import:bookmarks; the shared hostile list runs through the static library and every vector through the Swift caller",

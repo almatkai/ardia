@@ -955,19 +955,22 @@ fn action(s: &BrowserState, op: &Op) -> Option<Action> {
             }
         }
         Op::RestackSplit(sp, r) => {
-            let stacked: Vec<SplitId> = s
+            let stacked: Vec<(SplitId, usize)> = s
                 .splits
                 .values()
-                .filter(|split| {
+                .flat_map(|split| {
                     split
                         .slots
                         .iter()
-                        .any(|slot| matches!(slot, SplitSlot::Stack { .. }))
+                        .enumerate()
+                        .filter(|(_, slot)| matches!(slot, SplitSlot::Stack { .. }))
+                        .map(|(slot, _)| (split.id.clone(), slot))
                 })
-                .map(|split| split.id.clone())
                 .collect();
+            let (split, slot) = pick(&stacked, *sp)?;
             Action::RestackSplit {
-                split: pick(&stacked, *sp)?,
+                split,
+                slot,
                 stack_sizes: [1.0, f64::from(r % 7)],
             }
         }

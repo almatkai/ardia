@@ -972,6 +972,21 @@ impl UiHost for AppCoordinator {
         self.forget_archived_tabs(&tabs);
     }
 
+    fn save_shared(&self, name: String, text: String) -> ardia_ui::share_sheet::Saved {
+        self.save_shared_file(&name, text)
+    }
+
+    fn open_shared(&self) -> ardia_ui::share_sheet::Opened {
+        self.open_shared_file()
+    }
+
+    fn easels(
+        &self,
+        profile: &ProfileId,
+    ) -> futures::channel::oneshot::Receiver<Option<Vec<ardia_ui::host::EaselRow>>> {
+        self.list_easels(profile.clone())
+    }
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         self.kept_boosts()
     }

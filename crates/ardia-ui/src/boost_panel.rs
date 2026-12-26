@@ -42,6 +42,7 @@ use menu::{MenuPlace, PanelMenu};
 use parts::Part;
 
 pub const CLOSE: &str = "boost-panel:close";
+pub const EDIT_SITE: &str = "boost-panel:edit";
 
 pub const WIDTH: f32 = 264.0;
 pub const INSET: f32 = 12.0;

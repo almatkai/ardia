@@ -222,13 +222,7 @@ pub fn landing(
         return None;
     }
     let rules = drop_rules(ctx, panes, &drag.tab)?;
-    pane_drop_target(
-        &rules.candidates,
-        drag.at[0] - page.x,
-        drag.at[1] - page.y,
-        None,
-        rules.sides,
-    )
+    pane_drop_target(&rules, drag.at[0] - page.x, drag.at[1] - page.y, None)
 }
 
 impl RenderOnce for PaneDragLayer {
@@ -477,6 +471,7 @@ mod tests {
         let ctx = DropContext {
             droppable: [TabId::new("a"), TabId::new("b")].into_iter().collect(),
             recent: vec![TabId::new("a"), TabId::new("b")],
+            split: None,
         };
         assert_eq!(
             landing(&ctx, &panes, page, &drag([1190.0, 300.0], false)),

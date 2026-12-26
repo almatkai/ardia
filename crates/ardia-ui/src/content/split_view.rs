@@ -46,7 +46,23 @@ pub const PANE_GROUP: &str = "split-pane";
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DividerKind {
     Root(usize),
-    Stack,
+    Stack(usize),
+}
+
+impl DividerKind {
+    fn key(self) -> usize {
+        match self {
+            DividerKind::Root(index) => index,
+            DividerKind::Stack(slot) => usize::MAX - slot,
+        }
+    }
+
+    pub(crate) fn name(self) -> String {
+        match self {
+            DividerKind::Root(index) => index.to_string(),
+            DividerKind::Stack(slot) => format!("stack-{slot}"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -141,7 +157,7 @@ pub(crate) fn build_split_geometry(
                     .get(1)
                     .map_or(gap, |(next, _)| (*next - first).max(0.0));
                 dividers.push(Divider {
-                    kind: DividerKind::Stack,
+                    kind: DividerKind::Stack(index),
                     vertical: !horizontal,
                     rect: if horizontal {
                         Rect::new(slot_rect.x, first, slot_rect.w, inner_gap)
@@ -310,16 +326,9 @@ pub fn separator_rects(
 }
 
 fn pane_separator(kind: DividerKind, rect: Rect, color: Hsla) -> gpui::Stateful<gpui::Div> {
-    let key = match kind {
-        DividerKind::Root(index) => index,
-        DividerKind::Stack => usize::MAX,
-    };
     div()
-        .id(("split-separator", key))
-        .debug_selector(move || match kind {
-            DividerKind::Root(index) => format!("split-separator-{index}"),
-            DividerKind::Stack => "split-separator-stack".to_owned(),
-        })
+        .id(("split-separator", kind.key()))
+        .debug_selector(move || format!("split-separator-{}", kind.name()))
         .absolute()
         .left(px(rect.x))
         .top(px(rect.y))
@@ -334,7 +343,7 @@ pub fn handle_rects(split: &SplitView, width: f32, height: f32, gap: f32) -> Vec
         .iter()
         .filter_map(|d| match d.kind {
             DividerKind::Root(index) => Some((index, handle_rect(d))),
-            DividerKind::Stack => None,
+            DividerKind::Stack(_) => None,
         })
         .collect()
 }
@@ -361,17 +370,19 @@ pub fn resize_shares(
     Some(next.into_iter().map(|p| p / free).collect())
 }
 
-fn stack_sizes_of(split: &SplitView) -> Option<[f64; 2]> {
-    split.slots.iter().find_map(|slot| match slot {
+fn stack_sizes_of(split: &SplitView, slot: usize) -> Option<[f64; 2]> {
+    match split.slots.get(slot)? {
         SplitSlot::Stack { stack_sizes, .. } => Some(*stack_sizes),
         SplitSlot::Pane { .. } => None,
-    })
+    }
 }
 
 fn divider_sizes(split: &SplitView, divider: DividerKind) -> Vec<f64> {
     match divider {
         DividerKind::Root(_) => split.slots.iter().map(|slot| slot.size()).collect(),
-        DividerKind::Stack => stack_sizes_of(split).map(Vec::from).unwrap_or_default(),
+        DividerKind::Stack(slot) => stack_sizes_of(split, slot)
+            .map(Vec::from)
+            .unwrap_or_default(),
     }
 }
 
@@ -381,8 +392,9 @@ pub fn evened(split: &SplitView, divider: DividerKind) -> Option<Action> {
             split: split.id.clone(),
             sizes,
         }),
-        DividerKind::Stack => stack_sizes_of(split).map(|_| Action::RestackSplit {
+        DividerKind::Stack(slot) => stack_sizes_of(split, slot).map(|_| Action::RestackSplit {
             split: split.id.clone(),
+            slot,
             stack_sizes: [0.5, 0.5],
         }),
     }
@@ -403,10 +415,11 @@ pub fn dragged(
                 sizes,
             })
         }
-        DividerKind::Stack => resize_shares(start, 0, delta, total, gap)
+        DividerKind::Stack(slot) => resize_shares(start, 0, delta, total, gap)
             .filter(|sizes| sizes.len() == 2)
             .map(|sizes| Action::RestackSplit {
                 split: split.clone(),
+                slot,
                 stack_sizes: [sizes[0], sizes[1]],
             }),
     }
@@ -574,15 +587,17 @@ pub fn pane_side_at(
 }
 
 pub fn pane_drop_target(
-    panes: &[(TabId, Rect)],
+    rules: &DropRules,
     x: f32,
     y: f32,
     current: Option<&PaneDrop>,
-    sides: &[PaneDropSide],
 ) -> Option<PaneDrop> {
-    let (tab, pane) = panes.iter().find(|(_, pane)| contains(*pane, x, y))?;
+    let (tab, pane) = rules
+        .candidates
+        .iter()
+        .find(|(_, pane)| contains(*pane, x, y))?;
     let held = current.filter(|c| &c.tab == tab).map(|c| c.side);
-    pane_side_at(*pane, x, y, sides, held).map(|side| PaneDrop {
+    pane_side_at(*pane, x, y, &rules.sides_of(tab), held).map(|side| PaneDrop {
         tab: tab.clone(),
         side,
     })
@@ -628,9 +643,18 @@ pub fn stacked_panes(a: Rect, b: Rect) -> bool {
 pub struct DropRules {
     pub sides: &'static [PaneDropSide],
     pub candidates: Vec<(TabId, Rect)>,
+    pub refused: Vec<(TabId, PaneDropSide)>,
 }
 
 impl DropRules {
+    fn sides_of(&self, tab: &TabId) -> Vec<PaneDropSide> {
+        self.sides
+            .iter()
+            .copied()
+            .filter(|side| !self.refused.iter().any(|(t, s)| t == tab && s == side))
+            .collect()
+    }
+
     fn in_span(mut self, [left, right]: [f32; 2]) -> Self {
         self.candidates.retain_mut(|(_, pane)| {
             let exposed_left = pane.x.max(left);
@@ -647,6 +671,7 @@ impl DropRules {
 pub struct DropContext {
     pub droppable: HashSet<TabId>,
     pub recent: Vec<TabId>,
+    pub split: Option<Arc<SplitView>>,
 }
 
 impl DropContext {
@@ -662,6 +687,26 @@ impl DropContext {
         DropContext {
             droppable: recent.iter().cloned().collect(),
             recent,
+            split: window
+                .active_tab()
+                .and_then(|tab| state.split_of(tab.as_str()))
+                .cloned(),
+        }
+    }
+
+    fn takes(&self, dragged: &TabId, pane: &TabId, side: PaneDropSide) -> bool {
+        let Some((split, side)) = self
+            .split
+            .as_ref()
+            .filter(|split| split.contains(pane.as_str()))
+            .zip(split_side(side))
+        else {
+            return true;
+        };
+        if split.contains(dragged.as_str()) {
+            split.moved_pane(dragged, pane, side).is_some()
+        } else {
+            SplitView::can_insert(Some(split), pane.as_str(), side)
         }
     }
 
@@ -679,18 +724,32 @@ pub fn maxed_out_message() -> String {
     )
 }
 
-pub fn split_maxed_out(state: &ardia_state::BrowserState, window: &str) -> bool {
-    state
-        .active_tab(window)
-        .and_then(|tab| state.split_of(tab.id.as_str()))
-        .is_some_and(|split| split.pane_count() >= ardia_state::splits::MAX_SPLIT_PANES)
+pub const NO_ROOM_DETAIL: &str =
+    "Two tabs already share this part of the split. Add the tab beside them.";
+
+pub fn no_room_toast(
+    state: &ardia_state::BrowserState,
+    window: &ardia_state::WindowId,
+    side: SplitSide,
+) -> Option<Action> {
+    let tab = state.active_tab(window.as_str())?;
+    let split = state.split_of(tab.id.as_str())?;
+    if split.is_full() {
+        return Some(maxed_out_toast(window));
+    }
+    (!SplitView::can_insert(Some(split), tab.id.as_str(), side))
+        .then(|| refusal(window, format!("{MAXED_OUT_TITLE}\n{NO_ROOM_DETAIL}")))
 }
 
 pub fn maxed_out_toast(window: &ardia_state::WindowId) -> Action {
+    refusal(window, maxed_out_message())
+}
+
+fn refusal(window: &ardia_state::WindowId, message: String) -> Action {
     Action::PushToast {
         window: window.clone(),
         toast: crate::popovers::toast::toast(
-            maxed_out_message(),
+            message,
             ardia_state::windows::ToastKind::Info,
             None,
             crate::sidebar::motion_clock::now_ms(),
@@ -713,6 +772,7 @@ pub fn drop_rules(
         return Some(DropRules {
             sides: &PaneDropSide::EDGES,
             candidates: vec![(fallback.clone(), *rect)],
+            refused: Vec::new(),
         });
     }
     let split = panes.len() > 1;
@@ -729,7 +789,17 @@ pub fn drop_rules(
         (false, true, false) => &PaneDropSide::EDGES_OR_REPLACE,
         (false, false, _) => &PaneDropSide::EDGES,
     };
-    (!candidates.is_empty()).then_some(DropRules { sides, candidates })
+    let refused = candidates
+        .iter()
+        .flat_map(|(pane, _)| sides.iter().map(move |side| (pane, *side)))
+        .filter(|(pane, side)| !ctx.takes(dragged, pane, *side))
+        .map(|(pane, side)| (pane.clone(), side))
+        .collect();
+    (!candidates.is_empty()).then_some(DropRules {
+        sides,
+        candidates,
+        refused,
+    })
 }
 
 pub fn split_side(side: PaneDropSide) -> Option<SplitSide> {
@@ -865,7 +935,7 @@ impl DropAim<'_> {
         let next = rules.and_then(|rules| {
             let current = held.read(cx).target.clone();
             let rules = rules.in_span(self.exposed);
-            pane_drop_target(&rules.candidates, px_, py_, current.as_ref(), rules.sides)
+            pane_drop_target(&rules, px_, py_, current.as_ref())
         });
         let changed = {
             let now = held.read(cx);
@@ -1409,11 +1479,12 @@ pub fn cancel_divider_drag(
                 split: grab.split,
                 sizes: grab.sizes,
             }),
-            DividerKind::Stack if grab.sizes.len() == 2 => Some(Action::RestackSplit {
+            DividerKind::Stack(slot) if grab.sizes.len() == 2 => Some(Action::RestackSplit {
                 split: grab.split,
+                slot,
                 stack_sizes: [grab.sizes[0], grab.sizes[1]],
             }),
-            DividerKind::Stack => None,
+            DividerKind::Stack(_) => None,
         });
     Some(restore)
 }
@@ -1429,10 +1500,7 @@ fn divider_handle(
     let rect = handle_rect(&divider);
     let vertical = divider.vertical;
     let kind = divider.kind;
-    let key = match kind {
-        DividerKind::Root(index) => index,
-        DividerKind::Stack => usize::MAX,
-    };
+    let key = kind.key();
     let group = SharedString::from(format!("split-handle-{key}"));
     let drag = SplitHandleDrag {
         split: split.id.clone(),
@@ -1452,10 +1520,7 @@ fn divider_handle(
     let total = if vertical { page.w } else { page.h };
     div()
         .id(("split-handle", key))
-        .debug_selector(move || match kind {
-            DividerKind::Root(index) => format!("split-handle-{index}"),
-            DividerKind::Stack => "split-handle-stack".to_owned(),
-        })
+        .debug_selector(move || format!("split-handle-{}", kind.name()))
         .group(group.clone())
         .absolute()
         .left(px(rect.x))
@@ -1806,7 +1871,7 @@ mod tests {
                         .expect("a root hairline");
                     let stack = lines
                         .iter()
-                        .find(|(kind, _)| *kind == DividerKind::Stack)
+                        .find(|(kind, _)| matches!(kind, DividerKind::Stack(_)))
                         .map(|(_, rect)| dots_of(*rect, raster))
                         .expect("a stack hairline");
                     let (root_near, root_far, stack_from, stack_to) = if horizontal {
@@ -1948,6 +2013,132 @@ mod tests {
         );
     }
 
+    fn corners() -> SplitView {
+        SplitView::new(
+            SplitId::new("s"),
+            WindowId::new("w"),
+            Orientation::Horizontal,
+            [["a", "b"], ["c", "d"]]
+                .map(|pair| SplitSlot::Stack {
+                    size: 0.5,
+                    stack: pair.map(TabId::new),
+                    stack_sizes: [0.5, 0.5],
+                })
+                .to_vec(),
+        )
+    }
+
+    #[test]
+    fn each_column_of_a_two_by_two_grid_has_its_own_divider() {
+        let grid = corners();
+        let (panes, dividers) = split_geometry(&grid, 1000.0, 600.0, 4.0);
+        assert_eq!(panes.len(), 4);
+        let kinds: Vec<DividerKind> = dividers.iter().map(|d| d.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                DividerKind::Stack(0),
+                DividerKind::Root(0),
+                DividerKind::Stack(1)
+            ]
+        );
+        let keys: HashSet<usize> = kinds.iter().map(|kind| kind.key()).collect();
+        assert_eq!(keys.len(), 3, "no two dividers share an element id");
+        for slot in [0, 1] {
+            let action = dragged(
+                &grid.id,
+                DividerKind::Stack(slot),
+                &[0.5, 0.5],
+                90.0,
+                600.0,
+                4.0,
+            );
+            let Some(Action::RestackSplit {
+                slot: moved,
+                stack_sizes,
+                ..
+            }) = action
+            else {
+                panic!("a stack divider restacks its own column");
+            };
+            assert_eq!(moved, slot);
+            let next = grid.restacked(moved, stack_sizes).expect("a restack");
+            assert_ne!(next.slots[slot], grid.slots[slot]);
+            assert_eq!(next.slots[1 - slot], grid.slots[1 - slot]);
+        }
+        for scales in RASTERS {
+            let raster = raster(scales);
+            let lines = separator_rects(&panes, &dividers, false, raster);
+            let dots: Vec<[f32; 4]> = lines
+                .iter()
+                .map(|(_, rect)| dots_of(*rect, raster))
+                .collect();
+            assert_eq!(dots[0][2], dots[1][0], "the left line meets the middle one");
+            assert_eq!(
+                dots[2][0], dots[1][2],
+                "the right line meets the middle one"
+            );
+            for (tab, pane) in &panes {
+                let pane = dots_of(*pane, raster);
+                assert!(!dots.iter().any(|line| overlap(*line, pane)), "{tab}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_column_that_already_holds_two_takes_no_third_tab_above_or_below() {
+        let grid = corners();
+        let three = grid.without_panes(&HashSet::from([TabId::new("b")]));
+        let ctx = |split: &SplitView, more: &str| DropContext {
+            droppable: ["a", "b", "c", "d", more].map(TabId::new).into(),
+            recent: Vec::new(),
+            split: Some(Arc::new(split.clone())),
+        };
+        let aim = |split: &SplitView, dragged: &str, at: (f32, f32)| {
+            let panes = pane_rects(split, 1000.0, 600.0, 4.0);
+            let rules = drop_rules(&ctx(split, "e"), &panes, &TabId::new(dragged)).unwrap();
+            pane_drop_target(&rules, at.0, at.1, None).map(|drop| (drop.tab.to_string(), drop.side))
+        };
+        let hit = |tab: &str, side| Some((tab.to_owned(), side));
+        assert_eq!(
+            aim(&three, "e", (250.0, 590.0)),
+            hit("a", PaneDropSide::Bottom),
+            "a pane of its own column can be split"
+        );
+        assert_eq!(
+            aim(&three, "e", (750.0, 10.0)),
+            hit("c", PaneDropSide::Replace)
+        );
+        assert_eq!(
+            aim(&three, "e", (990.0, 150.0)),
+            hit("c", PaneDropSide::Right)
+        );
+        assert_eq!(
+            aim(&grid, "e", (750.0, 10.0)),
+            hit("c", PaneDropSide::Replace)
+        );
+        assert_eq!(
+            aim(&grid, "a", (750.0, 10.0)),
+            hit("c", PaneDropSide::Center),
+            "a pane can still trade places"
+        );
+        for (split, dragged) in [(&three, "e"), (&three, "a"), (&three, "d"), (&grid, "a")] {
+            let panes = pane_rects(split, 1000.0, 600.0, 4.0);
+            let dragged = TabId::new(dragged);
+            let rules = drop_rules(&ctx(split, "e"), &panes, &dragged).unwrap();
+            for (pane, _) in &rules.candidates {
+                for side in rules.sides_of(pane).into_iter().filter_map(split_side) {
+                    let lands = if split.contains(dragged.as_str()) {
+                        split.moved_pane(&dragged, pane, side).is_some()
+                    } else {
+                        split.inserted(pane, &dragged, side).is_some()
+                    };
+                    assert!(lands, "{dragged} on {pane} {side:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_stack_gets_its_own_divider() {
         let split = SplitView::new(
@@ -1978,16 +2169,17 @@ mod tests {
                     vertical: true,
                 },
                 Divider {
-                    kind: DividerKind::Stack,
+                    kind: DividerKind::Stack(1),
                     rect: Rect::new(502.0, 298.0, 498.0, 4.0),
                     vertical: false,
                 },
             ]
         );
         assert_eq!(
-            evened(&split, DividerKind::Stack),
+            evened(&split, DividerKind::Stack(1)),
             Some(Action::RestackSplit {
                 split: SplitId::new("s"),
+                slot: 1,
                 stack_sizes: [0.5, 0.5],
             })
         );
@@ -2063,6 +2255,7 @@ mod tests {
                 .into_iter()
                 .collect(),
             recent: vec![TabId::new("a"), TabId::new("c"), TabId::new("b")],
+            split: None,
         };
         let page = Rect::new(0.0, 0.0, 1000.0, 600.0);
         let rules = drop_rules(&ctx, &[(TabId::new("a"), page)], &TabId::new("a"))
@@ -2072,6 +2265,7 @@ mod tests {
         let alone = DropContext {
             droppable: [TabId::new("a")].into_iter().collect(),
             recent: vec![TabId::new("a")],
+            split: None,
         };
         assert!(drop_rules(&alone, &[(TabId::new("a"), page)], &TabId::new("a")).is_none());
     }

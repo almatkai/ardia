@@ -168,6 +168,7 @@ fn the_space_menu_follows_arcs_order(cx: &mut TestAppContext) {
             "New Folder",
             "-",
             "New Space…",
+            "Share as File…",
             "Manage Spaces…",
             "-",
             "Delete Space",

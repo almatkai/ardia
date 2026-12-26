@@ -42,6 +42,7 @@ mod reorder_row;
 pub mod report;
 pub mod scale;
 pub mod settings;
+pub mod share_sheet;
 pub mod shell_widgets;
 pub mod sidebar;
 pub mod site;

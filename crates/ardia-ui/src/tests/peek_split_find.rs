@@ -242,6 +242,16 @@ fn three_pane_split(cx: &mut TestAppContext) -> Harness<'_> {
     h
 }
 
+fn full_split(cx: &mut TestAppContext) -> Harness<'_> {
+    let mut h = three_pane_split(cx);
+    h.open_pane("https://d.example");
+    assert_eq!(
+        h.panes_of(&h.active()).len(),
+        ardia_state::splits::MAX_SPLIT_PANES
+    );
+    h
+}
+
 fn open_little_ardia(
     cx: &mut TestAppContext,
     url: &str,
@@ -968,11 +978,11 @@ fn pane_drops_split_stack_move_and_cancel_cleanly(cx: &mut TestAppContext) {
     ];
     let rules = h.drop_rules_for(&panes, &first);
     assert!(rules.sides.contains(&PaneDropSide::Center));
-    let hit = pane_drop_target(&rules.candidates, 990.0, 300.0, None, rules.sides).expect("hit");
+    let hit = pane_drop_target(&rules, 990.0, 300.0, None).expect("hit");
     assert_eq!(hit.side, PaneDropSide::Right);
     h.drop_on(&first, &hit.tab, hit.side);
     assert_eq!(h.panes_of(&first), vec![second, first]);
-    let swap = pane_drop_target(&rules.candidates, 754.0, 300.0, None, rules.sides).expect("hit");
+    let swap = pane_drop_target(&rules, 754.0, 300.0, None).expect("hit");
     assert_eq!(swap.side, PaneDropSide::Center);
 
     let (mut h, first, second) = split_two(cx);
@@ -1334,23 +1344,23 @@ fn split_row_close_limits_and_toolbar_flip_work_end_to_end(cx: &mut TestAppConte
     let state = h.state();
     assert!(state.tab(other.as_str()).is_some() && state.split_of(first.as_str()).is_none());
 
-    let mut h = three_pane_split(cx);
-    h.open_pane("https://d.example");
-    assert_eq!(h.panes_of(&h.active()).len(), 3);
+    let mut h = full_split(cx);
+    h.open_pane("https://e.example");
+    assert_eq!(h.panes_of(&h.active()).len(), 4);
     let state = h.state();
     let list = &state.window(h.window.as_str()).expect("w").chrome.toasts;
     assert_eq!(list.len(), 1);
     assert_eq!(
         list[0].message,
-        "Cannot Add New Pane\nSplit View can show up to 3 tabs at once."
+        "Cannot Add New Pane\nSplit View can show up to 4 tabs at once."
     );
 
-    let mut h = three_pane_split(cx);
+    let mut h = full_split(cx);
     for cmd in ["openSplitPane", "openSplitPaneBelow"] {
         h.update(|v, w, cx| v.run_command(cmd, w, cx));
         h.cx.run_until_parked();
     }
-    assert_eq!(h.panes_of(&h.active()).len(), 3);
+    assert_eq!(h.panes_of(&h.active()).len(), 4);
     let state = h.state();
     let list = &state.window(h.window.as_str()).expect("w").chrome.toasts;
     assert!(
@@ -1359,6 +1369,37 @@ fn split_row_close_limits_and_toolbar_flip_work_end_to_end(cx: &mut TestAppConte
                 .iter()
                 .all(|t| t.message.starts_with("Cannot Add New Pane"))
     );
+
+    let mut h = Harness::open(cx);
+    let first = h.active();
+    h.open_pane("https://b.example");
+    let below = |h: &mut Harness| {
+        h.update(|v, w, cx| v.run_command("openSplitPaneBelow", w, cx));
+        h.cx.run_until_parked();
+        let state = h.state();
+        state
+            .window(h.window.as_str())
+            .expect("w")
+            .chrome
+            .toasts
+            .back()
+            .map(|toast| toast.message.clone())
+    };
+    assert_eq!(below(&mut h), None);
+    assert_eq!(h.panes_of(&first).len(), 3);
+    assert_eq!(
+        below(&mut h).as_deref(),
+        Some(
+            "Cannot Add New Pane\nTwo tabs already share this part of the split. Add the tab beside them."
+        ),
+        "a third tab can't go under two"
+    );
+    assert_eq!(h.panes_of(&first).len(), 3);
+    h.activate(&first);
+    below(&mut h);
+    let state = h.state();
+    let grid = state.split_of(first.as_str()).expect("split");
+    assert_eq!((grid.slots.len(), grid.pane_count()), (2, 4));
 
     let mut h = Harness::open(cx);
     let first = h.active();
