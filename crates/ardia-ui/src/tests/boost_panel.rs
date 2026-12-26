@@ -89,19 +89,20 @@ fn the_site_controls_boost_button_opens_the_panel(cx: &mut TestAppContext) {
 fn every_control_updates_the_stored_boost_and_the_injected_css(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     open(&browser, cx);
-    browser.click(cx, "boost-dark");
+    press(&browser, cx, "boost-dark");
     assert!(boost(&browser).dark);
     assert!(browser.host.site_paint(SITE).unwrap().1.dark);
-    browser.click(cx, "boost-font-8");
+    press(&browser, cx, "boost-font-8");
     assert_eq!(FONTS[8].0, "Georgia");
     assert_eq!(boost(&browser).font.as_deref(), Some("Georgia"));
     assert!(css(&browser).contains("font-family:\"Georgia\""));
-    browser.click(cx, "boost-size");
+    press(&browser, cx, "boost-size");
     assert_eq!(boost(&browser).size, 115);
     assert!(css(&browser).contains("font-size:115%"));
-    browser.click(cx, "boost-case");
+    press(&browser, cx, "boost-case");
     assert_eq!(boost(&browser).case, TextCase::Lowercase);
     assert!(css(&browser).contains("text-transform:lowercase"));
+    reveal(&browser, cx, "boost-wheel");
     let wheel = browser.bounds(cx, "boost-wheel").unwrap();
     browser.click_at(
         cx,
@@ -112,7 +113,7 @@ fn every_control_updates_the_stored_boost_and_the_injected_css(cx: &mut TestAppC
     let (matches, paint) = browser.host.site_paint(SITE).unwrap();
     assert_eq!(matches, ardia_state::boosts::matches_for(SITE));
     assert_eq!(paint.tint, Some(tint));
-    browser.click(cx, "boost-font-8");
+    press(&browser, cx, "boost-font-8");
     assert_eq!(boost(&browser).font, None);
     assert!(!css(&browser).contains("font-family"));
     let (matches, _) = browser.host.site_style(SITE).unwrap();
@@ -192,14 +193,14 @@ fn adjust_expands_three_sliders_that_fold_into_the_filter(cx: &mut TestAppContex
 fn off_stops_injection_keeps_the_settings_and_reset_clears_them(cx: &mut TestAppContext) {
     let browser = Browser::open(cx);
     open(&browser, cx);
-    browser.click(cx, "boost-size");
+    press(&browser, cx, "boost-size");
     assert!(browser.host.site_style(SITE).is_some());
-    browser.click(cx, "boost-off");
+    press(&browser, cx, "boost-off");
     assert!(browser.host.site_style(SITE).is_none());
     assert_eq!(boost(&browser).size, 115);
-    browser.click(cx, "boost-dark");
+    press(&browser, cx, "boost-dark");
     assert!(!boost(&browser).dark);
-    browser.click(cx, "boost-off");
+    press(&browser, cx, "boost-off");
     assert!(css(&browser).contains("font-size:115%"));
     browser.click(cx, "boost-reset");
     assert!(browser.host.boosts().get(SITE).is_none());
@@ -421,11 +422,11 @@ fn the_panel_follows_the_active_tab_and_closes_off_the_web(cx: &mut TestAppConte
     let browser = Browser::open(cx);
     let first = browser.active();
     open(&browser, cx);
-    browser.click(cx, "boost-dark");
+    press(&browser, cx, "boost-dark");
     browser.new_tab(cx, "https://www.github.com/ardia");
     browser.redraw(cx);
     assert_eq!(site(&browser, cx).as_deref(), Some("github.com"));
-    browser.click(cx, "boost-size");
+    press(&browser, cx, "boost-size");
     assert_eq!(browser.host.boosts().get("github.com").unwrap().size, 115);
     assert_eq!(boost(&browser).size, 100);
     browser.act(cx, ardia_state::Action::ActivateTab { tab: first });
