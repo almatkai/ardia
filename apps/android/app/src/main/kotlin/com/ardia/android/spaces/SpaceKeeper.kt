@@ -111,11 +111,11 @@ class SpaceKeeper(private val store: CoreStore, saved: String?, private val save
     }
 
     companion object {
-        private const val FILE = "ardia.spaces"
+        internal const val PREFERENCES = "ardia.spaces"
         private const val KEY = "book"
 
         fun live(context: Context, store: CoreStore): SpaceKeeper {
-            val file = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            val file = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
             return SpaceKeeper(store, file.getString(KEY, null)) { file.edit().putString(KEY, it).apply() }
         }
     }

@@ -1229,7 +1229,7 @@ impl ThemeStyler {
             .size(px(WHEEL))
             .rounded_full()
             .cursor_crosshair()
-            .child(img(crate::theme_editor::pad_image()).absolute().size_full())
+            .child(img(crate::color_wheel::image()).absolute().size_full())
             .child(
                 div()
                     .absolute()

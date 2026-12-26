@@ -21,7 +21,6 @@ pub mod tokens {
     pub use ardia_theme::tokens::system::{
         BADGE_EDGE, STACK_RING_DARK, STACK_RING_LIGHT, UNKNOWN_SWATCH,
     };
-    pub const SHARE_ROW_HEIGHT: f32 = 32.0;
     pub const BADGE_INITIAL_SCALE: f32 = 0.425;
     pub const BADGE_EMOJI_SCALE: f32 = 0.55;
     pub const BADGE_SYMBOL_SCALE: f32 = 0.5;

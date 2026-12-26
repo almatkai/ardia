@@ -162,9 +162,8 @@ pub(crate) fn parked_tab_snapshot_with(
         snapshot,
         id: tab.pin_key().to_owned(),
         group_id,
-        restore_from: (include_restore_from && home.is_none())
-            .then(|| tab.page.pending_restore().map(str::to_owned))
-            .flatten()
+        restore_from: (include_restore_from && home.is_none() && !tab.url.is_empty())
+            .then(|| tab.history_key().to_string())
             .filter(|_| !tab.profile_id.is_incognito()),
     }
 }
@@ -300,13 +299,6 @@ impl Tx<'_> {
         let active_pin = shown
             .filter(|t| keeps && self.s.in_pinned_container(t.id.as_str()))
             .map(|t| t.pin_key().to_owned());
-        let engine_id = |t: &Tab| {
-            if t.page.has_page() {
-                Some(t.id.clone())
-            } else {
-                t.page.pending_restore().map(TabId::new)
-            }
-        };
         Some(ClosedWindow {
             kind: crate::closed::ClosedKind::Window,
             id: self.ids.entry("cw"),
@@ -326,7 +318,7 @@ impl Tx<'_> {
                 .map(|t| ClosedWindowTab {
                     snapshot: t.snapshot(),
                     active: active.contains(&t.id),
-                    tab_id: engine_id(t),
+                    tab_id: Some(t.history_key()),
                 })
                 .collect(),
             extra: TabGroup::closed_chromium_ids(&self.s.groups, groups.iter().map(|g| &g.id)),
@@ -341,10 +333,12 @@ impl Tx<'_> {
     pub(crate) fn close_window(&mut self, window: &WindowId, keeps_last: bool) -> usize {
         let mut handed_over = 0;
         let mut pins_heir: Option<PinsHeir> = None;
+        let mut left = Vec::new();
         if self.s.windows.contains_key(window) {
-            let back = crate::pin_share::return_shared_pages(self.s, window);
-            self.out.changes.note_settled(self.s, &back);
-            *self.s = back;
+            let leaving = crate::pin_share::leave_shared_pages(self.s, window);
+            self.out.changes.note_settled(self.s, &leaving.state);
+            *self.s = leaving.state;
+            left = leaving.left;
             pins_heir = self.pins_heir(window);
             handed_over = self.hand_over_tabs(window);
         }
@@ -438,6 +432,7 @@ impl Tx<'_> {
         if let Some(heir) = pins_heir {
             self.hand_over_pins(heir);
         }
+        self.record_left_pages(left);
         handed_over
     }
 
@@ -799,7 +794,7 @@ impl Tx<'_> {
             tab.apply_snapshot(snapshot, self.now);
             tab.profile_id = profile.clone();
             if tab.pin.is_some() && tab.pinned_url.is_none() {
-                tab.pinned_url = Some(tab.url.clone()).filter(|u| !u.is_empty());
+                tab.pinned_url = crate::tabs::pins::pin_address(&tab.url);
             }
             let wake = parked_tab
                 .restore_from
@@ -1104,6 +1099,7 @@ impl Tx<'_> {
         window: &WindowId,
         blank: &[TabId],
     ) -> Result<(), ActionError> {
+        let carried = self.groups_held_by(tabs);
         let mut shown: Vec<TabId> = Vec::new();
         for tab in tabs {
             let t = self.require_listed_tab(tab)?;
@@ -1119,6 +1115,7 @@ impl Tx<'_> {
                 }
             }
         }
+        self.land_carried_groups(window, &carried);
         if let Some(first) = shown.first() {
             self.activate(first);
         }
@@ -1134,7 +1131,7 @@ impl Tx<'_> {
         Ok(())
     }
 
-    fn mirrored_copy(&self, window: &WindowId, tab: &Tab) -> Option<TabId> {
+    pub(super) fn mirrored_copy(&self, window: &WindowId, tab: &Tab) -> Option<TabId> {
         self.s
             .windows
             .get(window)?
@@ -1272,8 +1269,12 @@ impl Tx<'_> {
             .and_then(|_| crate::pin_share::swap_pin_page(self.s, &active));
         let active = match swapped {
             Some(swapped) => {
+                let replaced = self.s.tabs.get(&active).cloned();
                 self.out.changes.note_settled(self.s, &swapped.state);
                 *self.s = swapped.state;
+                if let Some(replaced) = replaced {
+                    self.record_replaced_page(replaced);
+                }
                 swapped.holder
             }
             None => active,

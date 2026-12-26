@@ -19,6 +19,9 @@ ardios-v<version> on ARDIOS_REPO (made if the Mac half didn't make it), and wind
 .PARAMETER Lane
 main or nightly to release a new version; leave it out to add Windows to the current release.
 
+.PARAMETER Version
+The new version to release with -Lane, when it isn't the next one: x.y.z, or x.y.z-nightly.n.
+
 .PARAMETER Key
 The PKCS#8 Ed25519 private key PEM. Default: %APPDATA%\Ardios\windows-update-key.pem.
 
@@ -36,6 +39,7 @@ Build uncommitted changes (never with -Publish).
 #>
 param(
   [ValidateSet("", "main", "nightly")][string]$Lane = "",
+  [string]$Version = "",
   [string]$Key = (Join-Path $env:APPDATA "Ardios\windows-update-key.pem"),
   [string]$Engine = "",
   [string]$UboDir = "",
@@ -111,8 +115,12 @@ $publicKeyHex = $ardios.ARDIOS_WINDOWS_PUBLIC_KEY.ToLowerInvariant()
 if ($publicKeyHex -notmatch '^[0-9a-f]{64}$') { throw "ARDIOS_WINDOWS_PUBLIC_KEY isn't 64 hex digits" }
 $publicPem = Join-Path $root "ardios\windows-update.pem"
 
+if ($Version -and -not $Lane) { throw "-Version names a new release, so it needs -Lane main or -Lane nightly" }
 if ($Lane) {
-  $version = Get-NextVersion $ardios.ARDIOS_VERSION $Lane
+  if (-not $Version) { $version = Get-NextVersion $ardios.ARDIOS_VERSION $Lane }
+  $shape = if ($Lane -eq "main") { '^\d+\.\d+\.\d+$' } else { '^\d+\.\d+\.\d+-nightly\.\d+$' }
+  if ($version -notmatch $shape) { throw "$version isn't a $Lane version" }
+  if ($version -eq $ardios.ARDIOS_VERSION) { throw "ardios.env already records ${version}: leave out -Lane to add Windows to it" }
   $build = [long]$ardios.ARDIOS_BUILD + 1
 } else {
   $version = $ardios.ARDIOS_VERSION
@@ -134,7 +142,7 @@ if (-not (Test-Path -LiteralPath $Key -PathType Leaf)) {
   throw "no update key at ${Key}: without the private half of ARDIOS_WINDOWS_PUBLIC_KEY no installed Ardios takes this update"
 }
 if ($Publish) {
-  if ((Invoke-Native { & gh auth status *> $null }) -ne 0) { throw "gh isn't signed in: run gh auth login" }
+  if ((Invoke-Native { & gh auth token *> $null }) -ne 0) { throw "gh isn't signed in: run gh auth login" }
   & git -C $root fetch -q --prune origin
   if (-not (& git -C $root branch -r --contains $commit)) { throw "push $commit first: the release points at it on GitHub" }
   $python = (Get-Command python -ErrorAction SilentlyContinue).Source
@@ -175,14 +183,18 @@ if (-not $env:CARGO_INCREMENTAL) { $env:CARGO_INCREMENTAL = "0" }
 
 Say "The app"
 $buildLog = Join-Path $dist "build.log"
+$env:CARGO_PROFILE_RELEASE_STRIP = "none"
 $code = Invoke-Native { & cmd.exe /d /c "cargo build --locked --release -p ardia-app-host > `"$buildLog`" 2>&1" }
 if ($code -ne 0) { Get-Content (Join-Path $dist "build.log") -Tail 25 | Out-Host; throw "the app didn't build ($dist\build.log)" }
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
 $appDll = Join-Path $targetDir "release\ardia_app_host.dll"
 if (-not (Test-Path -LiteralPath $appDll -PathType Leaf)) { throw "the build made no $appDll" }
+$appPdb = Join-Path $targetDir "release\ardia_app_host.pdb"
+if (-not (Test-Path -LiteralPath $appPdb -PathType Leaf)) { throw "the build made no $appPdb" }
 $bins = Join-Path $work "bins"
 & (Join-Path $windows "update-verify.ps1") -Cpu x64 -Out $bins
 $verify = Join-Path $bins "ardia-update-verify.exe"
+$verifyPdb = Join-Path $bins "ardia_update_verify.pdb"
 
 if (-not $Engine) {
   $prebuilt = Get-Content -Raw (Join-Path $windows "engine\prebuilt.json") | ConvertFrom-Json
@@ -221,7 +233,7 @@ Say "Installer"
 $installer = Join-Path $dist "installer"
 & (Join-Path $windows "make-installer.ps1") -Source $app -Out $installer -Cpu x64 -Version $version -AppName Ardios -SupportUrl "https://github.com/$repo/issues"
 $release = Join-Path $dist "release"
-& (Join-Path $windows "release-files.ps1") -Installer $installer -Identity (Join-Path $app "Ardia.build.json") -Cpu x64 -Out $release -AppName Ardios
+& (Join-Path $windows "release-files.ps1") -Installer $installer -Identity (Join-Path $app "Ardia.build.json") -Cpu x64 -AppDll $appDll -AppPdb $appPdb -VerifierExe $verify -VerifierPdb $verifyPdb -Out $release -AppName Ardios
 $setupName = "Ardios-$version-windows-x64-setup.exe"
 $setup = Join-Path $release $setupName
 
@@ -252,7 +264,7 @@ if ((Invoke-Native { & gh release view $tag -R $repo *> $null }) -ne 0) {
   $notes = Join-Path $dist "notes.md"
   "Ardios $version ($channel)." | Out-File -Encoding utf8 $notes
   $create = @("release", "create", $tag, "-R", $repo, "--target", $commit, "--title", "Ardios $version", "--notes-file", $notes)
-  if ($channel -eq "nightly") { $create += "--prerelease" }
+  if ($channel -eq "nightly") { $create += "--prerelease" } else { $create += "--latest=false" }
   if ((Invoke-Native { & gh @create }) -ne 0) { throw "couldn't make $tag" }
 }
 if (-not (Send-ReleaseFiles $tag $repo @($setup, "$setup.sha256"))) { throw "couldn't upload $setupName" }

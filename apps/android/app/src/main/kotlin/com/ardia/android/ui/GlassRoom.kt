@@ -204,7 +204,8 @@ fun RowScope.GlassSearch(query: String, onQuery: (String) -> Unit, label: String
                 cursorBrush = SolidColor(scheme.primary),
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { manager.clearFocus() }),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                decorationBox = fieldLabel(label),
             )
         }
         if (query.isNotEmpty() || onClose != null) {

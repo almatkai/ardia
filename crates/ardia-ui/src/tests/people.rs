@@ -326,7 +326,9 @@ fn the_active_profile_keeps_its_icon_when_the_others_fall_back_to_dots(cx: &mut 
         cx,
         ardia_state::settings::SettingsPatch::new().set("sidebarWidth", 250.0),
     );
-    for name in ["Work", "Home", "Gym", "Music", "Travel", "Games", "Study"] {
+    for name in [
+        "Work", "Home", "Gym", "Music", "Travel", "Games", "Study", "Books",
+    ] {
         browser.act(
             cx,
             ardia_state::Action::CreateProfile {
@@ -339,8 +341,8 @@ fn the_active_profile_keeps_its_icon_when_the_others_fall_back_to_dots(cx: &mut 
     super::support::share_spaces(&browser.host);
     let order = browser.state().profile_order.clone();
     assert!(
-        order.len() >= 8,
-        "eight profiles overflow the default footer"
+        order.len() >= 9,
+        "nine profiles overflow the default footer"
     );
     let active = order[3].clone();
     browser.act(
