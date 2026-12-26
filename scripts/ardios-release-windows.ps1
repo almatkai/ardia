@@ -19,6 +19,9 @@ ardios-v<version> on ARDIOS_REPO (made if the Mac half didn't make it), and wind
 .PARAMETER Lane
 main or nightly to release a new version; leave it out to add Windows to the current release.
 
+.PARAMETER Version
+The new version to release with -Lane, when it isn't the next one: x.y.z, or x.y.z-nightly.n.
+
 .PARAMETER Key
 The PKCS#8 Ed25519 private key PEM. Default: %APPDATA%\Ardios\windows-update-key.pem.
 
@@ -36,6 +39,7 @@ Build uncommitted changes (never with -Publish).
 #>
 param(
   [ValidateSet("", "main", "nightly")][string]$Lane = "",
+  [string]$Version = "",
   [string]$Key = (Join-Path $env:APPDATA "Ardios\windows-update-key.pem"),
   [string]$Engine = "",
   [string]$UboDir = "",
@@ -111,8 +115,12 @@ $publicKeyHex = $ardios.ARDIOS_WINDOWS_PUBLIC_KEY.ToLowerInvariant()
 if ($publicKeyHex -notmatch '^[0-9a-f]{64}$') { throw "ARDIOS_WINDOWS_PUBLIC_KEY isn't 64 hex digits" }
 $publicPem = Join-Path $root "ardios\windows-update.pem"
 
+if ($Version -and -not $Lane) { throw "-Version names a new release, so it needs -Lane main or -Lane nightly" }
 if ($Lane) {
-  $version = Get-NextVersion $ardios.ARDIOS_VERSION $Lane
+  if (-not $Version) { $version = Get-NextVersion $ardios.ARDIOS_VERSION $Lane }
+  $shape = if ($Lane -eq "main") { '^\d+\.\d+\.\d+$' } else { '^\d+\.\d+\.\d+-nightly\.\d+$' }
+  if ($version -notmatch $shape) { throw "$version isn't a $Lane version" }
+  if ($version -eq $ardios.ARDIOS_VERSION) { throw "ardios.env already records ${version}: leave out -Lane to add Windows to it" }
   $build = [long]$ardios.ARDIOS_BUILD + 1
 } else {
   $version = $ardios.ARDIOS_VERSION
@@ -256,7 +264,7 @@ if ((Invoke-Native { & gh release view $tag -R $repo *> $null }) -ne 0) {
   $notes = Join-Path $dist "notes.md"
   "Ardios $version ($channel)." | Out-File -Encoding utf8 $notes
   $create = @("release", "create", $tag, "-R", $repo, "--target", $commit, "--title", "Ardios $version", "--notes-file", $notes)
-  if ($channel -eq "nightly") { $create += "--prerelease" }
+  if ($channel -eq "nightly") { $create += "--prerelease" } else { $create += "--latest=false" }
   if ((Invoke-Native { & gh @create }) -ne 0) { throw "couldn't make $tag" }
 }
 if (-not (Send-ReleaseFiles $tag $repo @($setup, "$setup.sha256"))) { throw "couldn't upload $setupName" }
