@@ -65,6 +65,7 @@
   const SOLID_MARK = "data-ardia-boost-solid";
   const BEHIND_MARK = "data-ardia-boost-behind";
   const BAND_MARK = "data-ardia-boost-band";
+  const PAINTED = "ardia-boost-painted";
   const OVERLAYS = [
     `[${SOLID_MARK}]`,
     "dialog",
@@ -553,6 +554,7 @@
     unread.forEach(ask);
     const made = kept ? kept.sheet : new CSSStyleSheet({ media: sheet.media.mediaText });
     made.replaceSync(out.join("\n"));
+    tell();
     mirrors.set(sheet, { sheet: made, size: unread.size ? -3 : size });
     ours.add(made);
     return made;
@@ -627,6 +629,7 @@
     const now = root.adoptedStyleSheets;
     if (now.length !== next.length || now.some((sheet, at) => sheet !== next[at])) {
       root.adoptedStyleSheets = next;
+      tell();
     }
   };
 
@@ -937,10 +940,12 @@
     if (shown.photos) pictures.replaceSync(`${PHOTOS}{filter:${pictureFilter(shown.photos)}}`);
     if (isIdle()) {
       roots.forEach(undress);
+      tell();
       return;
     }
     base.replaceSync(sheetFor(effective(), extras()));
     if (changed || !document.adoptedStyleSheets.includes(base)) roots.forEach(dress);
+    tell();
   };
   const measure = () => {
     if (!document.body) {
@@ -1055,10 +1060,33 @@
   };
 
   const THEME_MARKS = ["class", "data-theme", "data-color-mode", "data-bs-theme", "dark"];
-  const themes = new MutationObserver(() => {
+  const rethemed = () => {
     measured = 0;
     later();
-  });
+  };
+  const themes = new MutationObserver(rethemed);
+  const unnoticed = (change) => {
+    if (themes.takeRecords().length) rethemed();
+    change();
+    themes.takeRecords();
+  };
+  let telling = false;
+  function tell() {
+    const root = document.documentElement;
+    if (telling || !root || shown?.opacity === 0) return;
+    telling = true;
+    const own = root.getAttribute("class");
+    const marked = own ? `${own} ${PAINTED}` : PAINTED;
+    unnoticed(() => root.setAttribute("class", marked));
+    queueMicrotask(() => {
+      telling = false;
+      unnoticed(() => {
+        if (root.getAttribute("class") !== marked) root.classList.remove(PAINTED);
+        else if (own === null) root.removeAttribute("class");
+        else root.setAttribute("class", own);
+      });
+    });
+  }
   const begin = () => {
     findRoots(document);
     for (const root of roots) watch(root);
@@ -1086,6 +1114,7 @@
     timer = 0;
     remeasure = 0;
     roots.forEach(undress);
+    tell();
   };
 
   const show = (next) => {
@@ -1100,6 +1129,9 @@
   };
   Object.defineProperty(globalThis, KEY, {
     value: Object.freeze({ show, unread: () => [...refused] }),
+  });
+  document.addEventListener("transitionend", ({ target, propertyName }) => {
+    if (propertyName === "background-color" && [document.documentElement, document.body].includes(target)) tell();
   });
   document.addEventListener(ASK, (event) => {
     event.preventDefault();
