@@ -56,6 +56,19 @@ class TabGroupLayoutTest {
     }
 
     @Test
+    fun tabsStayInPlaceHoweverRecentlyTheyWereUsedAndFoldersStayTogether() = runBlocking {
+        val tabs = Core.open(config(folder.root)).tabs()
+        val ids = listOf("a", "b", "c", "d").mapIndexed { index, name -> checkNotNull(tabs.apply(open("https://$name.example/"), index.toLong()).opened).id }
+        tabs.apply(TabAction.Select(ids[0]), 10L)
+        tabs.apply(TabAction.Select(ids[1]), 11L)
+        val recent = tabs.stackOrder()
+        assertEquals(ids[1], recent.last().id)
+        assertEquals(ids, SwipeLine.inPlace(recent, emptyList()).map { it.id })
+        val group = TabGroup(id = "g", name = "News", collapsed = false, isPrivate = false, tabIds = listOf(ids[0], ids[3]))
+        assertEquals(listOf(ids[0], ids[3], ids[1], ids[2]), SwipeLine.inPlace(recent, listOf(group)).map { it.id })
+    }
+
+    @Test
     fun tidyGroupsBySiteThroughTheCoreWithoutClosingTabs() = runBlocking {
         val core = Core.open(config(folder.root))
         val tabs = core.tabs()

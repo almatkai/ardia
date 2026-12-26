@@ -21,7 +21,7 @@ class FieldLabelGuardTest {
         val calls = root.walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
             callsOf(file.readText()).map { file.relativeTo(root).invariantSeparatorsPath to it }
         }.toList()
-        assertTrue("found ${calls.size} text fields", calls.size > 10)
+        assertTrue("found ${calls.size} text fields", calls.size >= 5)
         assertEquals(
             "Compose reads a field's contentDescription letter by letter instead of its text. Use decorationBox = fieldLabel(...).",
             emptyList<String>(),

@@ -1,5 +1,9 @@
 package com.ardia.android.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.clickable
+import com.ardia.android.glass.glassPlate
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -21,7 +25,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -30,13 +33,10 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.ShapeDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -63,8 +63,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
@@ -81,15 +79,18 @@ import com.ardia.design.Corners
 import com.ardia.design.Radius
 import com.ardia.design.SemanticColors
 import com.ardia.design.Spacing
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassSwitch
+import com.ardia.android.glass.GlassRadio
+import com.ardia.android.glass.GlassDialog
 
 internal object SettingsLayout {
     val rowInset = 16.dp
     val icon = 24.dp
-    val badge = 28.dp
-    val badgeIcon = 16.dp
-    val badgeRadius = 7.dp
-    val avatar = 38.dp
-    val heroTile = 54.dp
+    val badge = 40.dp
+    val badgeIcon = 22.dp
+    val avatar = 40.dp
+    val heroTile = 56.dp
     val swatch = 26.dp
     val swatchRing = 2.dp
     val swatchGap = 3.dp
@@ -99,39 +100,22 @@ internal typealias SettingsBadgeTint = BadgeTone
 
 internal typealias SettingsBadgeTints = BadgePalette
 
-@Immutable
-internal data class SegmentPosition(val index: Int, val count: Int)
-
 internal enum class SettingsPaneSide { Single, List, Detail }
 
 internal val LocalSettingsPaneSide = compositionLocalOf { SettingsPaneSide.Single }
 
-private val LocalSegmentPosition = compositionLocalOf { SegmentPosition(0, 1) }
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun settingsSegmentShapes(position: SegmentPosition): ListItemShapes =
-    ListItemDefaults.segmentedShapes(index = position.index, count = position.count)
-
-private fun customSegmentShape(position: SegmentPosition): Shape {
-    val top = if (position.index == 0) Radius.field else Radius.control
-    val bottom = if (position.index == position.count - 1) Radius.field else Radius.control
-    return Corners.segment(top, bottom)
-}
-
 internal class SettingsGroupScope {
-    internal val items = mutableListOf<Pair<Boolean, @Composable () -> Unit>>()
+    internal val items = mutableListOf<@Composable () -> Unit>()
 
     fun item(content: @Composable () -> Unit) {
-        items.add(false to content)
+        items.add(content)
     }
 
     fun custom(content: @Composable () -> Unit) {
-        items.add(true to content)
+        items.add(content)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsFrame(
     title: String,
@@ -141,55 +125,8 @@ internal fun SettingsFrame(
     scrollState: ScrollState = rememberScrollState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    val topColors = TopAppBarDefaults.topAppBarColors(
-        containerColor = scheme.surfaceContainer,
-        scrolledContainerColor = scheme.surfaceContainer,
-    )
-    val navIcon: @Composable () -> Unit = {
-        val action = back ?: close
-        if (action != null) SettingsBarBackButton(action)
-    }
-    Scaffold(
-        modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = scheme.surfaceContainer,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = navIcon,
-                colors = topColors,
-                scrollBehavior = scrollBehavior,
-            )
-        },
-        bottomBar = { bottomBar?.invoke() },
-    ) { innerPadding ->
-        val body = Modifier.fillMaxSize()
-        val scrollable = if (bottomBar == null) {
-            body.verticalScroll(scrollState).padding(innerPadding)
-        } else {
-            body.padding(innerPadding).verticalScroll(scrollState)
-        }
-        Column(
-            scrollable.padding(bottom = Spacing.section),
-            content = content,
-        )
-    }
-}
-
-@Composable
-private fun SettingsBarBackButton(onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier.semantics { contentDescription = "Back" },
-    ) {
-        Symbol(ArdiaSymbols.arrowRight, size = 24.dp, flipped = true)
+    GlassRoom(title, onBack = back ?: close, foot = bottomBar) { room ->
+        Column(Modifier.fillMaxSize().verticalScroll(scrollState).padding(room), content = content)
     }
 }
 
@@ -205,7 +142,6 @@ internal fun Modifier.settingsMargins(): Modifier {
     )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsGroup(
     header: String? = null,
@@ -215,38 +151,25 @@ internal fun SettingsGroup(
     val scheme = MaterialTheme.colorScheme
     val items = SettingsGroupScope().apply(content).items
     if (items.isEmpty()) return
-    Column(Modifier.fillMaxWidth().settingsMargins().padding(top = 12.dp)) {
+    Column(Modifier.fillMaxWidth().settingsMargins().padding(top = Spacing.page)) {
         if (header != null) {
             Text(
                 header,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp).semantics { heading() },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).semantics { heading() },
                 style = MaterialType.titleSmall,
                 color = scheme.primary,
             )
         }
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
-            items.forEachIndexed { index, (isCustom, row) ->
-                val pos = SegmentPosition(index, items.size)
-                CompositionLocalProvider(LocalSegmentPosition provides pos) {
-                    if (isCustom) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(customSegmentShape(pos))
-                                .background(scheme.surfaceBright),
-                        ) {
-                            row()
-                        }
-                    } else {
-                        row()
-                    }
-                }
+        Column(Modifier.fillMaxWidth().glassPlate(Corners.panel)) {
+            items.forEachIndexed { index, row ->
+                if (index > 0) Box(Modifier.padding(horizontal = Spacing.page).fillMaxWidth().height(hairline()).background(scheme.outlineVariant))
+                Box(Modifier.fillMaxWidth()) { row() }
             }
         }
         if (footer != null) {
             Text(
                 footer,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
                 style = MaterialType.bodyMedium,
                 color = scheme.onSurfaceVariant,
             )
@@ -255,12 +178,12 @@ internal fun SettingsGroup(
 }
 
 @Composable
-internal fun SettingsIconBadge(tint: SettingsBadgeTint, tonal: Boolean = true, content: @Composable (Color) -> Unit) {
+internal fun SettingsIconBadge(tint: SettingsBadgeTint, tonal: Boolean = false, content: @Composable (Color) -> Unit) {
     val colors = SemanticColors.current
-    val side = SettingsLayout.badge
-    val shape = Corners.of(SettingsLayout.badgeRadius)
-    val fill = if (tonal) tint.container.copy(alpha = 0.22f) else tint.container
-    val ink = if (tonal) lerp(tint.container, colors.text, 0.28f) else tint.content
+    val side = if (tonal) Spacing.section else SettingsLayout.badge
+    val shape = if (tonal) Corners.tile else CircleShape
+    val fill = if (tonal) lerp(colors.panel, tint.container, 0.32f) else tint.container
+    val ink = if (tonal) lerp(tint.container, colors.text, 0.65f) else tint.content
     Box(Modifier.size(side).clip(shape).background(fill), contentAlignment = Alignment.Center) {
         content(ink)
     }
@@ -268,20 +191,12 @@ internal fun SettingsIconBadge(tint: SettingsBadgeTint, tonal: Boolean = true, c
 
 @Composable
 internal fun SettingsIconBadge(vector: ImageVector, tint: SettingsBadgeTint) {
-    SettingsIconBadge(tint, tonal = true) { ink -> Symbol(vector, size = SettingsLayout.badgeIcon, tint = ink) }
+    SettingsIconBadge(tint) { ink -> Symbol(vector, size = SettingsLayout.badgeIcon, tint = ink) }
 }
 
 @Composable
 internal fun SettingsHeroTile(vector: ImageVector, tint: SettingsBadgeTint, side: Dp = SettingsLayout.heroTile) {
-    val top = lerp(tint.container, Color.White, 0.14f)
-    val bottom = lerp(tint.container, Color.Black, 0.14f)
-    Box(
-        Modifier
-            .size(side)
-            .clip(Corners.field)
-            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(top, bottom))),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(Modifier.size(side).clip(Corners.field).background(tint.container), contentAlignment = Alignment.Center) {
         Symbol(vector, size = side * 0.52f, tint = tint.content)
     }
 }
@@ -305,7 +220,6 @@ internal fun HalfFilledCircle(size: Dp, color: Color = LocalContentColor.current
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsSegmentedRow(
     title: String,
@@ -322,43 +236,24 @@ internal fun SettingsSegmentedRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val alpha = if (enabled) 1f else 0.38f
-    val shapes = settingsSegmentShapes(LocalSegmentPosition.current)
-    val colors = ListItemDefaults.segmentedColors(
-        containerColor = if (selected == true) scheme.secondaryContainer else scheme.surfaceBright,
-        contentColor = if (selected == true) scheme.onSecondaryContainer else scheme.onSurface,
-        supportingContentColor = if (selected == true) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
-        disabledContainerColor = scheme.surfaceBright,
-        disabledContentColor = scheme.onSurface.copy(alpha = 0.38f),
-        disabledSupportingContentColor = scheme.onSurfaceVariant.copy(alpha = 0.38f),
-    )
-    val padding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
-    val headline: @Composable () -> Unit = {
-        Text(title, style = MaterialType.bodyLarge, color = titleColor?.copy(alpha = alpha) ?: Color.Unspecified)
-    }
-    val detail: (@Composable () -> Unit)? = supporting?.let {
-        { Text(it, style = MaterialType.bodyMedium, color = supportingColor?.copy(alpha = alpha) ?: Color.Unspecified) }
-    }
-    val icon: (@Composable () -> Unit)? = leading?.let {
-        { Box(Modifier.alpha(alpha)) { it() } }
-    }
-    if (onClick == null) {
-        SegmentedListItem(
-            shapes = shapes, modifier = modifier, enabled = enabled, colors = colors, contentPadding = padding,
-            verticalAlignment = Alignment.CenterVertically,
-            content = headline, supportingContent = detail, leadingContent = icon, trailingContent = trailing,
-        )
-    } else {
-        SegmentedListItem(
-            onClick = onClick,
-            modifier = modifier.semantics {
-                role = actionRole
-                if (selected != null) this.selected = selected
-            },
-            shapes = shapes, enabled = enabled,
-            colors = colors, contentPadding = padding,
-            verticalAlignment = Alignment.CenterVertically,
-            content = headline, supportingContent = detail, leadingContent = icon, trailingContent = trailing,
-        )
+    Row(
+        modifier
+            .fillMaxWidth()
+            .then(if (selected == true) Modifier.background(scheme.secondaryContainer) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = actionRole, onClick = onClick) else Modifier)
+            .heightIn(min = 56.dp)
+            .alpha(alpha)
+            .padding(horizontal = Spacing.page, vertical = 10.dp)
+            .then(if (selected != null) Modifier.semantics { this.selected = selected } else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.page),
+    ) {
+        leading?.invoke()
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialType.bodyLarge, color = titleColor ?: scheme.onSurface)
+            if (supporting != null) Text(supporting, style = MaterialType.bodyMedium, color = supportingColor ?: scheme.onSurfaceVariant)
+        }
+        trailing?.invoke()
     }
 }
 
@@ -375,23 +270,22 @@ internal fun SettingsNavRow(
     onClick: (() -> Unit)? = null,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val supporting = detail ?: value
+    val aside = value.takeIf { detail != null }
     val valueColor = if (valueActs) scheme.primary else scheme.onSurfaceVariant
-    val showChevron = onClick != null && !opensOutside && !valueActs
     SettingsSegmentedRow(
         title = title,
         onClick = onClick,
-        supporting = detail,
+        supporting = supporting,
         enabled = enabled,
+        supportingColor = valueColor.takeIf { detail == null },
         leading = leading,
-        trailing = if (value != null || dot || opensOutside || showChevron) {
+        trailing = if (aside != null || dot || opensOutside) {
             {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (value != null) {
-                        Text(value, style = MaterialType.bodyMedium, color = valueColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    if (aside != null) Text(aside, style = MaterialType.bodyMedium, color = valueColor, maxLines = 1)
                     if (dot) NoticeDot()
-                    if (opensOutside) Symbol(ArdiaSymbols.arrowUpForward, size = 18.dp, tint = scheme.onSurfaceVariant)
-                    if (showChevron) Symbol(ArdiaSymbols.chevronRight, size = 18.dp, tint = scheme.onSurfaceVariant)
+                    if (opensOutside) Symbol(ArdiaSymbols.arrowUpForward, size = 18.dp, tint = LocalContentColor.current)
                 }
             }
         } else {
@@ -431,7 +325,7 @@ internal fun SettingsToggleRow(
 
 @Composable
 internal fun SettingsSwitch(on: Boolean, enabled: Boolean) {
-    Switch(checked = on, onCheckedChange = null, enabled = enabled)
+    GlassSwitch(checked = on, onCheckedChange = null, enabled = enabled)
 }
 
 @Composable
@@ -449,7 +343,7 @@ internal fun SettingsCheckRow(
         enabled = enabled,
         selected = checked,
         actionRole = Role.RadioButton,
-        trailing = { RadioButton(selected = checked, onClick = null, enabled = enabled) },
+        trailing = { GlassRadio(checked, enabled = enabled) },
     )
 }
 
@@ -468,18 +362,11 @@ internal fun <T> SettingsPickerRow(
         title = title,
         onClick = { open = true },
         modifier = Modifier.semantics { stateDescription = chosen },
+        supporting = chosen.ifEmpty { null },
         leading = leading,
-        trailing = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (chosen.isNotEmpty()) {
-                    Text(chosen, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1)
-                }
-                Symbol(ArdiaSymbols.chevronUpChevronDown, size = 16.dp, tint = scheme.onSurfaceVariant)
-            }
-        },
     )
     if (open) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { open = false },
             title = { Text(title, style = MaterialType.headlineSmall) },
             text = {
@@ -499,14 +386,14 @@ internal fun <T> SettingsPickerRow(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            RadioButton(selected = isSelected, onClick = null)
+                            GlassRadio(isSelected)
                             Text(name, style = MaterialType.bodyLarge, color = scheme.onSurface)
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { open = false }) { Text("Cancel") }
+                GlassTextButton(onClick = { open = false }) { Text("Cancel") }
             },
         )
     }
@@ -552,12 +439,8 @@ internal fun SettingsHero(
     ) {
         leading()
         Text(title, modifier = Modifier.semantics { heading() }, style = MaterialType.headlineSmall, color = scheme.onSurface, textAlign = TextAlign.Center)
-        if (!subtitle.isNullOrBlank()) {
-            Text(subtitle, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        }
-        action?.let {
-            Box(Modifier.padding(top = 8.dp), contentAlignment = Alignment.Center) { it() }
-        }
+        if (!subtitle.isNullOrBlank()) Text(subtitle, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        action?.let { Box(Modifier.padding(top = 8.dp), contentAlignment = Alignment.Center) { it() } }
     }
 }
 

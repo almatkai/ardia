@@ -15,13 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -48,9 +47,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.Browser
+import com.ardia.android.theme.GlassInk
 import com.ardia.android.theme.LocalAppDark
 import com.ardia.android.theme.LocalBarLook
 import com.ardia.android.theme.LocalMaterialDesign
@@ -82,6 +82,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import com.ardia.design.Corners
+import com.ardia.android.glass.GlassSlider
 
 internal const val CUSTOM_CHOICE = "custom"
 
@@ -167,7 +168,7 @@ private fun PictureBarTheme(choice: ThemeChoice, scheme: ColorScheme, page: Colo
         barLookOf(choice, own, lookOf(choice, own, synced), dark, incognito = false, pageTone = page.toArgb())
     }
     CompositionLocalProvider(LocalBarLook provides bar, LocalMaterialDesign provides choice.material) {
-        MaterialTheme(colorScheme = scheme) { PageBarTheme(content) }
+        MaterialTheme(colorScheme = bar.scheme ?: scheme, content = content)
     }
 }
 
@@ -205,52 +206,25 @@ internal fun AppearancePreviewCard(choice: ThemeChoice) {
             Box(Modifier.fillMaxWidth(0.65f).height(6.dp).clip(CircleShape).background(ink.copy(alpha = 0.16f)))
         }
         PictureBarTheme(choice, scheme, pageColor) {
-            val barInk = MaterialTheme.colorScheme.onSurface
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-                    .background(if (choice.material) barFill() else pageColor)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    Modifier.size(32.dp).then(barPiece()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Symbol(ArdiaSymbols.chevronLeft, size = 14.dp, tint = barIconInk())
-                }
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .height(32.dp)
-                        .then(barPiece())
-                        .clip(CircleShape)
-                        .background(barFieldFill())
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Symbol(if (choice.material) ArdiaSymbols.lockFill else ArdiaSymbols.magnifyingglass, size = 11.dp, tint = barInk.copy(alpha = 0.8f))
-                    Text(
-                        "ardia.dev",
-                        modifier = Modifier.weight(1f),
-                        style = MaterialType.bodySmall,
-                        color = barInk,
-                        textAlign = if (choice.material) TextAlign.Start else TextAlign.Center,
-                        maxLines = 1,
-                    )
-                    Symbol(ArdiaSymbols.ellipsis, size = 12.dp, tint = barIconInk())
-                }
-                Box(
-                    Modifier.size(32.dp).then(barPiece()).then(newTabPlate()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Symbol(ArdiaSymbols.plus, size = 14.dp, tint = barIconInk())
-                }
+            val ink = GlassInk.ink(glassDark())
+            PictureBar(swatch, height = 34.dp, gap = 6.dp, reels = 10.dp, Modifier.background(pageColor).padding(horizontal = 10.dp, vertical = 8.dp), plus = { Symbol(ArdiaSymbols.plus, size = 14.dp, tint = ink) }) {
+                Text("ardia.dev", style = MaterialType.bodySmall, color = ink, maxLines = 1)
             }
         }
+    }
+}
+
+@Composable
+private fun PictureBar(tone: Color, height: Dp, gap: Dp, reels: Dp, modifier: Modifier, plus: @Composable () -> Unit = {}, address: @Composable () -> Unit = {}) {
+    val dark = glassDark()
+    val piece = Modifier.height(height).clip(Corners.of(height * 0.36f)).background(GlassInk.fill(tone, dark, panel = false))
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+        Row(piece.padding(horizontal = reels * 0.8f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(reels * 0.6f)) {
+            Box(Modifier.size(reels).clip(CircleShape).background(tone))
+            Box(Modifier.size(reels).clip(CircleShape).background(GlassInk.quietInk(dark).copy(alpha = 0.6f)))
+        }
+        Box(piece.weight(1f), contentAlignment = Alignment.Center) { address() }
+        Box(piece.width(height), contentAlignment = Alignment.Center) { plus() }
     }
 }
 
@@ -343,18 +317,7 @@ internal fun StyleThumb(choice: ThemeChoice, scheme: ColorScheme, swatch: Color)
             Box(Modifier.fillMaxWidth(0.65f).height(4.dp).clip(CircleShape).background(pageInk.copy(alpha = 0.25f)))
         }
         PictureBarTheme(choice, scheme, pageSurface) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(22.dp)
-                    .background(if (choice.material) barFill() else pageSurface)
-                    .padding(horizontal = 5.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (!choice.material) Box(Modifier.size(14.dp).then(barPiece()))
-                Box(Modifier.weight(1f).height(14.dp).then(barPiece()).clip(CircleShape).background(barFieldFill()))
-                if (!choice.material) Box(Modifier.size(14.dp).then(barPiece()).then(newTabPlate()))
-            }
+            PictureBar(swatch, height = 14.dp, gap = 3.dp, reels = 5.dp, Modifier.background(pageSurface).padding(4.dp))
         }
     }
 }
@@ -522,13 +485,12 @@ private fun ThemeSliderRow(
             Text(title, Modifier.weight(1f), style = MaterialType.bodyLarge, color = scheme.onSurface)
             Text(valueText, style = MaterialType.bodyLarge, color = scheme.onSurfaceVariant)
         }
-        Slider(
+        GlassSlider(
             value = value,
             onValueChange = onChange,
             onValueChangeFinished = onSettle,
             enabled = enabled,
             modifier = Modifier.semantics { contentDescription = title; stateDescription = valueText },
-            colors = SliderDefaults.colors(thumbColor = scheme.primary, activeTrackColor = scheme.primary),
         )
         if (ends != null) {
             Row(Modifier.fillMaxWidth()) {
@@ -695,7 +657,7 @@ private fun LightnessBar(theme: StoredTheme, index: Int, enabled: Boolean, onCha
     var shown by remember(stop.lightness) { mutableStateOf(stop.lightness.toFloat()) }
     Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxWidth().height(24.dp).clip(Corners.tile).background(Brush.horizontalGradient(steps)))
-        Slider(
+        GlassSlider(
             value = shown,
             onValueChange = {
                 shown = it
@@ -704,13 +666,7 @@ private fun LightnessBar(theme: StoredTheme, index: Int, enabled: Boolean, onCha
             onValueChangeFinished = onSettle,
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Brightness"; stateDescription = percentage(shown.toDouble()) },
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = Color.Transparent,
-                inactiveTrackColor = Color.Transparent,
-                disabledActiveTrackColor = Color.Transparent,
-                disabledInactiveTrackColor = Color.Transparent,
-            ),
+            bare = true,
         )
     }
 }

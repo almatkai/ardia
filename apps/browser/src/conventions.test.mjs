@@ -1599,6 +1599,7 @@ if (ARGS.includes("--expired")) {
       "core/ExpoUpgrade.kt",
       "filtering/CoreBlockingStore.kt",
       "reading/ReadingChoices.kt",
+      "spaces/SpaceKeeper.kt",
       "sync/PendingSends.kt",
       "telemetry/TelemetryStore.kt",
       "ui/PageMenuActions.kt",

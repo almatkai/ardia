@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,6 +29,7 @@ import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Spacing
 import com.ardia.mobile.Tab
 import com.ardia.phone.SiteCapability
+import com.ardia.android.glass.GlassTextButton
 
 enum class PageMenuPane { Main, Site }
 
@@ -153,6 +153,6 @@ private fun RevokeRow(vector: ImageVector, title: String, revoke: () -> Unit) {
     ) {
         Symbol(vector, tint = scheme.onSurfaceVariant)
         Text(title, modifier = Modifier.weight(1f), style = MaterialType.bodyLarge, color = scheme.onSurface)
-        TextButton(onClick = revoke) { Text(PageMenuWords.REVOKE, color = scheme.error) }
+        GlassTextButton(onClick = revoke, danger = true) { Text(PageMenuWords.REVOKE) }
     }
 }

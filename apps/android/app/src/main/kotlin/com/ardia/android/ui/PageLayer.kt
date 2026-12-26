@@ -1,5 +1,8 @@
 package com.ardia.android.ui
 
+import com.ardia.design.LocalArdiaDarkTheme
+import com.ardia.android.theme.GlassInk
+import com.ardia.android.glass.glassPlate
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -63,8 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.Surface
+import com.ardia.android.browse.SwipeLine
 import com.ardia.android.browse.selected
 import com.ardia.android.browse.parseTone
+import com.ardia.android.glass.LocalGlassBackdrop
+import com.ardia.android.glass.glassSource
 import com.ardia.android.reading.PinchPageHost
 import com.ardia.android.theme.LocalBarLook
 import com.ardia.android.theme.MaterialType
@@ -102,9 +108,11 @@ internal fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlay
     val reduceMotion = LocalReduceMotion.current
     val pager = rememberTabSwipeController()
     val frozenSwipe by browser.frozenSwipe.collectAsState()
-    val settings by browser.store.settingValues.collectAsState()
-    val grid = (settings[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true
-    val line = remember(snapshot, selected?.isPrivate, frozenSwipe, grid) {
+    val tabGroups by browser.store.groups.collectAsState()
+    val settingValues by browser.store.settingValues.collectAsState()
+    val staysInPlace = SwipeLine.staysInPlace(settingValues)
+    val grid = (settingValues[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true
+    val line = remember(snapshot, selected?.isPrivate, frozenSwipe, staysInPlace, tabGroups, grid) {
         selected?.let { browser.swipeLine(it.isPrivate) }.orEmpty()
     }
     val index = remember(line, selected?.id) {
@@ -166,7 +174,11 @@ internal fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlay
         page?.state?.map { it.hasBottomBar }?.distinctUntilChanged()
     }
     val docked = dockedFlow?.collectAsState(initial = page?.state?.value?.hasBottomBar == true)?.value == true
-    BrowsingScaffold(browser, page, miniPlayer, pager, docked = docked, trayColor = trayColor) {
+    val glassBar = LocalGlassBar.current
+    LaunchedEffect(glassBar.arrival) {
+        glassBar.arriving?.takeIf { it.id == selected?.id }?.let(pager::cover)
+    }
+    BrowsingScaffold(browser, page, miniPlayer, pager, docked = docked, trayColor = trayColor) { Box(with(glassBar) { Modifier.fillMaxSize().slid() }) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -245,7 +257,7 @@ internal fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlay
                 )
             }
         }
-    }
+    } }
 }
 
 internal fun PageState.trayBackground(): Int? = bottomBarColor ?: backgroundColor ?: themeColor
@@ -266,6 +278,8 @@ private fun BrowsingScaffold(
     var lastTrayColor by remember { mutableStateOf(trayColor) }
     if (docked) lastTrayColor = trayColor
     val background = (if (docked) trayColor else lastTrayColor) ?: trayScheme.surface
+    val backdrop = LocalGlassBackdrop.current
+    SideEffect { backdrop.floor = background }
     val density = LocalDensity.current
     val ime = WindowInsets.ime
     val navigation = WindowInsets.navigationBars
@@ -303,7 +317,7 @@ private fun BrowsingScaffold(
             .then(if (pageHasKeyboard) Modifier.windowInsetsPadding(ime) else Modifier)
             .onSizeChanged { pager.width = it.width.toFloat() },
         content = {
-            Box(Modifier.fillMaxSize()) { content() }
+            Box(Modifier.fillMaxSize().glassSource(backdrop)) { content() }
             Box(
                 Modifier
                     .fillMaxSize()
@@ -450,7 +464,7 @@ fun BrowsingBar(
     val fullscreen = page?.fullscreen?.collectAsState()?.value
     val webView = page?.view?.collectAsState()?.value as? WebView
     val density by rememberUpdatedState(LocalDensity.current.density)
-    val line = remember(snapshot, tab.id) { if (tab.isPrivate) snapshot.privates else snapshot.open.filter { !it.isPrivate } }
+    val tabCount = remember(snapshot, tab.isPrivate) { browser.swipeLine(tab.isPrivate).size }
     val model = remember(
         state.url,
         tab.url,
@@ -462,9 +476,9 @@ fun BrowsingBar(
         state.progress,
         state.security,
         tab.isPrivate,
-        line.size,
+        tabCount,
     ) {
-        barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, line.size)
+        barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, tabCount)
     }
     val collapses = (settings[SettingKey.COLLAPSE_BOTTOM_BAR] as? SettingValue.Bool)?.v1 ?: true
     val scrollTracker = remember(tab.id) { ScrollFoldTracker() }
@@ -522,10 +536,7 @@ fun BrowsingBar(
     if (presentation == BarPresentation.HIDDEN && !finding) return
     val collapsed = presentation == BarPresentation.FOLDED
     ReportBarCollapsed(browser, collapsed)
-    val recent = remember(snapshot, tab.id) {
-        line.filter { it.id != tab.id }.sortedByDescending { it.lastActiveMs }.take(5).map { it.id to it.title.ifBlank { shownHost(it.url) } }
-    }
-    PageBarTheme {
+    MaterialTheme(colorScheme = LocalBarLook.current.scheme ?: MaterialTheme.colorScheme) {
         val topPadding = Bar.inset * dockProgress
         val playerRoom = if (docked) miniPlayerRoom(miniPlayer, Surface.Browsing, false) else 0.dp
         Box(
@@ -540,22 +551,7 @@ fun BrowsingBar(
                         playerRoom = playerRoom,
                         collapsed = collapsed,
                         model = model,
-                        bar = { modifier ->
-                            PageBar(
-                                model = model,
-                                recentTabs = recent,
-                                onTabs = browser::showDeck,
-                                onPickTab = browser::showTab,
-                                onNewTab = { browser.newTabLike(tab) },
-                                onCloseTab = { browser.closeTab(tab.id) },
-                                onAddress = browser::editAddress,
-                                onMenu = browser::openPageMenu,
-                                onStep = browser::step,
-                                onSwipeUp = browser::showDeck,
-                                pager = pager,
-                                modifier = modifier,
-                            )
-                        },
+                        bar = { modifier -> GlassBar(browser, model, tabCount, pager, modifier) },
                         onExpand = { pillTapped = true },
                         onMenu = browser::openPageMenu,
                         beside = { MiniPlayerBeside(browser, miniPlayer, visible = collapsed) },
@@ -576,14 +572,12 @@ fun FindBar(page: Page, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     BarSurface {
-        BarIconButton(ArdiaSymbols.arrowRight, "Done", onClose, modifier = barPiece(), flipped = true, tint = scheme.onSurface)
+        BarIconButton(ArdiaSymbols.arrowRight, "Done", onClose, flipped = true, tint = scheme.onSurface)
         Row(
             modifier = Modifier
                 .weight(1f)
-                .height(barFieldHeight())
-                .then(barPiece())
-                .clip(CircleShape)
-                .background(barFieldFill())
+                .height(Bar.field)
+                .glassPlate(CircleShape, GlassInk.well(LocalArdiaDarkTheme.current))
                 .padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -613,7 +607,7 @@ fun FindBar(page: Page, onClose: () -> Unit) {
                 )
             }
         }
-        Row(barPiece(), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             BarIconButton(ArdiaSymbols.chevronUp, "Previous", { page.findPrevious() }, enabled = (result?.total ?: 0) > 0, width = 40.dp)
             BarIconButton(ArdiaSymbols.chevronDown, "Next", { page.findNext() }, enabled = (result?.total ?: 0) > 0, width = 40.dp)
         }

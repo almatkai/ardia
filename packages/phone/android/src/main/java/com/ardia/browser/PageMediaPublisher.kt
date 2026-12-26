@@ -165,10 +165,10 @@ class PageMediaPublisher<R : Any>(
         val report = frame.report
         if (report.state == PageMediaState.None) return null
         val playing = report.state == PageMediaState.Playing
-        val moved = if (playing) (clock() - frame.updatedAt).coerceAtLeast(0) / 1000.0 * report.rate else 0.0
+        val moved = if (playing && !report.waiting) (clock() - frame.updatedAt).coerceAtLeast(0) / 1000.0 * report.rate else 0.0
         val duration = report.duration
         val position = (report.position + moved).let { if (duration != null) it.coerceAtMost(duration) else it }
-        return VideoClock(position, duration, playing, report.rate, report.inPlayer, report.popOut, report.title, report.aspect)
+        return VideoClock(position, duration, playing, report.rate, report.inPlayer, report.popOut, report.title, report.aspect, report.ended, report.waiting, report.buffered, report.captions)
     }
 
     fun refresh(): Boolean {

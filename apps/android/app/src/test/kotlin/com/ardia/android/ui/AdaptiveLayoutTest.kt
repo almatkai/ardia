@@ -17,18 +17,10 @@ class AdaptiveLayoutTest {
         assertTrue("The list must take the space it is given", "LazyColumn(modifier," in sheet)
 
         val deck = ui.resolve("TabDeck.kt").readText()
-        val declaration = "val imeAboveNavigation = WindowInsets.ime.exclude(WindowInsets.navigationBars)"
-        assertTrue(declaration in deck)
-        val bar = deck.substringAfter("BarPlace(", "").substringBefore("DeckBar(", "")
-        val layer = bar.substringAfter("Modifier.graphicsLayer {", "").substringBefore("}")
-        assertTrue("Translate the bar with the live IME", "translationY = -imeAboveNavigation.getBottom(" in layer)
-        val outsideLayer = deck.replaceFirst(declaration, "").replaceFirst("Modifier.graphicsLayer {$layer}", "")
-        val liveIme = Regex("""\b(WindowInsets\s*\.\s*ime|imeAboveNavigation)\b""")
-        assertFalse("Read the live IME only in the bar layer", liveIme.containsMatchIn(outsideLayer))
-
-        val padding = deck.substringAfter("contentPadding =", "").substringBefore("horizontalArrangement")
-        assertTrue("Reserve the final keyboard height", "WindowInsets.imeAnimationTarget" in padding)
-        assertTrue("WindowInsets.navigationBars" in padding && "Bar.height" in padding)
+        assertFalse("The deck must not follow the live IME", Regex("""\bWindowInsets\s*\.\s*ime\b""").containsMatchIn(deck))
+        assertTrue("val keyboard = WindowInsets.imeAnimationTarget" in deck)
+        assertTrue("val navigation = WindowInsets.navigationBars" in deck)
+        assertTrue("Reserve the bar and the final keyboard height", "bottom = maxOf(navigation + Bar.inset + Bar.height + 16.dp + playerRoom, keyboard + 16.dp)" in deck)
     }
 
     @Test

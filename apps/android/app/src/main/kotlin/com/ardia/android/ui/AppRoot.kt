@@ -1,5 +1,8 @@
 package com.ardia.android.ui
 
+import com.ardia.android.glass.LocalGlassTone
+import com.ardia.android.glass.GlassNotices
+import com.ardia.android.glass.GlassTheme
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -26,7 +29,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -34,6 +36,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -69,6 +72,8 @@ import com.ardia.android.browse.parseTone
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import com.ardia.android.glass.GlassBackdrop
+import com.ardia.android.glass.LocalGlassBackdrop
 import com.ardia.android.reading.ReadingOverlays
 import com.ardia.android.telemetry.NativeTelemetry
 import com.ardia.android.theme.ArdiaRustTheme
@@ -85,6 +90,7 @@ import com.ardia.mobile.SettingKey
 import com.ardia.mobile.SettingValue
 import com.ardia.mobile.Tab
 import kotlinx.coroutines.delay
+import com.ardia.android.glass.GlassButton
 
 @Composable
 fun AppRoot(app: ArdiaRustApp, chooseFiles: (PageRequest) -> Unit, onDrawn: () -> Unit) {
@@ -129,7 +135,7 @@ private fun OpenFailed(reason: String, retry: () -> Unit) {
     Column(Modifier.fillMaxSize().background(scheme.surface).padding(32.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Ardia couldn’t open its data", style = MaterialType.titleLarge, color = scheme.onSurface, textAlign = TextAlign.Center)
         Text(reason, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        Button(onClick = retry) { Text("Try Again") }
+        GlassButton(onClick = retry) { Text("Try Again") }
     }
 }
 
@@ -141,10 +147,10 @@ private fun themeChoice(browser: Browser): ThemeChoice {
 
 @Composable
 private fun syncedLook(browser: Browser): SyncedLook? {
-    val view = syncedView(syncStateOf(rememberAndroidSync())) ?: return null
+    val spaces = rememberShownSpaces(browser)
     val snapshot by browser.snapshot.collectAsState()
-    val space = shownProfile(view, snapshot.spaces)
-    val appearance = view.look?.appearance
+    val appearance = syncedView(syncStateOf(rememberAndroidSync()))?.look?.appearance
+    val space = shownAmong(spaces, snapshot.spaces.current) ?: return null
     return remember(space, appearance) { SyncedLook(space, appearance) }
 }
 
@@ -218,6 +224,9 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit, on
         Surface.Browsing -> selected?.isPrivate == true
         else -> incognito
     }
+    val glassBar = rememberGlassBarState()
+    val backdrop = remember { GlassBackdrop() }
+    NoteSyncedSpaces(browser)
     val snackbar = remember { SnackbarHostState() }
     val dismissedCertificates = rememberDismissedCertificates()
     var voicePrivate by rememberSaveable { mutableStateOf(false) }
@@ -282,7 +291,8 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit, on
         if (!readerVisible) {
             RootSystemBarInk(under, scheme.surface, lightIcons, trayColor, showTray, reduceMotion)
         }
-        Box(
+        LaunchedEffect(surface, covered, barCollapsed, search != null) { glassBar.close() }
+        CompositionLocalProvider(LocalGlassBar provides glassBar, LocalGlassBackdrop provides backdrop, LocalGlassTone provides glassBar::toneNow) { Box(
             Modifier
                 .fillMaxSize()
                 .background(scheme.surface)
@@ -304,10 +314,9 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit, on
                         val tileH = with(density) { g.faceHeight.dp.toPx() }
                         Triple(DeckRect((rootSize.width - tileW) / 2f, (rootSize.height - tileH) / 2f, tileW, tileH), g.corner, 6f)
                     } else {
-                        val bandTop = statusBarPx + with(density) { (Bar.touchTarget + 8.dp + 20.dp).toPx() }
-                        val bandBottom = rootSize.height - (navBarPx + with(density) { (Bar.inset + Bar.height + 16.dp).toPx() })
-                        val g = DeckGeometry.of(rootSize.width.toFloat(), rootSize.height.toFloat(), bandTop, bandBottom, statusBarPx, density.density)
-                        Triple(DeckRect(g.focusLeading, g.cardTop, g.cardWidth, g.cardHeight), Radius.field.value, 10f)
+                        val room = with(density) { miniPlayerRoom(miniPlayer, Surface.Deck, false).toPx() }
+                        val g = DeckGeometry.on(rootSize.width.toFloat(), rootSize.height.toFloat(), statusBarPx, navBarPx, room, density.density)
+                        Triple(DeckRect(g.focusLeading, g.cardTop, g.cardWidth, g.cardHeight), DeckGeometry.CORNER, 10f)
                     }
                     deckTransition.prepareEnterDeck(leavingTab, pageFrame, cardFrame, cardCornerDp, cardElevationDp)
                 }
@@ -352,6 +361,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit, on
                         browser = browser,
                         exiting = surface == Surface.Browsing,
                         overlayVisible = overlayVisible,
+                        playerRoom = miniPlayerRoom(miniPlayer, Surface.Deck, false),
                         transition = deckTransition,
                         onOpenTab = openTabFromDeck,
                     )
@@ -365,8 +375,9 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit, on
                 }
             }
             MiniPlayerHost(browser, miniPlayer, surface)
-            PeekLayer(browser, browsing)
-            search?.let { SearchSheet(browser, it, searchProgress, startVoiceSearch) }
+            if (surface != Surface.Deck) GlassPanels(browser, glassBar, backdrop)
+            GlassTheme { PeekLayer(browser, browsing) }
+            search?.let { GlassTheme { SearchSheet(browser, it, searchProgress, startVoiceSearch) } }
             val tab = selected
             if (pageMenu && tab != null && surface == Surface.Browsing) PageMenuSheet(browser, tab, page)
             linkMenu?.let { LinkMenuSheet(browser, it) }
@@ -377,14 +388,14 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit, on
             DownloadConfirmHost(browser)
             ReadingOverlays(browser.reading, page, browsing = surface == Surface.Browsing)
             if (!screenOpen) {
-                SnackbarHost(
+                GlassNotices(
                     snackbar,
-                    modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = Bar.height + Bar.inset * 2 + miniPlayerRoom(miniPlayer, surface, barCollapsed)),
-                ) { Snackbar(it) }
+                    Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = Bar.height + Bar.inset * 2 + miniPlayerRoom(miniPlayer, surface, barCollapsed)),
+                )
             }
-        }
+        } }
     }
-    ArdiaRustTheme(choice, synced) {
+    ArdiaRustTheme(choice, synced) { CompositionLocalProvider(LocalGlassTone provides glassBar::toneNow) {
         Box(Modifier.fillMaxSize()) {
             BrowserOverlay(visible = archive) { ArchiveScreen(browser) }
             BrowserOverlay(visible = library != null) {
@@ -401,7 +412,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit, on
             }
             NativeOnboarding(browser, visible = !onboarded)
         }
-    }
+    } }
 }
 
 @Composable
@@ -417,7 +428,6 @@ internal fun BrowserOverlay(visible: Boolean, content: @Composable () -> Unit) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
                 .then(if (visible) Modifier else Modifier.clearAndSetSemantics {})
                 .pointerInput(visible) {
                     awaitPointerEventScope {
@@ -427,7 +437,7 @@ internal fun BrowserOverlay(visible: Boolean, content: @Composable () -> Unit) {
                         }
                     }
                 },
-        ) { content() }
+        ) { GlassTheme(content) }
     }
 }
 

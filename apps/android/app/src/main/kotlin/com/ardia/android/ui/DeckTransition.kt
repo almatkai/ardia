@@ -38,6 +38,7 @@ import com.ardia.android.browse.parseTone
 import com.ardia.browser.PageState
 import com.ardia.design.Corners
 import com.ardia.mobile.Tab
+import com.ardia.android.theme.LocalBarLook
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -300,21 +301,9 @@ fun DeckTransitionPageBar(browser: Browser, tab: Tab, modifier: Modifier) {
     val page by browser.shownPage.collectAsState()
     val matchingPage = page?.takeIf { it.id == tab.id }
     val state = matchingPage?.state?.collectAsState()?.value ?: PageState(url = tab.url, title = tab.title)
-    val line = if (tab.isPrivate) snapshot.privates else snapshot.open.filter { !it.isPrivate }
+    val line = remember(snapshot, tab.isPrivate) { browser.swipeLine(tab.isPrivate) }
     val model = barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, line.size)
-    PageBarTheme {
-        PageBar(
-            model = model,
-            recentTabs = emptyList(),
-            onTabs = browser::showDeck,
-            onPickTab = browser::showTab,
-            onNewTab = { browser.newTabLike(tab) },
-            onCloseTab = { browser.closeTab(tab.id) },
-            onAddress = browser::editAddress,
-            onMenu = browser::openPageMenu,
-            onStep = browser::step,
-            onSwipeUp = browser::showDeck,
-            modifier = modifier,
-        )
+    MaterialTheme(colorScheme = LocalBarLook.current.scheme ?: MaterialTheme.colorScheme) {
+        GlassBar(browser, model, line.size, pager = null, modifier = modifier, passing = true)
     }
 }

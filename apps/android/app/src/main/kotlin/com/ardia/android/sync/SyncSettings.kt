@@ -25,15 +25,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -56,6 +51,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.ardia.android.glass.GlassButton
+import com.ardia.android.glass.GlassDialog
+import com.ardia.android.glass.GlassField
+import com.ardia.android.glass.GlassFill
+import com.ardia.android.glass.GlassTextButton
 import com.ardia.android.theme.MaterialType
 import com.ardia.android.ui.SettingsBadgeTints
 import com.ardia.android.ui.SettingsButtonRow
@@ -170,10 +170,10 @@ private fun SyncOverview(offersDrive: Boolean, onConnect: () -> Unit) {
         subtitle = "Keep your tabs, spaces, bookmarks, and history in sync across your computer and phone.",
         leading = { SettingsHeroTile(ArdiaSymbols.macbookAndIphone, SettingsBadgeTints.blue) },
         action = {
-            Button(
+            GlassButton(
+                fill = GlassFill.Strong,
                 onClick = onConnect,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).height(40.dp),
-                shape = Corners.pill,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 0.dp),
             ) {
                 Text("Connect to Your Computer", style = MaterialType.labelLarge, maxLines = 1)
@@ -240,7 +240,7 @@ private fun SyncConnectSteps(
                                 style = MaterialType.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = SettingsBadgeTints.green.container,
                             )
-                            TextButton(
+                            GlassTextButton(
                                 enabled = !state.connecting,
                                 onClick = {
                                     sync.forgetPhrase()
@@ -251,10 +251,10 @@ private fun SyncConnectSteps(
                     } else {
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (canScan) {
-                                Button(
+                                GlassButton(
+                                    fill = GlassFill.Strong,
                                     onClick = { scanning = true },
                                     modifier = Modifier.fillMaxWidth().height(38.dp),
-                                    shape = Corners.pill,
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                 ) {
                                     Symbol(ArdiaSymbols.qrcodeViewfinder, size = 16.dp, tint = scheme.onPrimary)
@@ -262,13 +262,12 @@ private fun SyncConnectSteps(
                                     Text("Scan Code", style = MaterialType.labelMedium, maxLines = 1)
                                 }
                             }
-                            FilledTonalButton(
+                            GlassButton(
                                 onClick = onEnterPhrase,
                                 modifier = Modifier.fillMaxWidth().height(38.dp),
-                                shape = Corners.pill,
                                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             ) {
-                                Symbol(ArdiaSymbols.characterCursorIbeam, size = 16.dp, tint = scheme.onSecondaryContainer)
+                                Symbol(ArdiaSymbols.characterCursorIbeam, size = 16.dp, tint = scheme.onSurface)
                                 Spacer(Modifier.width(6.dp))
                                 Text("Enter Recovery Phrase", style = MaterialType.labelMedium, maxLines = 1)
                             }
@@ -289,11 +288,11 @@ private fun SyncConnectSteps(
                     if (state.phraseAdded) {
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (useDrive != null) {
-                                Button(
+                                GlassButton(
+                                    fill = GlassFill.Strong,
                                     onClick = useDrive,
                                     enabled = !state.connecting,
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = Corners.pill,
                                 ) {
                                     if (state.connecting) {
                                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = scheme.onPrimary)
@@ -305,22 +304,21 @@ private fun SyncConnectSteps(
                                 }
                             }
                             if (useDrive != null) {
-                                FilledTonalButton(
+                                GlassButton(
                                     onClick = chooseFolder,
                                     enabled = !state.connecting,
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = Corners.pill,
                                 ) {
-                                    Symbol(ArdiaSymbols.folderFill, size = 18.dp, tint = scheme.onSecondaryContainer)
+                                    Symbol(ArdiaSymbols.folderFill, size = 18.dp, tint = scheme.onSurface)
                                     Spacer(Modifier.width(8.dp))
                                     Text("Choose Folder…")
                                 }
                             } else {
-                                Button(
+                                GlassButton(
+                                    fill = GlassFill.Strong,
                                     onClick = chooseFolder,
                                     enabled = !state.connecting,
                                     modifier = Modifier.fillMaxWidth(),
-                                    shape = Corners.pill,
                                 ) {
                                     if (state.connecting) {
                                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = scheme.onPrimary)
@@ -413,7 +411,7 @@ private fun SyncPhraseEntry(sync: AndroidSync, onDone: () -> Unit) {
                         color = if (count > expected) scheme.error else scheme.onSurfaceVariant,
                     )
                 }
-                OutlinedTextField(
+                GlassField(
                     value = phrase,
                     onValueChange = { phrase = it.take(1024) },
                     modifier = Modifier.fillMaxWidth(),
@@ -430,21 +428,21 @@ private fun SyncPhraseEntry(sync: AndroidSync, onDone: () -> Unit) {
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (phrase.isEmpty()) {
-                        FilledTonalButton(
+                        GlassButton(
                             onClick = {
                                 val clipboard = context.getSystemService(ClipboardManager::class.java)
                                 val pasted = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
                                 if (!pasted.isNullOrBlank()) phrase = pasted.take(1024)
                             },
-                            shape = Corners.pill,
                         ) {
-                            Symbol(ArdiaSymbols.docOnDoc, size = 16.dp, tint = scheme.onSecondaryContainer)
+                            Symbol(ArdiaSymbols.docOnDoc, size = 16.dp, tint = scheme.onSurface)
                             Spacer(Modifier.width(6.dp))
                             Text("Paste")
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    Button(
+                    GlassButton(
+                        fill = GlassFill.Strong,
                         enabled = check?.isValid == true,
                         onClick = {
                             if (sync.usePhrase(phrase)) {
@@ -452,7 +450,6 @@ private fun SyncPhraseEntry(sync: AndroidSync, onDone: () -> Unit) {
                                 onDone()
                             }
                         },
-                        shape = Corners.pill,
                     ) {
                         Text("Use Phrase")
                     }
@@ -477,15 +474,14 @@ private fun PairedPage(sync: AndroidSync, state: SyncState, choose: () -> Unit, 
         leading = { SettingsHeroTile(ArdiaSymbols.macbookAndIphone, SettingsBadgeTints.blue) },
         action = if (state.health is SyncHealth.Ok || state.health == SyncHealth.Offline || busy) {
             {
-                FilledTonalButton(
+                GlassButton(
                     enabled = !busy,
                     onClick = { scope.launch { sync.cycleNow() } },
-                    shape = Corners.pill,
                 ) {
                     if (busy) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = scheme.onSecondaryContainer)
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = scheme.onSurface)
                     } else {
-                        Symbol(ArdiaSymbols.arrowTriangle2Circlepath, size = 18.dp, tint = scheme.onSecondaryContainer)
+                        Symbol(ArdiaSymbols.arrowTriangle2Circlepath, size = 18.dp, tint = scheme.onSurface)
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(if (busy) "Syncing…" else "Sync Now")
@@ -582,26 +578,26 @@ private fun PairedPage(sync: AndroidSync, state: SyncState, choose: () -> Unit, 
         }
     }
     if (confirmStop) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { confirmStop = false },
             title = { Text("Stop syncing?") },
             text = { Text(if (pairing.usesDrive) "This phone leaves sync, forgets its recovery phrase and signs out of Google Drive. To sync again, you’ll need your recovery phrase. Tabs already here stay." else "This phone leaves sync and forgets its recovery phrase. To sync again, you’ll need your recovery phrase. Tabs already here stay.") },
             confirmButton = {
-                TextButton(onClick = {
+                GlassTextButton(onClick = {
                     confirmStop = false
                     sync.stop()
-                }) { Text("Stop syncing", color = scheme.error) }
+                }, danger = true) { Text("Stop syncing") }
             },
-            dismissButton = { TextButton(onClick = { confirmStop = false }) { Text("Cancel") } },
+            dismissButton = { GlassTextButton(onClick = { confirmStop = false }) { Text("Cancel") } },
         )
     }
     if (naming) {
         var name by remember { mutableStateOf(pairing.deviceName) }
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { naming = false },
             title = { Text("Phone name") },
             text = {
-                OutlinedTextField(
+                GlassField(
                     value = name,
                     onValueChange = { name = it.take(SyncPairing.LONGEST_NAME) },
                     singleLine = true,
@@ -609,12 +605,12 @@ private fun PairedPage(sync: AndroidSync, state: SyncState, choose: () -> Unit, 
                 )
             },
             confirmButton = {
-                TextButton(enabled = SyncPairing.cleanDeviceName(name).isNotEmpty(), onClick = {
+                GlassTextButton(enabled = SyncPairing.cleanDeviceName(name).isNotEmpty(), onClick = {
                     naming = false
                     sync.setDeviceName(name)
                 }) { Text("Save") }
             },
-            dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } },
+            dismissButton = { GlassTextButton(onClick = { naming = false }) { Text("Cancel") } },
         )
     }
 }

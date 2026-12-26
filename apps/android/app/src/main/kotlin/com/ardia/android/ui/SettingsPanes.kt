@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.ardia.android.BuildConfig
 import com.ardia.android.update.AppUpdates
 import com.ardia.android.browse.Browser
+import com.ardia.android.browse.SwipeLine
 import com.ardia.android.filtering.AndroidBlocking
 import com.ardia.android.filtering.BlockingOverview
 import com.ardia.android.reading.ModelReadiness
@@ -54,6 +53,8 @@ import com.ardia.mobile.TabOrigin
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Calendar
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassDialog
 
 private val archiveChoices = listOf(
     "oneHour" to "After 1 hour",
@@ -198,9 +199,20 @@ internal fun TabsPane(browser: Browser) {
             if (next) NativeTelemetry.countPublic(Counted.DeckGridShown, browser.incognito.value)
         }
     }
+    val staysInPlace = SwipeLine.staysInPlace(values)
+    val keepInPlace: (Boolean) -> Unit = { next ->
+        if (next != staysInPlace) {
+            browser.store.setFlag(SettingKey.TABS_STAY_IN_PLACE, next)
+            if (next) NativeTelemetry.countPublic(Counted.TabsKeptInPlace, browser.incognito.value)
+        }
+    }
     SettingsGroup(header = "Tab view") {
         item { SettingsCheckRow("Stack", !grid) { showGrid(false) } }
         item { SettingsCheckRow("Grid", grid) { showGrid(true) } }
+    }
+    SettingsGroup(header = "Tab order", footer = "Recently used keeps the tab you just left one swipe away. Stay in place keeps every tab where you opened it.") {
+        item { SettingsCheckRow("Recently used", !staysInPlace) { keepInPlace(false) } }
+        item { SettingsCheckRow("Stay in place", staysInPlace) { keepInPlace(true) } }
     }
     SettingsGroup(header = "Clean up") {
         item {
@@ -653,12 +665,12 @@ internal fun ClearDataPane(browser: Browser, syncOffered: Boolean, done: () -> U
         item { SettingsButtonRow("Clear Data…", destructive = true, enabled = !choice.isEmpty, busy = clearing) { confirming = true } }
     }
     if (confirming) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { confirming = false },
             title = { Text(clearTitle(choice, range)) },
             text = { Text(clearMessage(choice)) },
             confirmButton = {
-                TextButton(onClick = {
+                GlassTextButton(onClick = {
                     confirming = false
                     clearing = true
                     val from = range.since(System.currentTimeMillis())
@@ -669,9 +681,9 @@ internal fun ClearDataPane(browser: Browser, syncOffered: Boolean, done: () -> U
                         browser.notice(if (cleared) "Cleared Browsing Data" else "Some browsing data couldn’t be cleared")
                         done()
                     }
-                }) { Text("Clear Data", color = scheme.error) }
+                }, danger = true) { Text("Clear Data") }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+            dismissButton = { GlassTextButton(onClick = { confirming = false }) { Text("Cancel") } },
         )
     }
 }

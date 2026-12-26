@@ -1,5 +1,6 @@
 package com.ardia.android.ui
 
+import com.ardia.android.glass.glassPlate
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -15,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -46,6 +46,8 @@ import com.ardia.android.update.AppUpdates
 import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
 import com.ardia.design.Spacing
+import com.ardia.design.TextRole
+import com.ardia.android.glass.GlassField
 
 private class RootEntry(
     val pane: SettingsPane,
@@ -188,32 +190,5 @@ private fun SyncStatus(state: SyncState) {
 
 @Composable
 private fun SettingsSearch(query: String, onQuery: (String) -> Unit) {
-    val focus = LocalFocusManager.current
-    val scheme = MaterialTheme.colorScheme
-    val label = "Search Settings"
-    TextField(
-        value = query,
-        onValueChange = onQuery,
-        modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .settingsMargins()
-            .padding(vertical = Spacing.tight),
-        singleLine = true,
-        textStyle = MaterialType.bodyLarge,
-        label = { Text(label) },
-        leadingIcon = { Symbol(ArdiaSymbols.magnifyingglass, size = Bar.fieldIcon) },
-        trailingIcon = if (query.isEmpty()) null else {
-            { BarIconButton(ArdiaSymbols.xmarkCircleFill, "Clear Search", { onQuery("") }) }
-        },
-        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-        shape = Corners.pill,
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = scheme.surfaceBright,
-            unfocusedContainerColor = scheme.surfaceBright,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-        ),
-    )
+    Row(Modifier.fillMaxWidth().settingsMargins()) { GlassSearch(query, onQuery, "Search Settings", onClose = null, focused = false) }
 }

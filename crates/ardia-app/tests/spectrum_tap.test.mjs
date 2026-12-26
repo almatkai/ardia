@@ -65,7 +65,7 @@ function page({ denied = false, contextMissing = false, captureMissing = false, 
     getByteFrequencyData(bytes) { if (state.bins) bytes.set(state.bins); else bytes.fill(state.level); }
   }
   class MediaStreamTrack {
-    stop() { state.stopped++; }
+    stop() { if (!this.ended) { this.ended = true; state.stopped++; } }
   }
   class MediaStream {
     getAudioTracks() { return emptyStream ? [] : [this.audio]; }
@@ -121,6 +121,7 @@ test("isolated spectrum captures only the largest audible element without changi
   assert.equal(state.forbidden, 0);
   assert.equal(large.paused, false);
   assert.equal(large.volume, 1);
+  assert.equal(state.stopped, 1, "the picture is never captured, only the sound");
   assert.deepEqual(read(), { seq: 1, state: "ok", b: Array(32).fill(160), lost: false });
   tick();
   assert.equal(read().seq, 2);
@@ -217,7 +218,7 @@ test("isolated spectrum starts silent and reinstallation replaces and releases t
   assert.deepEqual(before.sort(), ["__ardiaSpectrumAdopt", "__ardiaSpectrumRead", "__ardiaSpectrumStop"]);
   assert.equal(install(), true);
   assert.equal(state.closed, 1);
-  assert.equal(state.stopped, 2);
+  assert.equal(state.stopped, 3, "the old tap is released and the new one drops its picture");
   assert.equal(intervals.size, 1);
   assert.equal(listeners.get("play").length, 1);
   sandbox.__ardiaSpectrumStop();

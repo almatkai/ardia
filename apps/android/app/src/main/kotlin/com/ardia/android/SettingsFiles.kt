@@ -4,6 +4,7 @@ import android.content.Context
 import com.ardia.android.browse.AirTrafficStore
 import com.ardia.android.browse.SitePermissions
 import com.ardia.android.reading.ReadingChoices
+import com.ardia.android.spaces.SpaceKeeper
 import com.ardia.android.telemetry.PreferencesTelemetryStore
 import com.ardia.browser.PageMediaSettingsStore
 
@@ -12,6 +13,7 @@ internal object SettingsFiles {
         ReadingChoices.FILE,
         AirTrafficStore.PREFERENCES,
         SitePermissions.PREFERENCES,
+        SpaceKeeper.PREFERENCES,
         PageMediaSettingsStore.FILE,
         PreferencesTelemetryStore.FILE,
     )

@@ -17,10 +17,16 @@
   let floatScope = 0;
   let fullscreenVideo = null;
   let fullscreenSelection = null;
+  let playerVideo = null;
+  const shownInPlayer = (video) => { playerVideo = video instanceof HTMLVideoElement && typeof WeakRef === "function" ? new WeakRef(video) : null; };
+  const isInside = (element, shown) => {
+    for (let at = element; at; at = at.parentNode || at.host) if (at === shown) return true;
+    return false;
+  };
   const fullscreen = () => {
     const shown = document.fullscreenElement || document.webkitFullscreenElement;
     const last = fullscreenVideo && fullscreenVideo.deref();
-    const videos = [last, current, ...recent.slice().reverse(), shown, ...document.querySelectorAll("video")].filter((one) => one instanceof HTMLVideoElement && attached(one) && (shown ? shown === one || shown.contains(one) : one.webkitDisplayingFullscreen === true || one.webkitPresentationMode === "fullscreen" || one === last));
+    const videos = [last, playerVideo && playerVideo.deref(), current, ...recent.slice().reverse(), shown, ...document.querySelectorAll("video")].filter((one) => one instanceof HTMLVideoElement && attached(one) && (shown ? isInside(one, shown) : one.webkitDisplayingFullscreen === true || one.webkitPresentationMode === "fullscreen" || one === last));
     const selected = fullscreenSelection && fullscreenSelection.deref();
     const chosen = videos.includes(selected) ? selected : videos.find(isPlaying) || videos[0] || null;
     fullscreenSelection = chosen ? new WeakRef(chosen) : null;
@@ -35,6 +41,23 @@
     const pending = run && run.element === element ? run : cancelled.get(element);
     return takeover && !!pending && pending.target === generationOf(stamp) && pending.playback === playbackOf(element);
   }) || null;
+  const captionTracks = (element) => [...(element.textTracks || [])].filter((track) => track.kind === "subtitles" || track.kind === "captions");
+  const playerDetails = (element) => {
+    const at = Number(read(elementTime, element, 0)) || 0;
+    const tracks = captionTracks(element);
+    let buffered = 0;
+    for (let index = 0; index < element.buffered.length; index += 1) if (element.buffered.start(index) <= at + 1) buffered = Math.max(buffered, element.buffered.end(index));
+    return { waiting: isPlaying(element) && (element.seeking || element.readyState < 3), buffered: Math.round(buffered), captions: tracks.length ? (tracks.some((track) => track.mode === "showing") ? 2 : 1) : 0 };
+  };
+  const showCaptions = (element, on) => {
+    const tracks = captionTracks(element);
+    if (!tracks.length) return false;
+    const language = (navigator.language || "").slice(0, 2);
+    const chosen = on ? tracks.find((track) => track.mode === "showing") || tracks.find((track) => language && track.language.startsWith(language)) || tracks[0] : null;
+    tracks.forEach((track) => { track.mode = track === chosen ? "showing" : "disabled"; });
+    changedReport();
+    return true;
+  };
   const snapshot = (element) => {
     const body = { type: "media", token, state: "none", plays, keepsPlaying };
     if (revokedPause) body.revokedPause = revokedPause;
@@ -60,6 +83,7 @@
       body.inPictureInPicture = inPictureInPicture(element);
       body.isFullscreen = element === fullscreen();
       if (body.isFullscreen) { try { body.inPlayer = element[Symbol.for("ardia.videoPlayer")] === true; body.popOut = element[Symbol.for("ardia.videoPopOut")] === true; } catch (_) { body.inPlayer = false; body.popOut = false; } } if (body.hasVideo) { try { body.aspect = Number(element.videoWidth) / Number(element.videoHeight) || 0; } catch (_) { body.aspect = 0; } }
+      if (body.isFullscreen && body.inPlayer) { try { Object.assign(body, playerDetails(element)); } catch (_) {} }
       body.ended = isEnded(element);
     }
     return body;
@@ -280,6 +304,7 @@
       try { if (elementRate && elementRate.set) elementRate.set.call(element, value / 100); else element.playbackRate = value / 100; } catch (_) { return false; }
       return true;
     }
+    if (name === "captions") { try { return showCaptions(element, value === 1); } catch (_) { return false; } }
     if (value < 0) return false;
     reset();
     const duration = Number(read(elementDuration, element, 0));
@@ -290,5 +315,5 @@
     const pending = run && run.element === element ? run : cancelled.get(element);
     return !!pending && pending.target === generationOf(stamp) && pending.playback === playbackOf(element);
   };
-  return { fullscreen, adjust, documentGone: () => { reset(); if (rollback) command(null, "cancelSystem", rollback.target, rollback.request); floating = null; closingFloat = null; }, floatingCommand, intentionalPause, canTakeOver, snapshot, attached, resolve, reset, command, changed, interrupted, clearPause, cancel, valid, playbackOf, settleHold, emptied: (element) => playbackIds.delete(element), interacted: (element) => { if (cancelled.delete(element)) freshPlayback(element); }, otherPlayback: (element, stamp) => generationOf(stamp) > 0 && generationOf(stamp) !== playbackOf(element), get pause() { return pause; }, handles: (name) => ["confirmSystem", "cancelSystem", "systemPause", "systemPlay"].includes(name) };
+  return { fullscreen, shownInPlayer, isInside, adjust, documentGone: () => { reset(); if (rollback) command(null, "cancelSystem", rollback.target, rollback.request); floating = null; closingFloat = null; }, floatingCommand, intentionalPause, canTakeOver, snapshot, attached, resolve, reset, command, changed, interrupted, clearPause, cancel, valid, playbackOf, settleHold, emptied: (element) => playbackIds.delete(element), interacted: (element) => { if (cancelled.delete(element)) freshPlayback(element); }, otherPlayback: (element, stamp) => generationOf(stamp) > 0 && generationOf(stamp) !== playbackOf(element), get pause() { return pause; }, handles: (name) => ["confirmSystem", "cancelSystem", "systemPause", "systemPlay"].includes(name) };
 })()

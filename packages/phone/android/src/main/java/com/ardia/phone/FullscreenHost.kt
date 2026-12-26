@@ -69,7 +69,7 @@ class FullscreenHost {
         val usage: (String) -> Unit = { action -> pageId?.let { onUsage?.invoke(it, action) } }
         holder.gestures = FullscreenGestures(activity, holder, video.playback) { usage("gesture") }
         val float = pageId?.let { id -> { onFloat?.invoke(id) == true } }
-        holder.player = FullscreenPlayerWatch(activity, holder, video.view, video.playback, holder.gestures, float) { usage("control") }
+        holder.player = FullscreenPlayerWatch(activity, holder, video.view, video.playback, holder.gestures, float, video::exit) { usage("control") }
         decor.addView(holder, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         InsetHold.fullscreenStarts()
         bars(activity, holder).run {
