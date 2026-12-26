@@ -993,6 +993,14 @@ impl UiHost for AppCoordinator {
         crate::theme_photo::path(self.config.data_dir.as_deref()?, file)
     }
 
+    fn tab_archive(&self) -> Arc<ardia_state::tab_archive::TabArchive> {
+        self.kept_archive()
+    }
+
+    fn forget_archived(&self, tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {
+        self.forget_archived_tabs(&tabs);
+    }
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         self.kept_boosts()
     }
@@ -1084,6 +1092,10 @@ impl UiHost for AppCoordinator {
 
     fn media_session(&self, tab_id: &TabId) -> Option<ardia_ui::media::session::Session> {
         self.media_session_of(tab_id)
+    }
+
+    fn media_liked(&self, tab_id: &TabId) -> Option<bool> {
+        self.media_liked_of(tab_id)
     }
 
     fn media_spectrum(

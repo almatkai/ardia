@@ -19,7 +19,6 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
-import androidx.webkit.WebStorageCompat
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
@@ -236,7 +235,7 @@ class DevelopmentWebViewEngine(
         if (popup.isPrivate && !separatesPrivatePages) throw PrivatePagesUnavailableException()
         popup.isClaimed = true
         roster.page(id)?.let { close(id) }
-        val page = WebViewPage(id, popup.isPrivate, this, PageSetup(url = popup.url, isPrivate = popup.isPrivate), popup)
+        val page = WebViewPage(id, popup.isPrivate, this, PageSetup(url = popup.url, isPrivate = popup.isPrivate, profile = popup.profile), popup)
         roster.register(page, id)
         roster.activate(id)
         return page
@@ -416,6 +415,7 @@ class DevelopmentWebViewEngine(
                 CookieManager.getInstance().removeAllCookies { continuation.resume(Unit) }
             }
             CookieManager.getInstance().flush()
+            if (multiProfileFeature) OwnProfiles.eraseAll()
             SiteStorage.delete(withCache = WebsiteDataKind.Cache in kinds)
             GeolocationPermissions.getInstance().clearAll()
             @Suppress("DEPRECATION")
@@ -427,11 +427,13 @@ class DevelopmentWebViewEngine(
     fun prepareNewWebView() { prepareProfiles(); spare.prepare() }
 
     @SuppressLint("RequiresFeature")
-    internal fun createWebView(isPrivate: Boolean): WebView {
+    internal fun createWebView(isPrivate: Boolean, profile: String? = null): WebView {
         if (isPrivate && !separatesPrivatePages) throw PrivatePagesUnavailableException()
         prepareProfiles()
-        val webView = spare.acquire(isPrivate)
+        val own = profile?.takeIf { !isPrivate && separatesPrivatePages }
+        val webView = spare.acquire(isPrivate || own != null)
         if (isPrivate) WebViewCompat.setProfile(webView, privateProfile())
+        if (own != null) OwnProfiles.adopt(webView, own)
         val passkeys = PagePasskeys.allowForAnySite(webView.settings, passkeysSupported ?: passkeysFeature)
         if (passkeys != passkeysNoted) {
             passkeysNoted = passkeys
@@ -457,6 +459,13 @@ class DevelopmentWebViewEngine(
         return runCatching { jar.cookies.getCookie(url) }.getOrNull()
     }
 
+    override fun profileCookieHeader(url: String, profile: String): String? =
+        if (BrowserUrl.isWeb(url) && separatesPrivatePages) OwnProfiles.cookieHeader(url, profile) else null
+
+    fun eraseProfile(profile: String) {
+        if (separatesPrivatePages) OwnProfiles.erase(profile)
+    }
+
     override fun isPrivateSessionLive(session: String): Boolean = privateJar?.session == session
 
     override fun addPrivateSessionEndListener(listener: (String) -> Unit): AutoCloseable {
@@ -475,11 +484,13 @@ class DevelopmentWebViewEngine(
         if (!multiProfileFeature) return
         runCatching {
             val store = ProfileStore.getInstance()
-            for (stale in store.allProfileNames.filter { it.startsWith(PRIVATE_PROFILE_PREFIX) }) {
+            for (stale in store.allProfileNames.filter { it.startsWith(PRIVATE_PROFILE_PREFIX) || OwnProfiles.isForgotten(it, keptProfiles()) }) {
                 runCatching { store.deleteProfile(stale) }
             }
         }
     }
+
+    var keptProfiles: () -> Set<String>? = { null }
 
     internal fun isOnline(): Boolean = appContext.reachesInternet()
 
@@ -574,18 +585,7 @@ class DevelopmentWebViewEngine(
         privateJar = null
         onPrivateBrowsingEnded?.invoke()
         if (name == null || !multiProfileFeature) return
-        clearPrivateProfile(name)
-    }
-
-    @SuppressLint("RequiresFeature")
-    private fun clearPrivateProfile(name: String) {
-        val profile = runCatching { ProfileStore.getInstance().getProfile(name) }.getOrNull() ?: return
-        runCatching { profile.cookieManager.removeAllCookies { profile.cookieManager.flush() } }
-        runCatching { profile.webStorage.deleteAllData() }
-        runCatching { profile.geolocationPermissions.clearAll() }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
-            runCatching { WebStorageCompat.deleteBrowsingData(profile.webStorage) {} }
-        }
+        OwnProfiles.eraseWebsiteData(name)
     }
 
     companion object {

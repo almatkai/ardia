@@ -6,6 +6,7 @@ pub enum PageKind {
     History,
     Bookmarks,
     Downloads,
+    Archive,
     #[cfg(any(debug_assertions, feature = "preview"))]
     Components,
     Plugin,
@@ -18,6 +19,7 @@ impl PageKind {
             PageKind::History => Icon::History,
             PageKind::Bookmarks => Icon::Bookmark,
             PageKind::Downloads => Icon::ArrowDownCircle,
+            PageKind::Archive => Icon::Archivebox,
             #[cfg(any(debug_assertions, feature = "preview"))]
             PageKind::Components => Icon::Grid,
             PageKind::Plugin => Icon::Puzzle,
@@ -38,6 +40,7 @@ pub(super) fn page_icon(url: &str) -> Option<Icon> {
         "history" => PageKind::History.icon(),
         "bookmarks" => PageKind::Bookmarks.icon(),
         "downloads" => PageKind::Downloads.icon(),
+        "archive" => PageKind::Archive.icon(),
         "plugin" => PageKind::Plugin.icon(),
         #[cfg(any(debug_assertions, feature = "preview"))]
         "design-system" => PageKind::Components.icon(),

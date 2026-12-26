@@ -352,6 +352,10 @@ class TabSwipeController(private val scope: CoroutineScope) {
         }
     }
 
+    fun cover(tab: Tab) {
+        settlingTab = tab
+    }
+
     fun yieldToSelection(selectedId: String?) {
         currentTabId = selectedId
         if (settlingTab?.id == selectedId) return

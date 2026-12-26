@@ -33,6 +33,7 @@ const PRIVATE_WINDOW_OFF: &[&str] = &[
     "toggleAdaptiveDarkModeForSite",
     "newEasel",
     "showEasels",
+    "showArchive",
 ];
 
 const SPLIT_PANE_MOVES: &[(&str, PaneDirection)] = &[

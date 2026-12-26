@@ -4,7 +4,7 @@
     const rel = (l.getAttribute('rel') || '').toLowerCase();
     const size = parseInt((l.getAttribute('sizes') || '').split('x')[0], 10) || (rel.includes('apple') ? 180 : 16);
     const svg = (l.getAttribute('type') || '').includes('svg') || l.href.endsWith('.svg');
-    return { href: l.href, score: svg ? 0 : Math.abs(96 - size) };
+    return { href: l.href, score: svg ? 1000 : Math.abs(96 - size) };
   }).sort((a, b) => a.score - b.score);
   const resolve = (value) => {
     if (!value || !document.documentElement) return null;

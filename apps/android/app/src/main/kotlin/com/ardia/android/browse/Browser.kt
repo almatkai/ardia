@@ -5,6 +5,9 @@ import android.content.Context
 import android.graphics.Color
 import android.util.Log
 import com.ardia.android.core.CoreStore
+import com.ardia.android.spaces.BarProfile
+import com.ardia.android.spaces.BarSpace
+import com.ardia.android.spaces.SpaceKeeper
 import com.ardia.android.filtering.AndroidBlocking
 import com.ardia.android.media.NowPlaying
 import com.ardia.android.media.carryEngineMediaSettings
@@ -35,7 +38,6 @@ import com.ardia.mobile.Tab
 import com.ardia.mobile.TabAction
 import com.ardia.mobile.TabOrigin
 import com.ardia.mobile.TabPatch
-import com.ardia.mobile.TabSpaces
 import com.ardia.mobile.TabsSnapshot
 import com.ardia.mobile.Transition
 import com.ardia.mobile.UrlSource
@@ -123,6 +125,8 @@ class Browser(
     val nowPlaying: NowPlaying = NowPlaying(engine, scope, ::showTab)
 
     val airTraffic: AirTrafficStore = AirTrafficStore.live(context)
+
+    val spaces: SpaceKeeper = SpaceKeeper.live(context, store)
 
     private val barCollapsedState = MutableStateFlow(false)
     val barCollapsed: StateFlow<Boolean> = barCollapsedState.asStateFlow()
@@ -256,6 +260,8 @@ class Browser(
                 if (!LinkPeek.keepsOpen(peek.sourceTabId, snapshot.selectedId, ids, surface == Surface.Browsing)) endPeek(lingers = false)
             }
         }
+        engine.keptProfiles = spaces::keptWebProfiles
+        spaces.start()
         val selected = store.snapshot.value.selected()
         if (selected != null) {
             incognitoState.value = selected.isPrivate
@@ -299,7 +305,7 @@ class Browser(
             watch(page)
             return page
         }
-        val page = engine.open(tab.id, PageSetup(url = tab.url, title = tab.title, isPrivate = tab.isPrivate, savedState = saved, firstVisit = VisitKind.Restored))
+        val page = engine.open(tab.id, PageSetup(url = tab.url, title = tab.title, isPrivate = tab.isPrivate, savedState = saved, firstVisit = VisitKind.Restored, profile = webProfile(tab)))
         watch(page)
         return page
     }
@@ -477,7 +483,7 @@ class Browser(
             isPrivate = isPrivate,
             after = insertAfter,
             selecting = select,
-            spaceId = spaceId.takeUnless { isPrivate },
+            spaceId = (spaceId ?: spaces.current.id).takeUnless { isPrivate },
             received = null,
             pinnedKey = null,
         )
@@ -486,9 +492,9 @@ class Browser(
         NativeTelemetry.countPublic(Counted.TabsOpened, opened.isPrivate)
         val kind = if (origin == TabOrigin.LINK) VisitKind.Link else VisitKind.Typed
         val setup = if (savedState == null) {
-            PageSetup.fresh(url, kind, isPrivate = opened.isPrivate)
+            PageSetup.fresh(url, kind, isPrivate = opened.isPrivate).copy(profile = webProfile(opened))
         } else {
-            PageSetup(url = url, title = title.orEmpty(), isPrivate = opened.isPrivate, savedState = savedState, firstVisit = kind)
+            PageSetup(url = url, title = title.orEmpty(), isPrivate = opened.isPrivate, savedState = savedState, firstVisit = kind, profile = webProfile(opened))
         }
         val page = engine.open(opened.id, setup)
         watch(page)
@@ -499,18 +505,47 @@ class Browser(
 
     fun openFromApp(url: String) {
         val route = airTraffic.route(url)
-        val spaceId = (route as? AirTrafficRoute.Space)?.spaceId?.takeIf(::enterSpace)
+        val spaceId = (route as? AirTrafficRoute.Space)?.spaceId?.takeIf(spaces::enter)
         val id = openTab(url, TabOrigin.SHARE, isPrivate = route == AirTrafficRoute.Incognito, spaceId = spaceId)
         openedFromApp = id
     }
 
-    private fun enterSpace(id: String): Boolean {
-        val spaces = store.spaces.value
-        if (spaces.none { it.id == id }) return false
-        val fallback = spaces.firstOrNull { it.isDefault } ?: spaces.first()
-        runCatching { store.tabs.setSpaces(TabSpaces(current = id, defaultId = fallback.id, known = spaces.map { it.id })) }
-        store.refreshTabs()
-        return true
+    private fun webProfile(tab: Tab): String? = if (tab.isPrivate) null else spaces.webProfileOf(tab.spaceId)
+
+    fun goToSpace(id: String): Tab? {
+        val leaving = shownPageState.value
+        leaving?.let(::capture)
+        if (!spaces.enter(id)) return null
+        incognitoState.value = false
+        frozenSwipeState.value = null
+        val snapshot = store.snapshot.value
+        val next = snapshot.selected()?.takeUnless { it.isPrivate } ?: visibleTabs(false).lastOrNull()
+        if (next != null) showTab(next.id) else showStart()
+        if (leaving != null) scope.launch { saveState(leaving) }
+        return next
+    }
+
+    fun goIncognito(): Tab? {
+        shownPageState.value?.let(::capture)
+        frozenSwipeState.value = null
+        val next = store.snapshot.value.privates.maxByOrNull { it.lastActiveMs }
+        if (next != null) showTab(next.id) else showStart()
+        incognitoState.value = true
+        return next
+    }
+
+    fun deleteProfile(profile: BarProfile) {
+        val leaving = !incognitoState.value && spaces.current.profileId == profile.id
+        val closed = spaces.deleteProfile(profile)
+        closed.forEach { forgetPage(it); pictures.forget(it) }
+        engine.eraseProfile(profile.id)
+        if (leaving) goToSpace(spaces.current.id)
+    }
+
+    fun deleteSpace(space: BarSpace) {
+        val leaving = !incognitoState.value && spaces.current.id == space.id
+        spaces.deleteSpace(space)
+        if (leaving) goToSpace(spaces.current.id)
     }
 
     fun closeTab(id: String) {
@@ -584,6 +619,7 @@ class Browser(
     fun swipeLine(privately: Boolean): List<Tab> {
         val snapshot = store.snapshot.value
         val live = runCatching { store.tabs.deckOrder() }.getOrDefault(snapshot.open + snapshot.privates).filter { it.isPrivate == privately }
+        if (SwipeLine.staysInPlace(store.settingValues.value)) return SwipeLine.inPlace(live, store.groups.value)
         return SwipeLine.frozen(live, frozenSwipeState.value) { it.id }
     }
 
@@ -599,7 +635,7 @@ class Browser(
                 if (tab(id) == null) return@launch
                 val page = engine.open(
                     tab.id,
-                    PageSetup(url = tab.url, title = tab.title, isPrivate = tab.isPrivate, savedState = saved, firstVisit = VisitKind.Restored),
+                    PageSetup(url = tab.url, title = tab.title, isPrivate = tab.isPrivate, savedState = saved, firstVisit = VisitKind.Restored, profile = webProfile(tab)),
                     primed = true,
                 )
                 watch(page)
@@ -798,6 +834,10 @@ class Browser(
         val bytes = page.saveState() ?: return
         val id = page.id
         scope.launch { runCatching { store.tabs.saveState(id, bytes) } }
+    }
+
+    fun pictureShownTab() {
+        shownPageState.value?.let(::capture)
     }
 
     private fun capture(page: Page) {

@@ -1,5 +1,6 @@
 package com.ardia.android.reading
 
+import com.ardia.android.ui.GlassRoom
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,10 +21,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,6 +44,8 @@ import com.ardia.android.ui.Symbol
 import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
 import com.ardia.research.ResearchAnswer
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassButton
 
 @Composable
 fun BrowseForMeScreen(session: BrowseForMe, reading: Reading) {
@@ -56,27 +57,22 @@ fun BrowseForMeScreen(session: BrowseForMe, reading: Reading) {
     if (speaking != null) WatchesTalkToMe(session, speaking)
     val barRoom = if (speaking != null && listenBarShown(session, speaking)) ListenBarLayout.room else 0.dp
     BackHandler { reading.closeResearch() }
-    Box(Modifier.fillMaxSize().background(scheme.surface)) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
-            Row(Modifier.fillMaxWidth().height(Bar.topAppBar).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BarIconButton(ArdiaSymbols.xmark, "Close Browse for Me", reading::closeResearch, tint = scheme.onSurface)
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Symbol(ArdiaSymbols.sparkles, size = 20.dp, tint = scheme.primary)
-                    Text(if (session.isPrivate) "Browse for Me · Incognito" else "Browse for Me", style = MaterialType.titleMedium, color = scheme.onSurface, maxLines = 1)
-                }
-                if (session.isFinished && session.answer.isNotBlank()) {
-                    BarIconButton(ArdiaSymbols.docOnDoc, "Copy Answer", { copyText(context, "Answer", session.shareText()) })
-                    BarIconButton(ArdiaSymbols.squareAndArrowUp, "Share Answer", { shareText(context, session.shareText(), session.query) })
-                }
-            }
+    GlassRoom(
+        title = if (session.isPrivate) "Browse for Me · Incognito" else "Browse for Me",
+        onBack = reading::closeResearch,
+        backLabel = "Close Browse for Me",
+        actions = if (session.isFinished && session.answer.isNotBlank()) ({
+            BarIconButton(ArdiaSymbols.docOnDoc, "Copy Answer", { copyText(context, "Answer", session.shareText()) }, tint = MaterialTheme.colorScheme.onSurface)
+            BarIconButton(ArdiaSymbols.squareAndArrowUp, "Share Answer", { shareText(context, session.shareText(), session.query) }, tint = MaterialTheme.colorScheme.onSurface)
+        }) else null,
+        foot = if (barRoom > 0.dp && speaking != null) ({ ListenBar(session, speaking, Modifier.padding(horizontal = 16.dp)) }) else null,
+    ) { room ->
             Column(
                 Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+                    .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = 24.dp + barRoom),
+                    .padding(room)
+                    .padding(horizontal = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(session.query, modifier = Modifier.semantics { heading() }, style = MaterialType.headlineSmall, color = scheme.onSurface)
@@ -87,36 +83,28 @@ fun BrowseForMeScreen(session: BrowseForMe, reading: Reading) {
                         is BrowseForMe.Phase.Reading -> Working(if (phase.total == 0) "Reading pages…" else "Reading pages · ${phase.done} of ${phase.total}")
                         BrowseForMe.Phase.Writing -> {
                             if (session.answer.isBlank()) Working(if (session.usesCloud) "Writing with ChatGPT…" else "Writing on this phone…") else Answer(session, reading)
-                            TextButton(onClick = session::stopEarly) { Text("Stop") }
+                            GlassTextButton(onClick = session::stopEarly) { Text("Stop") }
                         }
                         BrowseForMe.Phase.Done -> Answer(session, reading)
                         is BrowseForMe.Phase.NeedsChatGPT -> {
                             Text("This phone can’t write answers yet.", style = MaterialType.titleMedium, color = scheme.onSurface)
                             Text(listOfNotNull(phase.note, "Browse for Me writes with Gemini Nano on phones that have it, or with your ChatGPT plan once it’s connected.").joinToString(" "), style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant)
                             ConnectChatGPTButton(session, reading)
-                            FilledTonalButton(onClick = session::retry) { Text("Try Again") }
+                            GlassButton(onClick = session::retry) { Text("Try Again") }
                         }
                         is BrowseForMe.Phase.Failed -> {
                             Text(phase.message, style = MaterialType.bodyLarge, color = scheme.onSurfaceVariant)
-                            FilledTonalButton(onClick = session::retry) { Text("Try Again") }
+                            GlassButton(onClick = session::retry) { Text("Try Again") }
                         }
                     }
                 }
                 if (session.canUseChatGPTOnPrivate) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = session::useChatGPTOnPrivate) { Text("Use ChatGPT") }
+                        GlassTextButton(onClick = session::useChatGPTOnPrivate) { Text("Use ChatGPT") }
                         Text("This search stayed on your phone because it’s Incognito. Use ChatGPT sends the pages’ text and your question to ChatGPT on your plan.", style = MaterialType.bodySmall, color = scheme.onSurfaceVariant)
                     }
                 }
             }
-        }
-        if (speaking != null) {
-            ListenBar(
-                session,
-                speaking,
-                Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars).padding(horizontal = 16.dp).padding(bottom = 8.dp),
-            )
-        }
     }
 }
 
@@ -127,10 +115,10 @@ private fun ConnectChatGPTButton(session: BrowseForMe, reading: Reading) {
     if (state.isConnected) return
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    FilledTonalButton(
+    GlassButton(
         enabled = !state.isSigningIn,
         onClick = {
-            val activity = context.findActivity() ?: return@FilledTonalButton
+            val activity = context.findActivity() ?: return@GlassButton
             reading.connectChatGPT(activity) { connected -> if (connected && !session.isPrivate) session.rewrite() }
         },
     ) { Text(if (state.isSigningIn) "Waiting for ChatGPT…" else "Continue with ChatGPT") }

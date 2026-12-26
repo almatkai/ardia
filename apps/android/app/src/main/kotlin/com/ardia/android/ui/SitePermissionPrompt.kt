@@ -2,9 +2,7 @@ package com.ardia.android.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,6 +13,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.ardia.browser.PageRequest
 import com.ardia.browser.SitePermission
 import com.ardia.phone.SitePermissionGate
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassDialog
 
 internal enum class SitePermissionStep { AndroidFirst, AskingAndroidFirst, AskingSite, AskingAndroidOnAllow }
 
@@ -50,11 +50,11 @@ internal fun SitePermissionPrompt(request: PageRequest, permission: SitePermissi
         runCatching { android.launch(SitePermissionGate.needed(permission)) }.onFailure { request.dismiss() }
     }
     if (step != SitePermissionStep.AskingSite) return
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = request::dismiss,
         title = { Text(title) },
         confirmButton = {
-            TextButton(onClick = {
+            GlassTextButton(onClick = {
                 val turn = SitePermissionFlow.allow(SitePermissionGate.holds(context, permission))
                 step = turn.step
                 when (val answer = turn.answer) {
@@ -63,6 +63,6 @@ internal fun SitePermissionPrompt(request: PageRequest, permission: SitePermissi
                 }
             }) { Text("Allow") }
         },
-        dismissButton = { TextButton(onClick = request::dismiss) { Text("Don’t Allow") } },
+        dismissButton = { GlassTextButton(onClick = request::dismiss) { Text("Don’t Allow") } },
     )
 }

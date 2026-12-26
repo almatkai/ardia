@@ -296,3 +296,8 @@ fn zapped_selectors_reach_every_open_tab_of_the_site() {
             .all(|(_, code)| code.contains("const css = \"\""))
     );
 }
+
+#[test]
+fn the_painter_never_adds_a_shadow_to_text() {
+    assert!(!PAINTER.contains("text-shadow"));
+}

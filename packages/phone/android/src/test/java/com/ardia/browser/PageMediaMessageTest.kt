@@ -148,4 +148,15 @@ class PageMediaMessageTest {
         assertNull(PageMediaMessage.parse(PageMediaScript.PREFIX + """{"type":"answer","token":"abcdef0123","answer":0,"value":1}"""))
         assertEquals(PageMediaMessage.Hello("abcdef0123", null), PageMediaMessage.parse(PageMediaScript.PREFIX + """{"type":"hello","token":"abcdef0123","keepsPlaying":"yes"}"""))
     }
+
+    @Test
+    fun whatThePageSaysAboutItsFullscreenVideoIsHeldInRange() {
+        fun read(fields: String) = (PageMediaMessage.parse(PageMediaScript.PREFIX + """{"type":"media","token":"abcdef0123","state":"playing","duration":90,"isFullscreen":true,$fields}""") as PageMediaMessage.Report).report
+        val honest = read(""""waiting":true,"buffered":40,"captions":2""")
+        assertEquals(listOf(true, 40.0, VideoClock.CAPTIONS_ON), listOf(honest.waiting, honest.buffered, honest.captions))
+        val hostile = read(""""waiting":"yes","buffered":1e300,"captions":99""")
+        assertEquals(listOf(false, 90.0, VideoClock.CAPTIONS_ON), listOf(hostile.waiting, hostile.buffered, hostile.captions))
+        val broken = read(""""waiting":1,"buffered":-5,"captions":"all"""")
+        assertEquals(listOf(false, 0.0, VideoClock.CAPTIONS_NONE), listOf(broken.waiting, broken.buffered, broken.captions))
+    }
 }

@@ -236,6 +236,7 @@ pub enum HostCommand {
     ShowDevToolsPanel(TabId, DevToolsPanel),
     EnterPip(TabId),
     ToggleMediaPip(TabId),
+    ToggleMediaLike(TabId),
     Media(TabId, crate::media::session::MediaAction),
     DismissPlayer(TabId),
     ShareTab(TabId),
@@ -478,6 +479,10 @@ pub trait UiHost: Send + Sync + 'static {
 
     fn media_pip_open(&self, _tab_id: &TabId) -> bool {
         false
+    }
+
+    fn media_liked(&self, _tab_id: &TabId) -> Option<bool> {
+        None
     }
 
     fn display_request(&self, _tab_id: &TabId) -> Option<crate::media::share::DisplayRequest> {
@@ -831,6 +836,12 @@ pub trait UiHost: Send + Sync + 'static {
     fn theme_photo_path(&self, _file: &str) -> Option<std::path::PathBuf> {
         None
     }
+
+    fn tab_archive(&self) -> Arc<ardia_state::tab_archive::TabArchive> {
+        Arc::default()
+    }
+
+    fn forget_archived(&self, _tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {}
 
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         Arc::default()

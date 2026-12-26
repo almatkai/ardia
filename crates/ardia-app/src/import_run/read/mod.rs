@@ -174,6 +174,9 @@ pub(super) fn read_arc_extras(
             },
         );
     }
+    if wants(plan, "boosts") {
+        read.arc_boosts = Some(crate::import_readers::arc_boosts::load(&folder));
+    }
     if wants(plan, "archive") {
         let file = folder.join(arc_extras::ARCHIVE_FILE);
         let data = arc_sidebar::bounded_read(&file, &folder, arc_extras::ARCHIVE_BYTES);

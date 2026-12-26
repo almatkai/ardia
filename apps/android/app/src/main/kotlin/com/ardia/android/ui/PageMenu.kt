@@ -1,5 +1,7 @@
 package com.ardia.android.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.ardia.android.glass.glassPlate
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -32,16 +34,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -81,6 +77,12 @@ import com.ardia.design.Corners
 import com.ardia.design.LocalReduceMotion
 import com.ardia.mobile.Tab
 import kotlinx.coroutines.launch
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassSwitch
+import com.ardia.android.glass.GlassSheet
+import com.ardia.android.glass.GlassField
+import com.ardia.android.glass.GlassDialog
+import com.ardia.android.glass.GlassButton
 
 fun copyLink(context: Context, url: String, isPrivate: Boolean = false) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
@@ -102,23 +104,18 @@ fun shareLink(context: Context, url: String, title: String?) {
     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val reduceMotion = LocalReduceMotion.current
-    val scope = rememberCoroutineScope()
     val state = page?.state?.collectAsState()?.value ?: PageState(url = tab.url, title = tab.title)
     val url = state.url ?: tab.url
     val sendTargets = rememberSendToDeviceTargets(browser, tab, url)
     val readingMenu = rememberReadingMenuState(browser.reading, page)
     val dismiss: (() -> Unit) -> Unit = { then ->
-        scope.launch { sheet.hide() }.invokeOnCompletion {
-            browser.closePageMenu()
-            then()
-        }
+        browser.closePageMenu()
+        then()
     }
     var feedback by remember { mutableStateOf<String?>(null) }
     var pane by remember { mutableStateOf(PageMenuPane.Main) }
@@ -127,12 +124,8 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
     val readingList = rememberReadingList(browser, url, state.title.ifBlank { tab.title }, tab.isPrivate)
     val (hiddenHost, hiddenCount) = rememberHiddenCount(browser, url)
     val translate = { dismiss { TranslationConsent.translate(context, page, url, tab.isPrivate) } }
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = browser::closePageMenu,
-        sheetState = sheet,
-        modifier = Modifier.statusBarsPadding(),
-        containerColor = scheme.surfaceContainerLow,
-        dragHandle = null,
     ) {
         BackHandler(enabled = pane == PageMenuPane.Site) { pane = PageMenuPane.Main }
         AnimatedContent(targetState = pane, transitionSpec = { paneTransition(targetState == PageMenuPane.Site, reduceMotion) }, label = "page-menu-pane") { shown ->
@@ -146,23 +139,9 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .semantics {
-                            if (sheet.currentValue == SheetValue.PartiallyExpanded) {
-                                expand("Expand") {
-                                    scope.launch { sheet.expand() }
-                                    true
-                                }
-                            } else if (sheet.currentValue == SheetValue.Expanded && sheet.hasPartiallyExpandedState) {
-                                collapse("Collapse") {
-                                    scope.launch { sheet.partialExpand() }
-                                    true
-                                }
-                            }
-                        }
-                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
-                        .height(Bar.field)
-                        .clip(CircleShape)
-                        .background(scheme.surfaceContainerHigh)
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)
+                        .height(Bar.touchTarget)
+                        .glassPlate(Corners.pill, scheme.surfaceContainerHigh)
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -277,17 +256,17 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
         }
     }
     if (askingTranslate) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { askingTranslate = false },
             title = { Text(PageMenuWords.TRANSLATE_ASK) },
             text = { Text(PageMenuWords.TRANSLATE_WHY) },
             confirmButton = {
-                TextButton(onClick = {
+                GlassTextButton(onClick = {
                     askingTranslate = false
                     translate()
                 }) { Text(PageMenuWords.TRANSLATE_CONFIRM) }
             },
-            dismissButton = { TextButton(onClick = { askingTranslate = false }) { Text(PageMenuWords.CANCEL) } },
+            dismissButton = { GlassTextButton(onClick = { askingTranslate = false }) { Text(PageMenuWords.CANCEL) } },
         )
     }
 }
@@ -303,7 +282,7 @@ private fun paneTransition(forward: Boolean, reduceMotion: Boolean): ContentTran
 
 @Composable
 internal fun TonalAction(vector: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, modifier = modifier.heightIn(min = 72.dp), shape = Corners.card) {
+    GlassButton(onClick = onClick, modifier = modifier.heightIn(min = 72.dp), shape = Corners.card, contentPadding = PaddingValues(8.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Symbol(vector, size = 22.dp)
             Text(label, style = MaterialType.labelMedium, maxLines = 1)
@@ -323,21 +302,16 @@ fun MenuGroup(content: MenuGroupScope.() -> Unit) {
     val items = MenuGroupScope().apply(content).items
     if (items.isEmpty()) return
     val fill = MaterialTheme.colorScheme.surfaceContainerHighest
+    val line = MaterialTheme.colorScheme.outlineVariant
     Column(
         Modifier
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .fillMaxWidth()
+            .glassPlate(Corners.card, fill),
     ) {
         items.forEachIndexed { index, row ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(segmentShape(index, items.size))
-                    .background(fill),
-            ) {
-                row()
-            }
+            if (index > 0) Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(1.dp).background(line))
+            row()
         }
     }
 }
@@ -371,7 +345,7 @@ internal fun MenuSwitchRow(vector: ImageVector, title: String, on: Boolean, onCh
     ) {
         Symbol(vector, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(title, modifier = Modifier.weight(1f), style = MaterialType.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        Switch(checked = on, onCheckedChange = onChange)
+        GlassSwitch(checked = on, onCheckedChange = onChange)
     }
 }
 
@@ -385,12 +359,11 @@ internal fun ZoomRow(zoom: Double, onOut: () -> Unit, onIn: () -> Unit, onReset:
         Symbol(ArdiaSymbols.textformatSize, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Zoom", modifier = Modifier.weight(1f).padding(start = 8.dp), style = MaterialType.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         BarIconButton(ArdiaSymbols.textformatSizeSmaller, "Zoom Out", onOut, enabled = PageZoom.previous(zoom) != null)
-        TextButton(onClick = onReset) { Text("${(zoom * 100).toInt()}%", style = MaterialType.labelLarge) }
+        GlassTextButton(onClick = onReset) { Text("${(zoom * 100).toInt()}%", style = MaterialType.labelLarge) }
         BarIconButton(ArdiaSymbols.textformatSizeLarger, "Zoom In", onIn, enabled = PageZoom.next(zoom) != null)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LinkMenuSheet(browser: Browser, menu: LinkMenu) {
     val context = LocalContext.current
@@ -402,7 +375,7 @@ fun LinkMenuSheet(browser: Browser, menu: LinkMenu) {
     }
     val privately = menu.isPrivate
     val peekable = LinkPeek.peekableLink(target, menu.inPeek)
-    ModalBottomSheet(onDismissRequest = browser::dismissLinkMenu, containerColor = scheme.surfaceContainerLow) {
+    GlassSheet(onDismissRequest = browser::dismissLinkMenu) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
                 (target as? PressTarget.Link)?.text?.takeIf { it.isNotBlank() } ?: link ?: target.url,
@@ -455,57 +428,57 @@ fun PageRequestDialog(request: PageRequest, onChooseFiles: (PageRequest) -> Unit
     val context = LocalContext.current
     val title = remember(request.id) { runCatching { request.title(context) }.getOrDefault(request.host) }
     when (val kind = request.kind) {
-        is PageRequest.Kind.Alert -> AlertDialog(
+        is PageRequest.Kind.Alert -> GlassDialog(
             onDismissRequest = request::dismiss,
             title = { Text(title) },
             text = { Text(kind.message) },
-            confirmButton = { TextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("OK") } },
+            confirmButton = { GlassTextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("OK") } },
         )
-        is PageRequest.Kind.Confirm -> AlertDialog(
+        is PageRequest.Kind.Confirm -> GlassDialog(
             onDismissRequest = request::dismiss,
             title = { Text(title) },
             text = { Text(kind.message) },
-            confirmButton = { TextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = request::dismiss) { Text("Cancel") } },
+            confirmButton = { GlassTextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("OK") } },
+            dismissButton = { GlassTextButton(onClick = request::dismiss) { Text("Cancel") } },
         )
         is PageRequest.Kind.Prompt -> {
             var text by remember(request.id) { mutableStateOf(kind.defaultText) }
-            AlertDialog(
+            GlassDialog(
                 onDismissRequest = request::dismiss,
                 title = { Text(title) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (kind.message.isNotBlank()) Text(kind.message)
-                        OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true)
+                        GlassField(value = text, onValueChange = { text = it }, singleLine = true)
                     }
                 },
-                confirmButton = { TextButton(onClick = { request.answer(PageRequest.Answer.Text(text)) }) { Text("OK") } },
-                dismissButton = { TextButton(onClick = request::dismiss) { Text("Cancel") } },
+                confirmButton = { GlassTextButton(onClick = { request.answer(PageRequest.Answer.Text(text)) }) { Text("OK") } },
+                dismissButton = { GlassTextButton(onClick = request::dismiss) { Text("Cancel") } },
             )
         }
         is PageRequest.Kind.HttpAuthentication -> {
             var user by remember(request.id) { mutableStateOf("") }
             var password by remember(request.id) { mutableStateOf("") }
-            AlertDialog(
+            GlassDialog(
                 onDismissRequest = request::dismiss,
                 title = { Text(title) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         runCatching { request.message(context) }.getOrNull()?.let { Text(it) }
-                        OutlinedTextField(value = user, onValueChange = { user = it }, singleLine = true, label = { Text("Username") })
-                        OutlinedTextField(value = password, onValueChange = { password = it }, singleLine = true, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation())
+                        GlassField(value = user, onValueChange = { user = it }, singleLine = true, label = { Text("Username") })
+                        GlassField(value = password, onValueChange = { password = it }, singleLine = true, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation())
                     }
                 },
-                confirmButton = { TextButton(onClick = { request.answer(PageRequest.Answer.Credential(user, password)) }) { Text("Sign In") } },
-                dismissButton = { TextButton(onClick = request::dismiss) { Text("Cancel") } },
+                confirmButton = { GlassTextButton(onClick = { request.answer(PageRequest.Answer.Credential(user, password)) }) { Text("Sign In") } },
+                dismissButton = { GlassTextButton(onClick = request::dismiss) { Text("Cancel") } },
             )
         }
         is PageRequest.Kind.Permission -> key(request.id) { SitePermissionPrompt(request, kind.permission, title) }
-        is PageRequest.Kind.OpenExternal -> AlertDialog(
+        is PageRequest.Kind.OpenExternal -> GlassDialog(
             onDismissRequest = request::dismiss,
             title = { Text(title) },
-            confirmButton = { TextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("Open") } },
-            dismissButton = { TextButton(onClick = request::dismiss) { Text("Cancel") } },
+            confirmButton = { GlassTextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("Open") } },
+            dismissButton = { GlassTextButton(onClick = request::dismiss) { Text("Cancel") } },
         )
         is PageRequest.Kind.FileChooser -> androidx.compose.runtime.LaunchedEffect(request.id) { onChooseFiles(request) }
     }

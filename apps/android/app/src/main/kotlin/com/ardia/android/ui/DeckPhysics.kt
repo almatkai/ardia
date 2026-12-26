@@ -21,7 +21,9 @@ fun Modifier.layoutWidth(width: () -> Float): Modifier = layout { measurable, co
 object DeckPhysics {
     const val PROJECTION = 0.48f
     const val MAX_CARDS = 8f
-    const val MOUNT_REACH = 9
+    private const val LIFT_SHARE = 0.22f
+    private const val LIFT_FLICK = 700f
+    private const val LIFT_AGAINST = 200f
     const val EDGE_EXPONENT = 0.7f
     const val EDGE_SHARE = 0.35f
     const val REDUCED_SETTLE_MILLIS = 150
@@ -49,7 +51,11 @@ object DeckPhysics {
     fun settleVelocity(velocity: Float, spacing: Float, remaining: Float): Float =
         BrowserMotion.landingVelocity(-velocity / max(spacing, 1f), remaining, settleSpring.stiffness)
 
-    fun mounted(relative: Float, leading: Float, width: Float): Boolean = relative > -MOUNT_REACH && leading < width
+    fun liftCloses(lift: Float, velocity: Float, cardHeight: Float): Boolean = when {
+        lift >= 0f || velocity > LIFT_AGAINST -> false
+        velocity < -LIFT_FLICK -> true
+        else -> -lift > cardHeight * LIFT_SHARE
+    }
 
     fun settleSpec(reduceMotion: Boolean): AnimationSpec<Float> =
         if (reduceMotion) tween(REDUCED_SETTLE_MILLIS, easing = SwiftEasing.easeOut) else settleSpring.spec(visibilityThreshold = 0.0005f)

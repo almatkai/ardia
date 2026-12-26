@@ -1,5 +1,8 @@
 package com.ardia.android.ui
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.itemsIndexed
 import android.content.Intent
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
@@ -33,13 +36,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -85,6 +85,9 @@ import java.util.Date
 import java.util.TimeZone
 import com.ardia.design.Corners
 import com.ardia.design.Radius
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassDialog
+import com.ardia.android.glass.GlassButton
 
 private val sectionNames = mapOf(
     LibrarySection.History to "History",
@@ -131,63 +134,69 @@ fun LibraryScreen(browser: Browser, section: LibrarySection) {
         confirmDeleteAll = false
         browser.openLibrary(next)
     }
-    LibraryLayout(section, pick) { rail ->
-        if (searching) {
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { focus.requestFocus() }
-            Row(Modifier.fillMaxWidth().height(Bar.topAppBar).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BarIconButton(ArdiaSymbols.arrowRight, "Close Search", { searching = false; query = "" }, flipped = true, tint = scheme.onSurface)
-                Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text("Search ${sectionNames.getValue(section)}", style = MaterialType.bodyLarge, color = scheme.onSurfaceVariant)
-                    BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialType.bodyLarge.copy(color = scheme.onSurface), cursorBrush = SolidColor(scheme.primary), modifier = Modifier.fillMaxWidth().focusRequester(focus))
+    val folder = folders.lastOrNull()?.takeIf { section == LibrarySection.Bookmarks }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val rail = useLibraryRail(maxWidth, maxHeight)
+        GlassRoom(
+            title = folder?.let { it.title.ifBlank { "Untitled Folder" } } ?: sectionNames.getValue(section),
+            onBack = {
+                when {
+                    searching -> {
+                        searching = false
+                        query = ""
+                    }
+                    folder != null -> folders = folders.dropLast(1)
+                    else -> browser.closeLibrary()
                 }
-                if (query.isNotEmpty()) BarIconButton(ArdiaSymbols.xmark, "Clear Text", { query = "" })
-            }
-        } else {
-            val title = if (section == LibrarySection.Bookmarks && folders.isNotEmpty()) folders.last().title.ifBlank { "Untitled Folder" } else sectionNames.getValue(section)
-            Row(Modifier.fillMaxWidth().height(Bar.topAppBar).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BarIconButton(ArdiaSymbols.arrowRight, if (folders.isNotEmpty()) "Back" else "Close Library", {
-                    if (section == LibrarySection.Bookmarks && folders.isNotEmpty()) folders = folders.dropLast(1) else browser.closeLibrary()
-                }, flipped = true, tint = scheme.onSurface)
-                Text(title, modifier = Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialType.titleLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (section != LibrarySection.Downloads) BarIconButton(ArdiaSymbols.magnifyingglass, "Search", { searching = true })
-                if (section == LibrarySection.Downloads) {
-                    Box {
-                        var menu by remember { mutableStateOf(false) }
-                        BarIconButton(ArdiaSymbols.ellipsis, "More", { menu = true })
-                        ExpressiveMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            menuItem(text = { Text("Delete All", color = scheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.trash, tint = scheme.error) }, onClick = { menu = false; confirmDeleteAll = true })
+            },
+            backLabel = if (searching) "Close Search" else if (folder != null) "Back" else "Close Library",
+            actions = { LibraryAction(section, onSearch = { searching = true }, onDeleteAll = { confirmDeleteAll = true }) },
+            search = if (searching) ({ GlassSearch(query, { query = it }, "Search ${sectionNames.getValue(section)}", onClose = { searching = false }) }) else null,
+            foot = if (rail) null else ({ GlassTabs(librarySections, section, onPick = pick) }),
+        ) { room ->
+            Row(Modifier.fillMaxSize()) {
+                if (rail) Box(Modifier.padding(top = room.calculateTopPadding())) { LibraryRail(section, pick) }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.widthIn(max = RoomSize.wide).fillMaxSize()) {
+                        when (section) {
+                            LibrarySection.History -> HistoryList(browser, query)
+                            LibrarySection.Bookmarks -> BookmarkList(browser, query, folders.lastOrNull()) { folders = folders + it }
+                            LibrarySection.ReadingList -> ReadingListPane(browser, query)
+                            LibrarySection.Downloads -> DownloadList(browser, confirmDeleteAll) { confirmDeleteAll = false }
                         }
                     }
                 }
             }
         }
-        if (!rail) LibraryTabs(section, pick)
-        Box(Modifier.weight(1f)) {
-            when (section) {
-                LibrarySection.History -> HistoryList(browser, query)
-                LibrarySection.Bookmarks -> BookmarkList(browser, query, folders.lastOrNull()) { folders = folders + it }
-                LibrarySection.ReadingList -> ReadingListPane(browser, query)
-                LibrarySection.Downloads -> DownloadList(browser, confirmDeleteAll) { confirmDeleteAll = false }
-            }
-        }
+    }
+}
+
+private val librarySections = LibrarySection.entries.map { Triple(it, if (it == LibrarySection.ReadingList) "Reading" else sectionNames.getValue(it), librarySymbol(it)) }
+
+private fun librarySymbol(section: LibrarySection): ImageVector = when (section) {
+    LibrarySection.History -> ArdiaSymbols.clockArrowCirclepath
+    LibrarySection.Bookmarks -> ArdiaSymbols.star
+    LibrarySection.ReadingList -> ArdiaSymbols.eyeglasses
+    LibrarySection.Downloads -> ArdiaSymbols.arrowDownCircleFill
+}
+
+@Composable
+private fun LibraryAction(section: LibrarySection, onSearch: () -> Unit, onDeleteAll: () -> Unit) {
+    if (section != LibrarySection.Downloads) {
+        BarIconButton(ArdiaSymbols.magnifyingglass, "Search", onSearch, tint = MaterialTheme.colorScheme.onSurface)
+    } else {
+        MoreMenu("Delete All", onDeleteAll)
     }
 }
 
 @Composable
-private fun LibraryLayout(
-    section: LibrarySection,
-    pick: (LibrarySection) -> Unit,
-    content: @Composable ColumnScope.(Boolean) -> Unit,
-) {
+private fun MoreMenu(danger: String, onDanger: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    BoxWithConstraints(Modifier.fillMaxSize().background(scheme.surface).windowInsetsPadding(WindowInsets.statusBars)) {
-        val rail = useLibraryRail(maxWidth, maxHeight)
-        Row(Modifier.fillMaxSize()) {
-            if (rail) LibraryRail(section, pick)
-            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) { content(rail) }
-            }
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        BarIconButton(ArdiaSymbols.ellipsis, "More", { menu = true }, tint = scheme.onSurface)
+        ExpressiveMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            menuItem(text = { Text(danger, color = scheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.trash, tint = scheme.error) }, onClick = { menu = false; onDanger() })
         }
     }
 }
@@ -195,20 +204,31 @@ private fun LibraryLayout(
 internal fun useLibraryRail(width: Dp, height: Dp) =
     width >= 840.dp && height >= 480.dp
 
+internal fun <T> segmentsOf(rows: List<T>, breaks: (T) -> Boolean): List<Pair<Int, Int>> {
+    val places = ArrayList<Pair<Int, Int>>(rows.size)
+    var start = 0
+    while (start < rows.size) {
+        if (breaks(rows[start])) {
+            places += 0 to 1
+            start++
+            continue
+        }
+        var end = start
+        while (end < rows.size && !breaks(rows[end])) end++
+        for (at in start until end) places += at - start to end - start
+        start = end
+    }
+    return places
+}
+
 @Composable
 private fun LibraryRail(section: LibrarySection, pick: (LibrarySection) -> Unit) {
-    NavigationRail {
+    NavigationRail(containerColor = Color.Transparent) {
         LibrarySection.entries.forEach { item ->
-            val icon = when (item) {
-                LibrarySection.History -> ArdiaSymbols.clockArrowCirclepath
-                LibrarySection.Bookmarks -> ArdiaSymbols.star
-                LibrarySection.ReadingList -> ArdiaSymbols.eyeglasses
-                LibrarySection.Downloads -> ArdiaSymbols.arrowDownCircleFill
-            }
             NavigationRailItem(
                 selected = section == item,
                 onClick = { pick(item) },
-                icon = { Symbol(icon) },
+                icon = { Symbol(librarySymbol(item)) },
                 label = { Text(sectionNames.getValue(item)) },
             )
         }
@@ -216,30 +236,10 @@ private fun LibraryRail(section: LibrarySection, pick: (LibrarySection) -> Unit)
 }
 
 @Composable
-private fun LibraryTabs(section: LibrarySection, onPick: (LibrarySection) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Column {
-        Row(Modifier.fillMaxWidth().height(48.dp)) {
-            LibrarySection.entries.forEach { item ->
-                val active = item == section
-                Box(
-                    Modifier.weight(1f).fillMaxSize().combinedClickableCompat(onClick = { onPick(item) }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(sectionNames.getValue(item), style = MaterialType.titleSmall, color = if (active) scheme.primary else scheme.onSurfaceVariant)
-                    if (active) Box(Modifier.align(Alignment.BottomCenter).width(48.dp).height(3.dp).clip(Corners.top(Radius.control)).background(scheme.primary))
-                }
-            }
-        }
-        HorizontalDivider(color = scheme.outlineVariant)
-    }
-}
-
-@Composable
 fun SectionHeader(title: String) {
     Text(
         title,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 20.dp, bottom = 8.dp),
         style = MaterialType.titleSmall,
         color = MaterialTheme.colorScheme.primary,
     )
@@ -359,7 +359,7 @@ private fun LoadFailedRow(message: String, onRetry: () -> Unit) {
     ) {
         Symbol(ArdiaSymbols.exclamationmarkTriangleFill, size = 18.dp, tint = scheme.onSurfaceVariant)
         Text(message, modifier = Modifier.weight(1f), style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant)
-        TextButton(onClick = onRetry) { Text("Try Again") }
+        GlassTextButton(onClick = onRetry) { Text("Try Again") }
     }
 }
 
@@ -408,17 +408,17 @@ private fun HistoryList(browser: Browser, query: String) {
     }
     if (days.isEmpty()) {
         when {
-            failed -> EmptyState(ArdiaSymbols.exclamationmarkTriangleFill, "Couldn’t Load History", action = { FilledTonalButton(onClick = retry) { Text("Try Again") } })
+            failed -> EmptyState(ArdiaSymbols.exclamationmarkTriangleFill, "Couldn’t Load History", action = { GlassButton(onClick = retry) { Text("Try Again") } })
             done -> EmptyState(ArdiaSymbols.clockArrowCirclepath, if (query.isBlank()) "No History" else "No Results", if (query.isBlank()) "Pages you visit show up here." else "Nothing matches “${query.trim()}”.")
         }
         return
     }
-    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+    LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = LocalRoomPadding.current) {
         days.forEach { day ->
             item(key = "day-${day.dayStartMs}") { SectionHeader(dayTitle(day.dayStartMs)) }
-            items(day.entries, key = { it.key }) { entry ->
+            itemsIndexed(day.entries, key = { _, entry -> entry.key }) { index, entry ->
                 val isSynced = entry is HistoryEntry.Synced
-                Box {
+                Box(Modifier.glassSegment(index, day.entries.size)) {
                     ListItemRow(
                         leading = { Favicon(null, entry.url, 24.dp) },
                         headline = entry.title.ifBlank { entry.url },
@@ -527,15 +527,16 @@ private fun BookmarkList(browser: Browser, query: String, folder: BookmarkFolder
     if (rows.isEmpty()) {
         when {
             waiting -> Unit
-            loadFailed -> EmptyState(ArdiaSymbols.exclamationmarkTriangleFill, "Couldn’t Load Bookmarks", action = { FilledTonalButton(onClick = retry) { Text("Try Again") } })
+            loadFailed -> EmptyState(ArdiaSymbols.exclamationmarkTriangleFill, "Couldn’t Load Bookmarks", action = { GlassButton(onClick = retry) { Text("Try Again") } })
             else -> EmptyState(ArdiaSymbols.star, if (query.isNotBlank()) "No Results" else if (folder != null) "Empty Folder" else "No Bookmarks", if (query.isBlank() && folder == null) "Pages you bookmark show up here." else null)
         }
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-        items(rows, key = { it.key }) { row ->
-            when (row) {
-                is BookmarkRow.Header -> SectionHeader(row.title)
+    val segments = remember(rows) { segmentsOf(rows) { it is BookmarkRow.Header } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = LocalRoomPadding.current) {
+        itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
+            if (row is BookmarkRow.Header) SectionHeader(row.title) else Box(Modifier.glassSegment(segments[index].first, segments[index].second)) { when (row) {
+                is BookmarkRow.Header -> Unit
                 is BookmarkRow.SyncedItem -> {
                     val item = row.item
                     val url = item.url
@@ -584,7 +585,7 @@ private fun BookmarkList(browser: Browser, query: String, folder: BookmarkFolder
                         )
                     }
                 }
-            }
+            } }
         }
         if (loadFailed) item(key = "bookmarks-failed") { LoadFailedRow("Couldn’t load bookmarks on this phone.", retry) }
     }
@@ -602,18 +603,18 @@ private fun DownloadList(browser: Browser, confirmDeleteAll: Boolean, onConfirme
         records = runCatching { browser.store.downloads.list(500u) }.getOrDefault(emptyList())
     }
     if (confirmDeleteAll) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = onConfirmed,
             title = { Text("Delete All Downloads?") },
             text = { Text("They’re removed from this list. Files stay in your Downloads folder.") },
             confirmButton = {
-                TextButton(onClick = {
+                GlassTextButton(onClick = {
                     onConfirmed()
                     val ids = records.orEmpty().map { it.id }
                     scope.launch { runCatching { browser.store.downloads.remove(ids) } }
-                }) { Text("Delete All", color = scheme.error) }
+                }, danger = true) { Text("Delete All") }
             },
-            dismissButton = { TextButton(onClick = onConfirmed) { Text("Cancel") } },
+            dismissButton = { GlassTextButton(onClick = onConfirmed) { Text("Cancel") } },
         )
     }
     val finished = records.orEmpty().filter { it.state != DownloadState.RUNNING }
@@ -621,7 +622,7 @@ private fun DownloadList(browser: Browser, confirmDeleteAll: Boolean, onConfirme
         EmptyState(ArdiaSymbols.arrowDownCircleFill, "No Downloads", "Files you download show up here.")
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = LocalRoomPadding.current) {
         if (running.isNotEmpty()) {
             item(key = "running") { SectionHeader("In Progress") }
             items(running, key = { "running-${it.id}" }) { progress ->
@@ -647,7 +648,7 @@ private fun DownloadList(browser: Browser, confirmDeleteAll: Boolean, onConfirme
                     onClick = { },
                     onLongClick = { scope.launch { runCatching { browser.store.downloads.remove(listOf(record.id)) } } },
                     trailingContent = {
-                        FilledTonalButton(onClick = {
+                        GlassButton(onClick = {
                             browser.openTab(record.sourceUrl, TabOrigin.TYPED, isPrivate = false, select = false)
                             scope.launch { runCatching { browser.store.downloads.remove(listOf(record.id)) } }
                         }) { Text("Retry") }
@@ -657,8 +658,8 @@ private fun DownloadList(browser: Browser, confirmDeleteAll: Boolean, onConfirme
         }
         if (done.isNotEmpty()) {
             item(key = "done") { SectionHeader("Downloaded Files") }
-            items(done, key = { it.id }) { record ->
-                ListItemRow(
+            itemsIndexed(done, key = { _, record -> record.id }) { index, record ->
+                Box(Modifier.glassSegment(index, done.size)) { ListItemRow(
                     leading = { Symbol(ArdiaSymbols.docText, tint = scheme.onSurfaceVariant) },
                     headline = record.fileName,
                     supporting = listOfNotNull(shownHost(record.sourceUrl), record.receivedBytes.takeIf { it > 0 }?.let { android.text.format.Formatter.formatShortFileSize(context, it) }).joinToString(" · "),
@@ -671,7 +672,7 @@ private fun DownloadList(browser: Browser, confirmDeleteAll: Boolean, onConfirme
                         }
                     },
                     onLongClick = { scope.launch { runCatching { browser.store.downloads.remove(listOf(record.id)) } } },
-                )
+                ) }
             }
         }
     }
@@ -702,67 +703,53 @@ fun ArchiveScreen(browser: Browser) {
         more()
     }
     BackHandler { if (searching) { searching = false; query = "" } else browser.closeArchive() }
-    Column(Modifier.fillMaxSize().background(scheme.surface).windowInsetsPadding(WindowInsets.statusBars)) {
-        Row(Modifier.fillMaxWidth().height(Bar.topAppBar).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            BarIconButton(ArdiaSymbols.arrowRight, "Close Archive", { if (searching) { searching = false; query = "" } else browser.closeArchive() }, flipped = true, tint = scheme.onSurface)
-            if (searching) {
-                Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text("Search Archive", style = MaterialType.bodyLarge, color = scheme.onSurfaceVariant)
-                    BasicTextField(query, { query = it }, singleLine = true, textStyle = MaterialType.bodyLarge.copy(color = scheme.onSurface), cursorBrush = SolidColor(scheme.primary), modifier = Modifier.fillMaxWidth())
-                }
-            } else {
-                Text("Archive", modifier = Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialType.titleLarge, color = scheme.onSurface)
-                BarIconButton(ArdiaSymbols.magnifyingglass, "Search", { searching = true })
-                Box {
-                    var menu by remember { mutableStateOf(false) }
-                    BarIconButton(ArdiaSymbols.ellipsis, "More", { menu = true })
-                    ExpressiveMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        menuItem(text = { Text("Clear Archive", color = scheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.trash, tint = scheme.error) }, onClick = { menu = false; confirmClear = true })
-                    }
-                }
-            }
-        }
+    GlassRoom(
+        title = "Archive",
+        onBack = { if (searching) { searching = false; query = "" } else browser.closeArchive() },
+        backLabel = if (searching) "Close Search" else "Close Archive",
+        actions = {
+            BarIconButton(ArdiaSymbols.magnifyingglass, "Search", { searching = true }, tint = MaterialTheme.colorScheme.onSurface)
+            MoreMenu("Clear Archive") { confirmClear = true }
+        },
+        search = if (searching) ({ GlassSearch(query, { query = it }, "Search Archive", onClose = { searching = false }) }) else null,
+    ) { room ->
         if (confirmClear) {
-            AlertDialog(
+            GlassDialog(
                 onDismissRequest = { confirmClear = false },
                 title = { Text("Clear Archive?") },
                 text = { Text("Every archived tab is deleted.") },
-                confirmButton = { TextButton(onClick = { confirmClear = false; browser.clearArchive() }) { Text("Clear", color = scheme.error) } },
-                dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+                confirmButton = { GlassTextButton(onClick = { confirmClear = false; browser.clearArchive() }, danger = true) { Text("Clear") } },
+                dismissButton = { GlassTextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
             )
         }
         if (tabs.isEmpty() && !loading) {
             EmptyState(ArdiaSymbols.archivebox, if (query.isBlank()) "Archive Is Empty" else "No Results", if (query.isBlank()) "Tabs you haven’t used for a while move here." else null)
-            return@Column
+            return@GlassRoom
         }
         val list = rememberLazyListState()
         LaunchedEffect(list) {
             snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index to list.layoutInfo.totalItemsCount }
                 .collect { (last, total) -> if (last != null && last >= total - 10) more() }
         }
-        LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = list, modifier = Modifier.widthIn(max = RoomSize.wide).fillMaxSize(), contentPadding = room) {
             archiveRows(tabs, browser)
         }
     }
 }
 
 private fun LazyListScope.archiveRows(tabs: List<Tab>, browser: Browser) {
-    var lastDay: Long? = null
-    tabs.forEach { tab ->
-        val at = tab.archivedAtMs ?: tab.lastActiveMs
-        val day = localDayStart(at)
-        if (day != lastDay) {
-            lastDay = day
-            item(key = "archive-day-$day") { SectionHeader(dayTitle(day)) }
-        }
-        item(key = "archive-${tab.id}") {
-            ListItemRow(
-                leading = { Favicon(tab.faviconUrl, tab.url, 24.dp) },
-                headline = tab.title.ifBlank { tab.url },
-                supporting = shownHost(tab.url),
-                onClick = { browser.restoreArchived(tab.id) },
-                onLongClick = { browser.deleteArchived(listOf(tab.id)) },
-            )
+    tabs.groupBy { localDayStart(it.archivedAtMs ?: it.lastActiveMs) }.forEach { (day, held) ->
+        item(key = "archive-day-$day") { SectionHeader(dayTitle(day)) }
+        itemsIndexed(held, key = { _, tab -> "archive-${tab.id}" }) { index, tab ->
+            Box(Modifier.glassSegment(index, held.size)) {
+                ListItemRow(
+                    leading = { Favicon(tab.faviconUrl, tab.url, 24.dp) },
+                    headline = tab.title.ifBlank { tab.url },
+                    supporting = shownHost(tab.url),
+                    onClick = { browser.restoreArchived(tab.id) },
+                    onLongClick = { browser.deleteArchived(listOf(tab.id)) },
+                )
+            }
         }
     }
 }

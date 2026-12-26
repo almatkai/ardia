@@ -154,6 +154,7 @@ class PageMediaFrames<R : Any>(private val isTop: (R) -> Boolean = { false }) {
             "skip" -> skipSeconds(seconds) != null
             "seek" -> seekSecond(seconds) != null
             "rate" -> rateHundredths(seconds) != null
+            "captions" -> fullscreen && (seconds == 0.0 || seconds == 1.0)
             "previous" -> report.canPrevious
             "next" -> report.canNext
             else -> false
@@ -163,6 +164,7 @@ class PageMediaFrames<R : Any>(private val isTop: (R) -> Boolean = { false }) {
             "skip" -> skipSeconds(seconds)
             "seek" -> seekSecond(seconds)
             "rate" -> rateHundredths(seconds)
+            "captions" -> seconds?.toInt()
             else -> null
         }
         return order(frame.reply, frame.report.token, if (fullscreen) "fullscreen:$command" else command, sentSeconds, stamp = playback?.takeIf { it > 0 })

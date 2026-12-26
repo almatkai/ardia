@@ -5,11 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +23,9 @@ import com.ardia.android.theme.MaterialType
 import com.ardia.mobile.CoreException
 import com.ardia.mobile.SiteSearchInfo
 import com.ardia.mobile.SiteSearchSave
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassField
+import com.ardia.android.glass.GlassDialog
 
 object SiteSearchWords {
     const val title = "Custom Site Searches"
@@ -105,28 +105,28 @@ private fun SiteSearchEditor(browser: Browser, draft: SiteSearchDraft, onDone: (
     var url by remember(draft) { mutableStateOf(draft.url) }
     var color by remember(draft) { mutableStateOf(draft.brandColor) }
     var problem by remember(draft) { mutableStateOf<String?>(null) }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDone,
         title = { Text(if (draft.id == null) SiteSearchWords.add else SiteSearchWords.edit) },
         text = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(SiteSearchWords.name) }, singleLine = true)
-                OutlinedTextField(value = keyword, onValueChange = { keyword = it }, label = { Text(SiteSearchWords.keyword) }, singleLine = true)
-                OutlinedTextField(
+                GlassField(value = name, onValueChange = { name = it }, label = { Text(SiteSearchWords.name) }, singleLine = true)
+                GlassField(value = keyword, onValueChange = { keyword = it }, label = { Text(SiteSearchWords.keyword) }, singleLine = true)
+                GlassField(
                     value = url,
                     onValueChange = { url = it },
                     label = { Text(SiteSearchWords.url) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                 )
-                OutlinedTextField(value = color, onValueChange = { color = it }, label = { Text(SiteSearchWords.color) }, singleLine = true)
+                GlassField(value = color, onValueChange = { color = it }, label = { Text(SiteSearchWords.color) }, singleLine = true)
                 problem?.let {
                     Text(it, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialType.bodySmall, color = scheme.error)
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            GlassTextButton(onClick = {
                 val outcome = siteSearchOutcome { browser.store.omnibox.saveSiteSearch(draft.id, name, keyword, url, color) }
                 when (outcome) {
                     is SiteSearchOutcome.Saved -> onDone()
@@ -137,12 +137,12 @@ private fun SiteSearchEditor(browser: Browser, draft: SiteSearchDraft, onDone: (
         dismissButton = {
             Row {
                 draft.id?.let { id ->
-                    TextButton(onClick = {
+                    GlassTextButton(onClick = {
                         runCatching { browser.store.omnibox.removeSiteSearch(id) }
                         onDone()
-                    }) { Text(SiteSearchWords.delete, color = scheme.error) }
+                    }, danger = true) { Text(SiteSearchWords.delete) }
                 }
-                TextButton(onClick = onDone) { Text(SiteSearchWords.cancel) }
+                GlassTextButton(onClick = onDone) { Text(SiteSearchWords.cancel) }
             }
         },
     )

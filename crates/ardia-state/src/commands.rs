@@ -83,6 +83,7 @@ string_enum!(Command {
     EditBoost = "editBoost",
     NewEasel = "newEasel",
     ShowEasels = "showEasels",
+    ShowArchive = "showArchive",
     Downloads = "downloads",
     MergeAllWindows = "mergeAllWindows",
     SwitchProfile = "switchProfile",
@@ -666,6 +667,10 @@ pub const COMMANDS: &[CommandSpec] = &[
     spec(Command::ShowEasels, "Show Easels")
         .bar("Easels")
         .symbol("paintbrush")
+        .window_off(),
+    spec(Command::ShowArchive, "Show Archive")
+        .bar("Archive")
+        .symbol("archivebox")
         .window_off(),
     spec(Command::Downloads, "Downloads")
         .symbol("arrow.down.circle")

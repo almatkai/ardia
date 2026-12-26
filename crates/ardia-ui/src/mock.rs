@@ -134,6 +134,7 @@ pub enum HostCall {
     },
     EnterPip(TabId),
     Pip(TabId),
+    ToggleLike(TabId),
     Cast(TabId),
     Share(TabId),
     CopyScreenshot(TabId),
@@ -349,6 +350,7 @@ pub struct Staged {
 struct Recorded {
     theme_photos: Option<std::path::PathBuf>,
     boosts: Arc<ardia_state::boosts::Boosts>,
+    archive: Arc<ardia_state::tab_archive::TabArchive>,
     site_styles: std::collections::BTreeMap<String, (Vec<String>, String)>,
     site_paints: std::collections::BTreeMap<String, (Vec<String>, ardia_state::boosts::Paint)>,
     site_scripts: std::collections::BTreeMap<String, (Vec<String>, String)>,
@@ -369,6 +371,7 @@ struct Recorded {
     wanted_pictures: Vec<TabId>,
     media_access: HashMap<TabId, crate::host_data::MediaCapture>,
     media_pips: HashSet<TabId>,
+    media_likes: HashMap<TabId, bool>,
     remembered_pictures: Vec<TabId>,
     sampled_page_colors: Vec<TabId>,
     finished_tab_switches: Vec<(WindowId, TabId)>,
@@ -539,6 +542,10 @@ impl MockUiHost {
             .site_scripts
             .get(&ardia_state::boosts::script_id(site))
             .cloned()
+    }
+
+    pub fn archive(&self, tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {
+        Arc::make_mut(&mut self.recorded.lock().archive).add(tabs);
     }
 
     pub fn take_zaps(&self) -> Vec<ZapAsk> {
@@ -823,6 +830,17 @@ impl MockUiHost {
             .lock()
             .media_access
             .insert(tab.clone(), access);
+        self.signal.emit(crate::host_data::HostTopics::PAGE);
+    }
+
+    pub fn set_media_liked(&self, tab: &TabId, liked: Option<bool>) {
+        {
+            let mut recorded = self.recorded.lock();
+            match liked {
+                Some(liked) => recorded.media_likes.insert(tab.clone(), liked),
+                None => recorded.media_likes.remove(tab),
+            };
+        }
         self.signal.emit(crate::host_data::HostTopics::PAGE);
     }
 
@@ -1332,6 +1350,14 @@ impl MockUiHost {
 }
 
 impl UiHost for MockUiHost {
+    fn tab_archive(&self) -> Arc<ardia_state::tab_archive::TabArchive> {
+        Arc::clone(&self.recorded.lock().archive)
+    }
+
+    fn forget_archived(&self, tabs: Vec<ardia_state::tab_archive::ArchivedTab>) {
+        Arc::make_mut(&mut self.recorded.lock().archive).forget(&tabs);
+    }
+
     fn boosts(&self) -> Arc<ardia_state::boosts::Boosts> {
         Arc::clone(&self.recorded.lock().boosts)
     }
@@ -1763,6 +1789,10 @@ impl UiHost for MockUiHost {
         self.recorded.lock().media_pips.contains(tab_id)
     }
 
+    fn media_liked(&self, tab_id: &TabId) -> Option<bool> {
+        self.recorded.lock().media_likes.get(tab_id).copied()
+    }
+
     fn media_access(&self, tab_id: &TabId) -> crate::host_data::MediaCapture {
         self.recorded
             .lock()
@@ -1983,6 +2013,7 @@ impl UiHost for MockUiHost {
             }
             HostCommand::EnterPip(tab) => self.record(HostCall::EnterPip(tab)),
             HostCommand::ToggleMediaPip(tab) => self.record(HostCall::Pip(tab)),
+            HostCommand::ToggleMediaLike(tab) => self.record(HostCall::ToggleLike(tab)),
             HostCommand::Media(tab, action) => {
                 self.media
                     .lock()

@@ -14,16 +14,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeckGeometryTest {
-    private val phone = DeckGeometry.of(width = 1080f, height = 2400f, bandTop = 300f, bandBottom = 2100f, statusHeight = 90f, density = 3f)
+    private val phone = DeckGeometry.on(width = 1080f, height = 2400f, status = 90f, navigation = 72f, playerRoom = 0f, density = 3f)
 
     @Test
     fun theMountWindowMatchesEveryVisibleCardEvenBetweenSlotsAndPastTheEdges() {
-        val wide = DeckGeometry.of(2076f, 2152f, 170f, 1920f, 120f, 2.4375f)
-        val short = DeckGeometry.of(2400f, 1080f, 240f, 400f, 90f, 3f)
+        val wide = DeckGeometry.on(2076f, 2152f, 120f, 60f, 0f, 2.4375f)
+        val short = DeckGeometry.on(2400f, 1080f, 90f, 60f, 0f, 3f)
         for (deck in listOf(phone, wide, short)) {
             for (count in listOf(0, 1, 7, 16, 1000)) {
                 for (scroll in listOf(-1.8f, -0.1f, 0f, 0.5f, 8.99f, 9f, 9.01f, 450.3f, count - 1f, count + 0.25f)) {
-                    val expected = (0 until count).filter { DeckPhysics.mounted(it - scroll, deck.leading(it - scroll), deck.width) }
+                    val expected = (0 until count).filter { deck.leading(it - scroll) < deck.width && deck.leading(it - scroll) + deck.cardWidth > 0f }
                     assertEquals(expected, deck.mountedIndices(scroll, count).toList())
                 }
             }
@@ -47,37 +47,71 @@ class DeckGeometryTest {
     }
 
     @Test
-    fun unfoldedCardCentersTheWebViewportWithRoomForTheHeaderAndSearchBar() {
-        val card = DeckGeometry.of(2076f, 2152f, 300f, 1870f, 120f, 2.4375f)
+    fun unfoldedCardCentersTheWebViewportWithRoomForTheHeaderAndIcons() {
+        val card = DeckGeometry.on(2076f, 2152f, 120f, 60f, 0f, 2.4375f)
         assertEquals(2032f / 2076f, card.cardHeight / card.cardWidth, 0.001f)
         assertEquals(2076f, 2f * card.focusLeading + card.cardWidth, 0.01f)
-        assertTrue(card.cardTop >= 358f)
-        assertTrue(card.cardTop + card.cardHeight <= 1812f)
+        assertTrue(card.cardTop >= 120f + 112f * 2.4375f)
+        assertTrue(card.cardTop + card.cardHeight <= card.railTop)
     }
 
     @Test
-    fun focusedCardIsCenteredAndTheNextOneOverlapsIt() {
+    fun cardsStandSideBySideAroundTheCenteredOne() {
         assertEquals((1080f - phone.cardWidth) / 2f, phone.leading(0f), 0.01f)
-        assertEquals(phone.focusLeading + phone.spacing, phone.leading(1f), 0.01f)
-        assertEquals(phone.spacing, phone.visible(0f, isLast = false), 0.01f)
-        assertEquals(phone.cardWidth, phone.visible(0f, isLast = true), 0.01f)
+        val gap = phone.leading(1f) - (phone.leading(0f) + phone.cardWidth)
+        assertEquals(54f, gap, 0.01f)
+        assertEquals(phone.leading(0f) - phone.leading(-1f), phone.leading(1f) - phone.leading(0f), 0.01f)
+        assertTrue(phone.leading(1f) < 1080f)
+        assertTrue(phone.leading(-1f) + phone.cardWidth > 0f)
     }
 
     @Test
-    fun earlierCardsPileUpOnTheLeftWithoutLeavingTheScreen() {
-        val steps = (1..12).map { phone.leading(-it.toFloat()) }
-        steps.zipWithNext().forEach { (nearer, farther) -> assertTrue(farther <= nearer) }
-        assertTrue(steps[1] < steps[0])
-        assertTrue(steps.last() > phone.focusLeading - phone.leftReach - 0.5f)
-        assertTrue(phone.visible(-6f, isLast = false) < phone.visible(-1f, isLast = false))
-    }
-
-    @Test
-    fun phoneCardsFitTheWebViewportAndLeaveSpaceAboveAndBelow() {
+    fun phoneCardsFitTheWebViewportBetweenTheHeaderAndTheIcons() {
         assertEquals(2310f / 1080f, phone.cardHeight / phone.cardWidth, 0.001f)
-        assertTrue(phone.cardTop >= 372f)
-        assertTrue(phone.cardTop + phone.cardHeight <= 2028.5f)
-        assertTrue(phone.cardWidth <= 1080f * 306f / 440f + 0.01f)
+        assertTrue(phone.cardTop >= 90f + 112f * 3f)
+        assertTrue(phone.cardTop + phone.cardHeight <= phone.railTop)
+        assertTrue(phone.railTop + 60f * 3f <= 2400f - 72f - 56f * 3f)
+    }
+
+    @Test
+    fun theMiniPlayerPushesTheIconsAndTheCardUp() {
+        val playing = DeckGeometry.on(1080f, 2400f, 90f, 72f, 180f, 3f)
+        assertEquals(phone.railTop - 180f, playing.railTop, 0.01f)
+        assertTrue(playing.cardHeight < phone.cardHeight)
+        assertTrue(playing.cardTop + playing.cardHeight <= playing.railTop)
+    }
+
+    @Test
+    fun theIconRowHoldsEveryIconOnScreenAndGrowsTheFocusedOne() {
+        val shown = DeckRail.shown(5.4f, 40, 1080f, 162f)
+        val visible = (0 until 40).filter { kotlin.math.abs(it - 5.4f) * 162f < (1080f + 162f) / 2f }
+        assertTrue(shown.toList().containsAll(visible))
+        assertEquals(IntRange.EMPTY.toList(), DeckRail.shown(0f, 0, 1080f, 162f).toList())
+        assertEquals(1f, DeckRail.scale(0f), 0.001f)
+        assertEquals(1f, DeckRail.alpha(0f), 0.001f)
+        assertEquals(DeckRail.scale(1f), DeckRail.scale(-7f), 0.001f)
+        assertTrue(DeckRail.scale(0.5f) > DeckRail.scale(1f))
+    }
+
+    @Test
+    fun closingATabMovesOnlyTheCardsAfterIt() {
+        val middle = DeckShift.between(listOf("a", "b", "c", "d"), listOf("a", "c", "d"), 1f)
+        assertEquals(listOf(0f, 1f, 1f), (0..2).map(middle::of))
+        assertFalse(middle.pulls)
+        assertTrue(DeckShift.between(listOf("a", "b", "c"), listOf("b", "c"), 1f).pulls)
+        assertTrue(DeckShift.between(listOf("a", "b", "c"), listOf("a", "b"), 2f).pulls)
+        for (now in listOf(listOf("a", "b", "c"), listOf("c", "a"), emptyList(), listOf("a", "b", "c", "d"))) {
+            assertEquals(0f, DeckShift.between(listOf("a", "b", "c"), now, 1f).now, 0f)
+        }
+    }
+
+    @Test
+    fun softBackdropKeepsAFlatColorAndSpreadsASpot() {
+        val flat = IntArray(18 * 38) { 0xFF336699.toInt() }
+        assertTrue(SoftPicture.blurred(flat, 18, 38).all { it == 0xFF336699.toInt() })
+        val spot = IntArray(18 * 38) { if (it == 18 * 19 + 9) 0xFFFFFFFF.toInt() else 0xFF000000.toInt() }
+        val spread = SoftPicture.blurred(spot, 18, 38)
+        assertTrue(spread[18 * 19 + 9] and 0xFF < 0x40)
     }
 
     @Test
