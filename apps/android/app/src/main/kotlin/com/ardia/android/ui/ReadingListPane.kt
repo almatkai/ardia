@@ -1,5 +1,7 @@
 package com.ardia.android.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,11 +14,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,6 +38,9 @@ import com.ardia.mobile.ReadingItem
 import com.ardia.mobile.TabOrigin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassChip
+import com.ardia.android.glass.GlassButton
 
 enum class ReadingFilter(val label: String) { Unread("Unread"), All("All") }
 
@@ -117,7 +119,8 @@ fun ReadingListPane(browser: Browser, query: String) {
             if (ReadingListActions.remove(browser.store, item.url)) browser.notice("Removed from Reading List")
         }
     }
-    Column(Modifier.fillMaxSize()) {
+    val room = LocalRoomPadding.current
+    Column(Modifier.fillMaxSize().padding(top = room.calculateTopPadding())) {
         ReadingFilters(filter, current) { filter = it }
         if (failed && shelf != null) ReadingReloadFailed { attempt++ }
         Box(Modifier.weight(1f)) {
@@ -125,13 +128,14 @@ fun ReadingListPane(browser: Browser, query: String) {
                 failed && shelf == null -> EmptyState(
                     ArdiaSymbols.exclamationmarkTriangleFill,
                     "Couldn’t Load Reading List",
-                    action = { FilledTonalButton(onClick = { attempt++ }) { Text("Try Again") } },
+                    action = { GlassButton(onClick = { attempt++ }) { Text("Try Again") } },
                 )
                 shelf == null -> Unit
                 shown.isEmpty() -> ReadingEmpty(filter, query, current)
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                    items(shown, key = { it.url }) { item ->
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = room.calculateBottomPadding())) {
+                    itemsIndexed(shown, key = { _, item -> item.url }) { index, item ->
                         ReadingRow(
+                            modifier = Modifier.glassSegment(index, shown.size),
                             item = item,
                             menuOpen = menu == item.url,
                             onMenu = { menu = if (it) item.url else null },
@@ -155,12 +159,10 @@ private fun ReadingFilters(filter: ReadingFilter, shelf: ReadingShelf, onPick: (
         horizontalArrangement = Arrangement.spacedBy(Spacing.tight),
     ) {
         ReadingFilter.entries.forEach { option ->
-            FilterChip(
+            GlassChip(
                 selected = filter == option,
                 onClick = { onPick(option) },
                 label = { Text("${option.label} · ${shelf.count(option)}") },
-                shape = Corners.pill,
-                leadingIcon = if (filter == option) ({ Symbol(ArdiaSymbols.checkmark, size = Bar.pillIcon) }) else null,
             )
         }
     }
@@ -176,7 +178,7 @@ private fun ReadingReloadFailed(onRetry: () -> Unit) {
     ) {
         Symbol(ArdiaSymbols.exclamationmarkTriangleFill, size = Bar.pillIcon, tint = scheme.onSurfaceVariant)
         Text("Couldn’t refresh your Reading List.", modifier = Modifier.weight(1f), style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant)
-        TextButton(onClick = onRetry) { Text("Try Again") }
+        GlassTextButton(onClick = onRetry) { Text("Try Again") }
     }
 }
 
@@ -199,10 +201,11 @@ private fun ReadingRow(
     onToggleRead: () -> Unit,
     onCopy: () -> Unit,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val unread = item.readMs == null
-    Box {
+    Box(modifier) {
         ListItemRow(
             leading = { Favicon(null, item.url, Spacing.large) },
             headline = item.title.ifBlank { item.url },

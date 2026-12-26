@@ -1,5 +1,9 @@
 package com.ardia.android.ui
 
+import com.ardia.design.Radius
+import com.ardia.android.glass.GlassTheme
+import com.ardia.android.glass.GlassFill
+import com.ardia.android.glass.glassPanel
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -18,10 +22,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,6 +47,8 @@ import com.ardia.design.ArdiaType
 import com.ardia.design.Corners
 import com.ardia.design.Motion
 import com.ardia.design.Spacing
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassButton
 
 object ElementZapWords {
     const val TITLE = "Hide Distracting Items"
@@ -74,7 +78,7 @@ fun ElementZapLayer(app: ArdiaRustApp) {
     val values by browser.store.settingValues.collectAsState()
     val selected by browser.selectedTab.collectAsState()
     ArdiaRustTheme(remember(values) { appearanceOf(values) }, incognito = selected?.isPrivate == true) {
-        ElementZapOverlay(controller)
+        GlassTheme { ElementZapOverlay(controller) }
     }
 }
 
@@ -101,9 +105,7 @@ fun ElementZapBar(state: ZapState, controller: ElementZapController) {
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(horizontal = Spacing.small, vertical = Spacing.tight)
-            .lifted(Spacing.tight, Corners.panel)
-            .clip(Corners.panel)
-            .background(scheme.surfaceContainerHigh)
+            .glassPanel(Radius.panel)
             .padding(Spacing.small),
         verticalArrangement = Arrangement.spacedBy(Spacing.tight),
     ) {
@@ -119,7 +121,7 @@ fun ElementZapBar(state: ZapState, controller: ElementZapController) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TextButton(onClick = controller::done) { Text(ElementZapWords.DONE, style = ArdiaType.headline) }
+            GlassTextButton(onClick = controller::done) { Text(ElementZapWords.DONE, style = ArdiaType.headline) }
         }
         state.selector?.let { selector ->
             Text(
@@ -148,18 +150,13 @@ internal fun zapCaption(state: ZapState): String = when {
 
 @Composable
 private fun ZapButton(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit, primary: Boolean = false) {
-    val scheme = MaterialTheme.colorScheme
-    FilledTonalButton(
+    GlassButton(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.heightIn(min = Bar.field),
         shape = Corners.field,
         contentPadding = PaddingValues(horizontal = Spacing.hairline),
-        colors = if (primary) {
-            ButtonDefaults.filledTonalButtonColors(containerColor = scheme.primary, contentColor = scheme.onPrimary)
-        } else {
-            ButtonDefaults.filledTonalButtonColors()
-        },
+        fill = if (primary) GlassFill.Strong else GlassFill.Soft,
     ) {
         Text(label, style = ArdiaType.footnote, maxLines = 1)
     }

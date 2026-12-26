@@ -9,7 +9,10 @@ use ardia_state::{Action, TabId};
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
-use super::cdp::{INSTALL, MOST_LATE, POLL_EVERY, READ, SEARCH_AFTER, STOP};
+use ardia_ui::media::session::NowPlaying;
+use ardia_ui::media::track_wave::{self, TrackKey};
+
+use super::cdp::{INSTALL, MOST_LATE, POLL_EVERY, READ, RECORD_EVERY, SEARCH_AFTER, STOP};
 use super::detached::{ADOPT, HOLD, LET_GO, PROTOTYPE};
 use crate::tab_lifecycle::tests::World;
 
@@ -82,6 +85,35 @@ impl Fixture {
             )
             .unwrap();
         self.pump();
+    }
+
+    fn playing_track(&self, tab: &TabId, position: f64) -> TrackKey {
+        let report = json!({
+            "title": "Song",
+            "playbackState": "playing",
+            "controllable": true,
+            "position": position,
+            "duration": 200.0,
+            "playbackRate": 1.0,
+            "timestamp": ardia_ui::media::mini_player::now_ms(),
+        });
+        self.world
+            .engine
+            .simulate_page_message(
+                self.world.engine_tab(tab),
+                "nowPlaying",
+                &report.to_string(),
+                "main",
+                true,
+            )
+            .unwrap();
+        self.pump();
+        TrackKey::of(tab, &NowPlaying::sanitized(&report).unwrap())
+    }
+
+    fn hears(&self, sequence: u64, by: Duration) {
+        *self.report.lock() = json!({"seq": sequence, "state": "ok", "b": vec![200; 32]});
+        self.advance(by);
     }
 
     fn advance(&self, by: Duration) {
@@ -468,4 +500,75 @@ fn every_playing_tab_is_heard_for_its_own_equalizer_up_to_a_limit() {
     fixture.patch("musicVisualizer", "off");
     fixture.patch("playingTabEqualizer", false);
     assert_eq!(taps(), 0);
+}
+
+fn recorded(key: TrackKey) -> usize {
+    track_wave::with_book(|book| book.get(key).map_or(0, |wave| wave.recorded()))
+}
+
+#[test]
+fn a_track_keeps_recording_while_its_window_is_out_of_sight() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let fixture = Fixture::new(1);
+    let world = &fixture.world;
+    let tab = &world.hidden[0];
+    let window = world.app.window_of(tab).unwrap();
+    fixture.patch("playerTrackWave", true);
+    let key = fixture.playing_track(tab, 10.0);
+    assert_eq!(recorded(key), 1);
+    world.app.note_visualizer_visibility(&window, false);
+    fixture.pump();
+    assert_eq!(fixture.commands(STOP), 0);
+    fixture.playing_track(tab, 60.0);
+    fixture.hears(2, RECORD_EVERY);
+    assert_eq!(recorded(key), 2);
+    let polls = fixture.commands(READ);
+    fixture.hears(3, POLL_EVERY);
+    assert_eq!(
+        fixture.commands(READ),
+        polls,
+        "a hidden window is polled less often"
+    );
+    world.app.note_visualizer_visibility(&window, true);
+    fixture.pump();
+    fixture.advance(RECORD_EVERY);
+    let polls = fixture.commands(READ);
+    fixture.advance(POLL_EVERY);
+    assert_eq!(fixture.commands(READ), polls + 1);
+    assert_eq!(fixture.commands(INSTALL), 1, "one tap serves throughout");
+    fixture.patch("playerTrackWave", false);
+    assert_eq!(fixture.commands(STOP), 1);
+}
+
+#[test]
+fn a_track_keeps_recording_while_its_own_tab_is_in_front() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let fixture = Fixture::new(1);
+    let world = &fixture.world;
+    let tab = &world.hidden[0];
+    fixture.patch("playerTrackWave", true);
+    let key = fixture.playing_track(tab, 10.0);
+    world
+        .app
+        .dispatch_quietly(Action::ActivateTab { tab: tab.clone() });
+    fixture.pump();
+    assert_eq!(fixture.commands(STOP), 0);
+    fixture.playing_track(tab, 60.0);
+    fixture.hears(2, RECORD_EVERY);
+    assert_eq!(recorded(key), 2);
+    fixture.playing(tab, "paused");
+    assert_eq!(fixture.commands(STOP), 1);
+}
+
+#[test]
+fn nothing_records_while_the_waveform_is_off() {
+    let _scope = crate::control_scope::ControlScope::isolated();
+    let fixture = Fixture::new(1);
+    let tab = &fixture.world.hidden[0];
+    fixture.patch("musicVisualizer", "glow");
+    let key = fixture.playing_track(tab, 10.0);
+    fixture.hears(2, POLL_EVERY);
+    assert!(fixture.commands(READ) > 0);
+    assert_eq!(recorded(key), 0);
+    fixture.patch("musicVisualizer", "off");
 }

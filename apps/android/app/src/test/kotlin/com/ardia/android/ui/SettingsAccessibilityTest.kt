@@ -1,5 +1,6 @@
 package com.ardia.android.ui
 
+import androidx.compose.ui.unit.dp
 import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,17 +14,15 @@ class SettingsAccessibilityTest {
 
     @Test
     fun searchKeepsItsLabelWhenPopulated() {
-        val search = function("SettingsHome", "SettingsSearch")
-        assertTrue(search.contains("label = { Text(label) }"))
+        assertTrue(function("SettingsHome", "SettingsSearch").contains("GlassSearch("))
+        assertTrue(function("GlassRoom", "RowScope.GlassSearch").contains("decorationBox = fieldLabel(label)"))
     }
 
     @Test
     fun informationalRowsHaveNoClickAction() {
         val row = function("SettingsKit", "SettingsSegmentedRow")
-        val passive = row.substringAfter("if (onClick == null) {", "").substringBefore("} else {")
-        assertTrue(passive.contains("SegmentedListItem("))
-        assertFalse(passive.contains("onClick"))
-        assertFalse(passive.contains("enabled = false"))
+        assertTrue(row.contains("if (onClick != null) Modifier.clickable("))
+        assertTrue(Regex("""\bclickable\(""").findAll(row).count() == 1)
     }
 
     @Test
@@ -40,12 +39,9 @@ class SettingsAccessibilityTest {
 
     @Test
     fun controlsKeepTheirFullTouchSize() {
-        val shrinks = Regex("""\.(scale|size|requiredSize|height|requiredHeight|heightIn)\(""")
-        for (name in listOf("SettingsBarBackButton", "SettingsSwitch", "SettingsSegmentedRow")) {
-            val control = function("SettingsKit", name)
-            assertTrue(name, control.isNotEmpty())
-            assertFalse("$name sets its own size", shrinks.containsMatchIn(control))
-        }
-        assertFalse("The search field sets its own size", shrinks.containsMatchIn(function("SettingsHome", "SettingsSearch")))
+        assertTrue(function("SettingsKit", "SettingsSegmentedRow").contains(".heightIn(min = 56.dp)"))
+        val button = Regex("""val button = (\d+)\.dp""").find(File("src/main/kotlin/com/ardia/android/ui/GlassRoom.kt").readText())
+        assertTrue(checkNotNull(button).groupValues[1].toInt() >= 44)
+        assertTrue(Bar.touchTarget >= 48.dp)
     }
 }

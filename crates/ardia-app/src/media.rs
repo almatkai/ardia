@@ -1,4 +1,5 @@
 mod autoplay;
+pub(crate) mod like;
 mod pip;
 mod visualizer;
 
@@ -45,6 +46,7 @@ pub struct MediaState {
     pub spectrum: ardia_ui::media::visualizer::spectrum::SpectrumBook,
     pub(crate) spectrum_taps: HashMap<TabId, visualizer::TapControl>,
     pub spectrum_generation: u64,
+    pub(crate) likes: like::Likes,
     pub visible_windows: HashSet<WindowId>,
     pub frames: HashMap<TabId, FrameReports>,
     pub waking: HashMap<TabId, Wake>,
@@ -211,7 +213,7 @@ impl AppCoordinator {
             }
             EngineEvent::TabWillClose { tab } => {
                 if let Some(tab) = self.state_tab(*tab) {
-                    self.stop_spectrum(&tab);
+                    self.stop_page_media(&tab);
                 }
             }
             EngineEvent::PipChanged { tab, state } => self.note_pip_changed(*tab, state),
@@ -341,8 +343,18 @@ impl AppCoordinator {
         }
     }
 
-    pub(crate) fn reset_page_media(&self, tab: &TabId) {
+    pub(crate) fn apply_page_media(&self) {
+        self.apply_spectrum();
+        self.apply_likes();
+    }
+
+    pub(crate) fn stop_page_media(&self, tab: &TabId) {
         self.stop_spectrum(tab);
+        self.stop_like(tab);
+    }
+
+    pub(crate) fn reset_page_media(&self, tab: &TabId) {
+        self.stop_page_media(tab);
         let (had, pip) = {
             let mut bridge = self.bridge.lock();
             let media = &mut bridge.media;
@@ -358,7 +370,7 @@ impl AppCoordinator {
     }
 
     pub(crate) fn clear_page_media(&self, tab: &TabId) {
-        self.stop_spectrum(tab);
+        self.stop_page_media(tab);
         self.bridge
             .lock()
             .media
@@ -469,7 +481,7 @@ impl AppCoordinator {
             self.send_media_command(tab, command);
         }
         if changed {
-            self.apply_spectrum();
+            self.apply_page_media();
             self.show_tab_uses();
             self.wake_lifecycle();
         }
@@ -623,7 +635,7 @@ impl AppCoordinator {
 
     pub(crate) fn dismiss_media_player(&self, tab: &TabId) {
         if self.bridge.lock().media.book.dismiss(tab) {
-            self.apply_spectrum();
+            self.apply_page_media();
             self.signal.emit(HostTopics::PAGE);
             self.wake_lifecycle();
         }
@@ -687,7 +699,7 @@ impl AppCoordinator {
             .book
             .choose_sidebar_player(&state, window, profile, tab);
         if changed {
-            self.apply_spectrum();
+            self.apply_page_media();
             self.signal.emit(HostTopics::PAGE);
             self.touch(window.clone());
             self.wake();

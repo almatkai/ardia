@@ -1,5 +1,6 @@
 package com.ardia.android
 
+import com.ardia.android.glass.GlassStage
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.IntentSender
@@ -73,7 +74,7 @@ class MainActivity : ComponentActivity() {
         NativePictureInPicture.created(this)
         if (AppUpdates.noteLaunchIntent(this, intent)) app.launchSearchDecided = true
         setContent {
-            Box(Modifier.fillMaxSize()) {
+            GlassStage {
                 AppRoot(app, ::chooseFor, onDrawn = { drawn.value = true })
                 ElementZapLayer(app)
             }

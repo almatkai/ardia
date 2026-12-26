@@ -404,6 +404,8 @@ const x = 1;"#
             crate::webkit::swap::first_paint_script(Some((0, 1)), true),
             crate::webkit::swap::first_paint_script(None, false),
             crate::scripting::execute_body("1 + 1"),
+            crate::media::like::posting(None),
+            crate::media::like::posting(Some(true)),
             unsaved,
         ];
         for script in [

@@ -137,7 +137,6 @@ fun SettingsScreen(browser: Browser) {
     val currentFilterListId by rememberUpdatedState(shownFilterListId)
     BackHandler(enabled = stack.size == 1) { browser.closeSettings() }
     NavDisplay(
-        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainer),
         backStack = visibleStack,
         onBack = pop,
         sceneStrategies = listOf(strategy),

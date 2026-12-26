@@ -3,6 +3,7 @@ package com.ardia.android.ui
 import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.VectorConverter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.pow
@@ -73,9 +74,11 @@ class DeckPhysicsTest {
     }
 
     @Test
-    fun onlyNearbyCardsMount() {
-        assertTrue(DeckPhysics.mounted(relative = -8.5f, leading = 10f, width = 1080f))
-        assertTrue(!DeckPhysics.mounted(relative = -9f, leading = 10f, width = 1080f))
-        assertTrue(!DeckPhysics.mounted(relative = 3f, leading = 1200f, width = 1080f))
+    fun aCardClosesWhenLiftedFarOrFlickedUpAndNeverWhenPulledBack() {
+        assertTrue(DeckPhysics.liftCloses(-230f, 0f, 1000f))
+        assertFalse(DeckPhysics.liftCloses(-200f, 0f, 1000f))
+        assertTrue(DeckPhysics.liftCloses(-40f, -900f, 1000f))
+        assertFalse(DeckPhysics.liftCloses(-600f, 400f, 1000f))
+        assertFalse(DeckPhysics.liftCloses(60f, -900f, 1000f))
     }
 }

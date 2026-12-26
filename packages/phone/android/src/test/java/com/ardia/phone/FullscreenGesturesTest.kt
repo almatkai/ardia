@@ -113,14 +113,56 @@ class FullscreenGesturesTest {
     }
 
     @Test
-    fun speedsCycleLikeSamsungsAndLabelsKeepOneDecimal() {
-        assertEquals(1.25, PlayerMath.nextSpeed(1.0), 0.0)
-        assertEquals(0.5, PlayerMath.nextSpeed(2.0), 0.0)
-        assertEquals(1.0, PlayerMath.nextSpeed(0.75), 0.0)
-        assertEquals(1.0, PlayerMath.nextSpeed(3.0), 0.0)
-        assertEquals("1.0x", PlayerMath.speedLabel(1.0))
+    fun speedsReadLikeYouTubes() {
+        assertEquals("Normal", PlayerMath.speedLabel(1.0))
         assertEquals("1.25x", PlayerMath.speedLabel(1.25))
         assertEquals("0.5x", PlayerMath.speedLabel(0.5))
+        assertEquals("2x", PlayerMath.speedLabel(2.0))
+    }
+
+    @Test
+    fun quickTapsOnOneSideAddUpAndATapInTheMiddleOnlyShowsTheControls() {
+        val taps = PlayerTaps()
+        assertEquals(PlayerTaps.Answer.ToggleSoon, taps.tap(1, 1000))
+        assertEquals(PlayerTaps.Answer.Leap, taps.tap(1, 1200))
+        assertEquals(1, taps.leaps)
+        assertEquals(PlayerTaps.Answer.Leap, taps.tap(1, 1700))
+        assertEquals(2, taps.leaps)
+        assertEquals("the other side starts over", PlayerTaps.Answer.ToggleSoon, taps.tap(-1, 1900))
+        assertEquals(PlayerTaps.Answer.Leap, taps.tap(-1, 2000))
+        assertEquals(1, taps.leaps)
+        assertEquals("a late tap is a single tap", PlayerTaps.Answer.ToggleSoon, taps.tap(-1, 3000))
+        assertEquals(PlayerTaps.Answer.Toggle, taps.tap(0, 3100))
+    }
+
+    @Test
+    fun pullingTheMiddleDownLeavesAndAShortPullOrASecondFingerDoesNot() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val frame = android.widget.FrameLayout(activity).apply { layout(0, 0, 1000, 1000) }
+        val gestures = FullscreenGestures(activity, frame, null)
+        val answers = mutableListOf<Boolean>()
+        gestures.player = object : FullscreenGestures.PlayerHooks {
+            override fun scrubbed(fraction: Float) = Unit
+            override fun scrubDone(fraction: Float?) = Unit
+            override fun pulled(distance: Float) = Unit
+            override fun letGo(leaves: Boolean) { answers += leaves }
+            override fun pinched(fills: Boolean) = Unit
+        }
+        fun send(action: Int, y: Float) {
+            val event = MotionEvent.obtain(100, 200, action, 500f, y, 0)
+            gestures.handle(event)
+            event.recycle()
+        }
+        for (end in listOf(800f, 400f)) {
+            send(MotionEvent.ACTION_DOWN, 300f)
+            send(MotionEvent.ACTION_MOVE, end)
+            send(MotionEvent.ACTION_UP, end)
+        }
+        send(MotionEvent.ACTION_DOWN, 300f)
+        send(MotionEvent.ACTION_MOVE, 800f)
+        send(MotionEvent.ACTION_CANCEL, 800f)
+        assertEquals(listOf(true, false, false), answers)
+        gestures.release()
     }
 
     @Test

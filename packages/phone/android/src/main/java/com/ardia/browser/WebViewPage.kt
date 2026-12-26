@@ -60,6 +60,7 @@ internal class WebViewPage(
     setup: PageSetup,
     private var popup: PopupRequest?,
 ) : Page, DiscardablePage {
+    internal val profile: String? = setup.profile
     private val mutableState = MutableStateFlow(PageState(url = setup.url, title = setup.title))
     private val mutableView = MutableStateFlow<View?>(null)
     private val mutableRequest = MutableStateFlow<PageRequest?>(null)
@@ -245,7 +246,7 @@ internal class WebViewPage(
     override fun makeLive() {
         if (webView != null || released) return
         if (!processRecovery.loadsWhenMadeLive(isShownNow())) return
-        val web = webViewFactory?.invoke(engine.appContext) ?: engine.createWebView(isPrivate)
+        val web = webViewFactory?.invoke(engine.appContext) ?: engine.createWebView(isPrivate, profile)
         try {
             configure(web)
             sizeLikeShownPage(web)
@@ -837,6 +838,7 @@ internal class WebViewPage(
             WebViewCompat.addDocumentStartJavaScript(web, TouchScrollers.script, setOf("*"))
             WebViewCompat.addDocumentStartJavaScript(web, PageBlobs.script, setOf("*"))
             PageMediaScript.load(engine.appContext.assets, engine.mediaKeepsPlaying())?.let { WebViewCompat.addDocumentStartJavaScript(web, it, setOf("*")) }
+            PageVideoPlayer.load(engine.appContext.assets)?.let { WebViewCompat.addDocumentStartJavaScript(web, it, setOf("*")) }
             PageVideoButton.load(engine.appContext.assets)?.let { WebViewCompat.addDocumentStartJavaScript(web, it, setOf("*")) }
             WebViewCompat.addDocumentStartJavaScript(web, PageSound.script, setOf("*"))
             WebViewCompat.addDocumentStartJavaScript(web, PageMediaDocument.script, setOf("*"))
@@ -1483,6 +1485,7 @@ internal class WebViewPage(
                     referer = mutableState.value.url?.takeIf(BrowserUrl::isWeb),
                     isPrivate = isPrivate,
                     privateSession = if (isPrivate) engine.currentPrivateSession() else null,
+                    profile = profile,
                 ),
             ),
         )

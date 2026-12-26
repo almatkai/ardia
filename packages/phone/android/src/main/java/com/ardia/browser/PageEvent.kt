@@ -22,6 +22,7 @@ data class PageDownload(
     val isPrivate: Boolean,
     val privateSession: String? = null,
     val source: DownloadSource? = null,
+    val profile: String? = null,
 )
 
 sealed interface PressTarget {
@@ -38,6 +39,7 @@ class PopupRequest internal constructor(
     val isPrivate: Boolean,
     val openerId: String,
     internal val transport: Message,
+    val profile: String? = null,
 ) {
     @Volatile
     internal var isClaimed = false

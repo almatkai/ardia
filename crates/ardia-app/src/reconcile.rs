@@ -371,7 +371,7 @@ impl AppCoordinator {
         let state = self.shown_state();
         self.sync_extension_windows(&state, &engine);
         self.apply_auto_pip_for(&state, &engine);
-        self.apply_spectrum();
+        self.apply_page_media();
         self.apply_video_upscaling(state.settings.video_upscaling, &engine);
         self.apply_adaptive_dark(&state, &engine);
         self.apply_pip_close_pauses_video(state.settings.pip_close_pauses_video, &engine);
@@ -2770,7 +2770,7 @@ impl AppCoordinator {
 
     pub(crate) fn unbind_tab(&self, tab: &TabId) {
         crate::scroll_zoom::forget_tab(tab);
-        self.stop_spectrum(tab);
+        self.stop_page_media(tab);
         let closed = self.store().snapshot().tab(tab.as_str()).is_none();
         let (engine_tab, share_idle, left_profile) = {
             let mut bridge = self.bridge.lock();

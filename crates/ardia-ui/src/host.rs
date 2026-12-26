@@ -186,6 +186,7 @@ pub enum HostCommand {
     ShowDevToolsPanel(TabId, DevToolsPanel),
     EnterPip(TabId),
     ToggleMediaPip(TabId),
+    ToggleMediaLike(TabId),
     Media(TabId, crate::media::session::MediaAction),
     DismissPlayer(TabId),
     ShareTab(TabId),
@@ -440,6 +441,10 @@ pub trait UiHost: crate::primitives::favicon::SiteIcons + Send + Sync + 'static 
 
     fn media_pip_open(&self, _tab_id: &TabId) -> bool {
         false
+    }
+
+    fn media_liked(&self, _tab_id: &TabId) -> Option<bool> {
+        None
     }
 
     fn display_request(&self, _tab_id: &TabId) -> Option<crate::media::share::DisplayRequest> {

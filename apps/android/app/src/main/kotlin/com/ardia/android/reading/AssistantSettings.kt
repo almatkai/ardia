@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +52,8 @@ import com.ardia.talk.TalkToMe
 import com.ardia.talk.TalkToMeVoice
 import com.ardia.talk.TalkVoiceFolder
 import java.util.Locale
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassDialog
 
 object ChatGPTCopy {
     const val TITLE = "Browse for Me"
@@ -159,17 +159,17 @@ private fun ChatGPTGroup(reading: Reading, account: ChatGPTAccount, state: ChatG
         Text(it, modifier = Modifier.padding(horizontal = 32.dp).padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialType.bodySmall, color = scheme.error)
     }
     if (confirmsDisconnect) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { confirmsDisconnect = false },
             title = { Text(ChatGPTCopy.DISCONNECT_TITLE) },
             text = { Text(ChatGPTCopy.DISCONNECT_MESSAGE) },
             confirmButton = {
-                TextButton(onClick = {
+                GlassTextButton(onClick = {
                     confirmsDisconnect = false
                     reading.disconnectChatGPT()
-                }) { Text("Disconnect", color = scheme.error) }
+                }, danger = true) { Text("Disconnect") }
             },
-            dismissButton = { TextButton(onClick = { confirmsDisconnect = false }) { Text("Cancel") } },
+            dismissButton = { GlassTextButton(onClick = { confirmsDisconnect = false }) { Text("Cancel") } },
         )
     }
 }
@@ -206,17 +206,17 @@ private fun TalkToMeGroups(host: TalkToMeHost) {
     }
     if (confirmsRemoval) {
         val scheme = MaterialTheme.colorScheme
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { confirmsRemoval = false },
             title = { Text("Remove the Voice Download?") },
             text = { Text("Talk to Me turns off. You can download the voice again any time.") },
             confirmButton = {
-                TextButton(onClick = {
+                GlassTextButton(onClick = {
                     confirmsRemoval = false
                     talk.removeDownload()
-                }) { Text("Remove", color = scheme.error) }
+                }, danger = true) { Text("Remove") }
             },
-            dismissButton = { TextButton(onClick = { confirmsRemoval = false }) { Text("Cancel") } },
+            dismissButton = { GlassTextButton(onClick = { confirmsRemoval = false }) { Text("Cancel") } },
         )
     }
 }

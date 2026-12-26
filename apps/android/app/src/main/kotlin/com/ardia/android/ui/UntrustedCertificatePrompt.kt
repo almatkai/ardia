@@ -2,10 +2,8 @@ package com.ardia.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
@@ -17,6 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.ardia.browser.Page
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassDialog
 
 object UntrustedCertificateWords {
     const val SHOW_DETAILS = "Show Details"
@@ -57,16 +57,16 @@ fun UntrustedCertificatePrompt(page: Page, dismissed: DismissedCertificates) {
     val title = remember(token) { runCatching { failure.title(context) }.getOrDefault("") }
     val message = remember(token) { runCatching { failure.message(context) }.getOrDefault("") }
     if (!showsDetails) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = close,
             title = { Text(title) },
             text = { Text(message) },
-            confirmButton = { TextButton(onClick = close) { Text(UntrustedCertificateWords.CLOSE) } },
-            dismissButton = { TextButton(onClick = { showsDetails = true }) { Text(UntrustedCertificateWords.SHOW_DETAILS) } },
+            confirmButton = { GlassTextButton(onClick = close) { Text(UntrustedCertificateWords.CLOSE) } },
+            dismissButton = { GlassTextButton(onClick = { showsDetails = true }) { Text(UntrustedCertificateWords.SHOW_DETAILS) } },
         )
         return
     }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = close,
         title = { Text(UntrustedCertificateWords.VISIT_TITLE) },
         text = {
@@ -75,9 +75,9 @@ fun UntrustedCertificatePrompt(page: Page, dismissed: DismissedCertificates) {
                 Text(UntrustedCertificateWords.VISIT_MESSAGE)
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text(UntrustedCertificateWords.CANCEL) } },
+        confirmButton = { GlassTextButton(onClick = close) { Text(UntrustedCertificateWords.CANCEL) } },
         dismissButton = {
-            TextButton(onClick = {
+            GlassTextButton(onClick = {
                 close()
                 page.visitDespiteCertificate(token)
             }) { Text(UntrustedCertificateWords.VISIT, color = MaterialTheme.colorScheme.error) }

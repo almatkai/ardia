@@ -115,7 +115,7 @@ fun BarIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    tint: Color = barIconInk(),
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     size: Dp = Bar.icon,
     flipped: Boolean = false,
     width: Dp = Bar.touchTarget,
@@ -200,8 +200,11 @@ class PageImageCache(
         val answer = owner.fetcher.answer(url)
         currentCoroutineContext().ensureActive()
         return when (answer) {
-            is FaviconAnswer.Found -> runCatching { decode(answer.bytes, longestSide) }.getOrNull()
-                ?.also { image -> images.retain(started) { memory.put(keyOf(url, longestSide), image) } }
+            is FaviconAnswer.Found -> {
+                val image = runCatching { decode(answer.bytes, longestSide) }.getOrNull()
+                if (image == null) owner.missing.add(url) else images.retain(started) { memory.put(keyOf(url, longestSide), image) }
+                image
+            }
             FaviconAnswer.Gone -> {
                 owner.missing.add(url)
                 null
@@ -290,24 +293,24 @@ private fun siteFavicon(pageUrl: String?): String? {
 }
 
 @Composable
-fun Favicon(iconUrl: String?, pageUrl: String?, size: Dp = 16.dp, live: ImageBitmap? = null, isPrivate: Boolean = false) {
-    val source = iconUrl ?: remember(pageUrl) { fallbackFavicon(pageUrl) }
+fun Favicon(iconUrl: String?, pageUrl: String?, size: Dp = 16.dp, live: ImageBitmap? = null, isPrivate: Boolean = false, bare: Boolean = false) {
+    val sources = remember(iconUrl, pageUrl) { listOfNotNull(iconUrl, fallbackFavicon(pageUrl)).distinct() }
     val longestSide = with(LocalDensity.current) { size.roundToPx() * 2 }
-    var image by remember(source, longestSide, isPrivate) { mutableStateOf(source?.let { FaviconCache.cached(it, longestSide, isPrivate) }) }
-    LaunchedEffect(source, longestSide, isPrivate) {
-        if (image == null && source != null) image = FaviconCache.load(source, longestSide, isPrivate)
+    var image by remember(sources, longestSide, isPrivate) { mutableStateOf(sources.firstNotNullOfOrNull { FaviconCache.cached(it, longestSide, isPrivate) }) }
+    LaunchedEffect(sources, longestSide, isPrivate) {
+        for (source in sources) if (image == null) image = FaviconCache.load(source, longestSide, isPrivate)
     }
     val shown = live ?: image
     if (shown != null) {
         Image(bitmap = shown, contentDescription = null, modifier = Modifier.size(size).clip(Corners.of(size / 5)))
     } else {
-        Monogram(pageUrl, size)
+        Monogram(pageUrl, size, bare)
     }
 }
 
 @Composable
-private fun letterStyle(circle: Dp): TextStyle {
-    val letter = with(LocalDensity.current) { (circle * 0.6f).toSp() }
+private fun letterStyle(circle: Dp, share: Float): TextStyle {
+    val letter = with(LocalDensity.current) { (circle * share).toSp() }
     return LocalTextStyle.current.copy(
         fontSize = letter,
         lineHeight = letter,
@@ -319,15 +322,15 @@ private fun letterStyle(circle: Dp): TextStyle {
 }
 
 @Composable
-fun Monogram(pageUrl: String?, size: Dp) {
+fun Monogram(pageUrl: String?, size: Dp, bare: Boolean = false) {
     val host = pageUrl?.let(BrowserUrl::host)?.removePrefix("www.")
     val letter = host?.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()
     Box(
-        modifier = Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        modifier = Modifier.size(size).then(if (bare) Modifier else Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)),
         contentAlignment = Alignment.Center,
     ) {
         if (letter != null) {
-            Text(letter.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = letterStyle(size))
+            Text(letter.toString(), color = MaterialTheme.colorScheme.onSurfaceVariant, style = letterStyle(size, if (bare) 0.8f else 0.6f))
         } else {
             Symbol(com.ardia.design.ArdiaSymbols.globe, size = size * 0.8f, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }

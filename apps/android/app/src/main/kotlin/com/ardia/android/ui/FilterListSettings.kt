@@ -1,7 +1,6 @@
 package com.ardia.android.ui
 
 import android.text.format.DateUtils
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,13 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,8 +24,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -49,7 +42,9 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
-import com.ardia.design.Corners
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassField
+import com.ardia.android.glass.GlassDialog
 
 internal data class ListFacts(val text: String, val isWarning: Boolean)
 
@@ -319,12 +314,12 @@ private fun AddFilterListDialog(blocking: AndroidBlocking, close: () -> Unit) {
             }
         }
     }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = { if (!adding) close() },
         title = { Text(FilterListWords.addTitle) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+                GlassField(
                     value = address,
                     onValueChange = {
                         address = it
@@ -343,10 +338,10 @@ private fun AddFilterListDialog(blocking: AndroidBlocking, close: () -> Unit) {
             if (adding) {
                 CircularProgressIndicator(Modifier.size(24.dp), color = scheme.onSurfaceVariant, strokeWidth = 2.dp)
             } else {
-                TextButton(onClick = add, enabled = url != null) { Text(FilterListWords.add) }
+                GlassTextButton(onClick = add, enabled = url != null) { Text(FilterListWords.add) }
             }
         },
-        dismissButton = { TextButton(onClick = close, enabled = !adding) { Text(FilterListWords.cancel) } },
+        dismissButton = { GlassTextButton(onClick = close, enabled = !adding) { Text(FilterListWords.cancel) } },
     )
 }
 
@@ -360,15 +355,14 @@ internal fun MyFiltersPane(browser: Browser) {
     val changed = FilterListsNav.myFiltersDraft != null && FilterListsNav.myFiltersDraft != saved
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
+        GlassField(
             value = text,
             onValueChange = { FilterListsNav.myFiltersDraft = it },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp).clip(Corners.field).background(scheme.surfaceBright),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 240.dp),
             placeholder = { Text(FilterListWords.myFiltersPlaceholder, fontFamily = FontFamily.Monospace) },
             textStyle = MaterialType.bodyMedium.copy(fontFamily = FontFamily.Monospace, color = scheme.onSurface),
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
             enabled = !applying,
-            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent, disabledContainerColor = Color.Transparent),
         )
         Text(
             FilterListWords.myFiltersSummary(state.myFiltersResult.ruleCount, state.myFiltersResult.skippedCount, state.myFiltersResult.isTooLarge, changed),
@@ -397,16 +391,16 @@ internal fun MyFiltersPane(browser: Browser) {
 @Composable
 private fun ConfirmDialog(title: String, message: String, action: String, close: () -> Unit, run: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = close,
         title = { Text(title) },
         text = { Text(message) },
         confirmButton = {
-            TextButton(onClick = {
+            GlassTextButton(onClick = {
                 close()
                 run()
-            }) { Text(action, color = scheme.error) }
+            }, danger = true) { Text(action) }
         },
-        dismissButton = { TextButton(onClick = close) { Text(FilterListWords.cancel) } },
+        dismissButton = { GlassTextButton(onClick = close) { Text(FilterListWords.cancel) } },
     )
 }

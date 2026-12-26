@@ -7,18 +7,19 @@ import android.os.Looper
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import com.ardia.android.theme.ArdiaRustTheme
+import com.ardia.android.theme.GlassInk
 import com.ardia.android.theme.ThemeChoice
-import com.ardia.design.Spacing
 import java.time.Duration
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -31,7 +32,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], application = Application::class, qualifiers = "w400dp-h800dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppearancePictureTest {
-    private data class BarColors(val bar: String, val field: String, val newTab: String?)
+    private data class Picture(val page: Int, val between: Int, val field: Int, val newTab: Int)
 
     private val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
 
@@ -44,96 +45,66 @@ class AppearancePictureTest {
 
     private fun Bitmap.at(x: Float, y: Float): Int = getPixel((x * DENSITY).toInt(), (y * DENSITY).toInt())
 
-    private fun Int.hex() = "#%08x".format(this)
-
-    private fun drawnBar(choice: ThemeChoice, page: Int): Bitmap = drawn {
-        ArdiaRustTheme(choice, pageTone = page) {
-            PageBarTheme {
-                Box(Modifier.background(Color(page))) {
-                    PageBar(PageBarModel("ardia.dev", null, null, false, false, 1, 0f, false), emptyList(), {}, {}, {}, {}, {}, {}, {}, {})
-                }
-            }
-        }
-    }
-
-    private fun realBar(choice: ThemeChoice, page: Int): BarColors {
-        val bar = drawnBar(choice, page)
-        val middle = Bar.height.value / 2
-        return BarColors(
-            bar = bar.at(WIDTH / 2, 2f).hex(),
-            field = bar.at(WIDTH * 0.6f, middle).hex(),
-            newTab = bar.at(WIDTH - Bar.pad.value - Bar.touchTarget.value / 2, middle - 14f).hex(),
-        )
-    }
-
-    private fun preview(choice: ThemeChoice): Pair<BarColors, Int> {
+    private fun preview(choice: ThemeChoice): Picture {
         val picture = drawn { ArdiaRustTheme(choice) { AppearancePreviewCard(choice) } }
-        val colors = BarColors(
-            bar = picture.at(WIDTH / 2, 146f).hex(),
-            field = picture.at(WIDTH * 0.6f, 125f).hex(),
-            newTab = picture.at(WIDTH - Spacing.page.value - 26f, 114f).hex(),
-        )
-        return colors to picture.at(WIDTH / 2, 12f)
+        return Picture(picture.at(WIDTH / 2, 12f), picture.at(71f, 125f), picture.at(90f, 125f), picture.at(357f, 112f))
     }
 
-    private fun thumb(choice: ThemeChoice): Pair<BarColors, Int> {
-        val picture = drawn { ArdiaRustTheme(choice) { StyleThumb(choice, MaterialTheme.colorScheme, Color.Red) } }
-        val colors = BarColors(
-            bar = picture.at(WIDTH / 2, 48f).hex(),
-            field = picture.at(WIDTH / 2, 57f).hex(),
-            newTab = picture.at(WIDTH - 12f, 57f).hex().takeIf { !choice.material },
-        )
-        return colors to picture.at(WIDTH / 2, 3f)
+    private fun thumb(choice: ThemeChoice): Picture {
+        val picture = drawn { ArdiaRustTheme(choice) { StyleThumb(choice, MaterialTheme.colorScheme, tone) } }
+        return Picture(picture.at(WIDTH / 2, 3f), picture.at(26.5f, 57f), picture.at(WIDTH / 2, 57f), picture.at(WIDTH - 11f, 57f))
     }
 
-    private val classicChoices = listOf("light", "dark").flatMap { scheme ->
-        listOf("neutral", "plum").flatMap { color ->
-            listOf(true, false).flatMap { matches ->
-                listOf("none", "bar", "plus").map { tint ->
-                    ThemeChoice(color, false, scheme, material = false, barMatchesPage = matches, barTint = tint)
-                }
-            }
-        }
+    private fun glassOn(page: Int, tone: Color, dark: Boolean): Int = GlassInk.fill(tone, dark, panel = false).compositeOver(Color(page)).toArgb()
+
+    private fun assertNear(message: String, expected: Int, actual: Int) {
+        val away = listOf(16, 8, 0).maxOf { abs((expected shr it and 0xff) - (actual shr it and 0xff)) }
+        assertTrue("$message: expected #%08x, drew #%08x".format(expected, actual), away <= 2)
     }
 
-    private val choices = classicChoices + listOf("light", "dark").map { ThemeChoice("plum", false, it, material = true) }
+    private val choices = listOf("light", "dark").flatMap { scheme ->
+        listOf(true, false).map { matches -> ThemeChoice("plum", false, scheme, material = false, barMatchesPage = matches) } +
+            ThemeChoice("plum", false, scheme, material = true)
+    }
 
     @Test
-    fun thePreviewShowsTheBarInTheColoursTheBrowserDraws() {
+    fun thePreviewPiecesAreTheGlassTheBrowserDraws() {
         for (choice in choices) {
-            val (picture, page) = preview(choice)
-            assertEquals("$choice", realBar(choice, page), picture)
+            val shown = preview(choice)
+            val glass = glassOn(shown.page, tone, choice.scheme == "dark")
+            assertNear("$choice address", glass, shown.field)
+            assertNear("$choice new tab", glass, shown.newTab)
         }
     }
 
     @Test
-    fun theStylePicturesShowTheBarInTheColoursTheBrowserDraws() {
+    fun theStylePicturesPiecesAreTheGlassTheBrowserDraws() {
         for (choice in choices) {
-            val (picture, page) = thumb(choice)
-            val real = realBar(choice, page)
-            assertEquals("$choice", if (choice.material) real.copy(newTab = null) else real, picture)
+            val shown = thumb(choice)
+            val glass = glassOn(shown.page, tone, choice.scheme == "dark")
+            assertNear("$choice address", glass, shown.field)
+            assertNear("$choice new tab", glass, shown.newTab)
         }
     }
 
     @Test
-    fun matchingThePageAndTintingTheBarAreVisibleInThePreview() {
-        val plain = ThemeChoice("plum", false, "dark", material = false, barMatchesPage = false)
-        val shown = listOf(plain, plain.copy(barMatchesPage = true), plain.copy(barTint = "bar"), plain.copy(barTint = "plus")).map { preview(it).first }
+    fun thePageShowsBetweenTheBarsPieces() {
+        for (choice in choices) for (shown in listOf(preview(choice), thumb(choice))) {
+            assertEquals("$choice", shown.page, shown.between)
+            assertNotEquals("$choice", shown.page, shown.field)
+        }
+    }
+
+    @Test
+    fun theColorAndTheSchemeAreVisibleInThePreview() {
+        val plum = ThemeChoice("plum", false, "dark", material = false)
+        val shown = listOf(plum, plum.copy(color = "green"), plum.copy(scheme = "light")).map { preview(it).field }
         assertEquals("$shown", shown.size, shown.toSet().size)
-    }
-
-    @Test
-    fun thePageShowsBetweenTheBarsControlsInClassicOnly() {
-        val page = Color.Red.toArgb()
-        for (choice in choices) {
-            val betweenTabsAndAddress = Bar.pieceEdge + Bar.touchTarget + Bar.pieceGap / 2
-            val between = drawnBar(choice, page).at(betweenTabsAndAddress.value, Bar.height.value / 2)
-            assertEquals("$choice", !choice.material, between == page)
-        }
     }
 
     private companion object {
         const val DENSITY = 2f
         const val WIDTH = 400f
+        val tone = GlassInk.toneOf("plum")
     }
 }

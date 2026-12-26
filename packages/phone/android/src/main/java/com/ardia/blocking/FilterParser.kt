@@ -101,22 +101,10 @@ object FilterParser {
     private val unsupportedCosmetic = listOf("#?#", "#$#", "#%#", "#@?#", "#@$#", "#@%#", "##+js(", "#@#+js(", "##^", "#@#^", "#$?#", "#@$?#")
     private val hostsFileAddresses = setOf("0.0.0.0", "127.0.0.1", "::", "::1", "0")
     private val hostsFileIgnored = setOf("localhost", "localhost.localdomain", "local", "broadcasthost", "0.0.0.0", "ip6-localhost")
-    private val skippedOptions = setOf(
-        "csp", "removeparam", "queryprune", "redirect-rule", "rewrite", "replace", "header", "permissions", "urltransform", "uritransform",
-        "method", "to", "denyallow", "sitekey", "genericblock", "specifichide", "shide", "cookie", "hls", "jsonprune",
-        "network", "app", "stealth", "urlskip", "inline-script", "inline-font", "strict1p", "strict3p", "strict-first-party",
-        "strict-third-party", "cname", "ipaddress", "popunder", "webrtc", "object-subrequest", "doc-elemhide", "content", "extension",
-        "jsinject", "xmlprune",
-    )
     private val allowedPseudoClasses = setOf(
         "not", "nth-child", "nth-of-type", "nth-last-child", "nth-last-of-type", "first-child", "last-child", "only-child",
         "first-of-type", "last-of-type", "only-of-type", "empty", "root", "is", "where", "has", "link", "visited", "checked",
     )
-    private val otherOptions = setOf(
-        "third-party", "3p", "first-party", "1p", "match-case", "important", "all", "redirect", "empty", "mp4", "document", "doc",
-        "elemhide", "ehide", "generichide", "ghide", "domain", "from", "badfilter",
-    )
-    private val optionStart = Regex("""(?<!\\)\$(?:_+,)*~?([A-Za-z0-9-]+)[,=]""")
     private const val HOST_STOPS = "^/*|?:$"
 
     internal const val MAX_LINE_LENGTH = 16_384
@@ -364,8 +352,8 @@ object FilterParser {
             }
         }
         val isRegexBody = body.length > 2 && body.startsWith("/") && body.endsWith("/")
+        if (isRegexBody && FilterOptions.isLeftIn(body)) return skip(SkipReason.UNSUPPORTED_OPTION)
         if (!isRegexBody && body.any { it == ' ' || it == '\t' || it == '$' }) return skip(SkipReason.UNSUPPORTED_PATTERN)
-        if (isRegexBody && holdsOptions(body)) return skip(SkipReason.UNSUPPORTED_OPTION)
         if ("badfilter" in options) return NetworkParse.Badfilter(filterKey(isException, body, options.filter { it != "badfilter" }))
         val key = filterKey(isException, body, options)
 
@@ -413,7 +401,7 @@ object FilterParser {
                     excludeDomains = excludes.distinct()
                 }
                 else -> {
-                    if (base in skippedOptions) return skip(SkipReason.UNSUPPORTED_OPTION)
+                    if (base in FilterOptions.skipped) return skip(SkipReason.UNSUPPORTED_OPTION)
                     val type = resourceType(base) ?: return skip(SkipReason.UNSUPPORTED_OPTION)
                     if (negative) negated = negated or type.bit else included = included or type.bit
                 }
@@ -506,11 +494,6 @@ object FilterParser {
 
     private fun filterKey(isException: Boolean, pattern: String, options: List<String>): String =
         (if (isException) "@@" else "") + pattern + if (options.isEmpty()) "" else "$" + options.joinToString(",")
-
-    private fun holdsOptions(body: String): Boolean = optionStart.findAll(body).any { match ->
-        val name = match.groupValues[1].lowercase()
-        name in skippedOptions || name in otherOptions || resourceType(name) != null
-    }
 
     private fun isOptionChar(char: Char): Boolean =
         char in 'a'..'z' || char in 'A'..'Z' || char in '0'..'9' || ",=|~._-*".indexOf(char) >= 0
