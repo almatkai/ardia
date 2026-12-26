@@ -24,6 +24,8 @@ fun interface DownloadCookies {
 interface DownloadSessions {
     fun privateCookieHeader(url: String, session: String): String?
 
+    fun profileCookieHeader(url: String, profile: String): String? = null
+
     fun isPrivateSessionLive(session: String): Boolean
 
     fun addPrivateSessionEndListener(listener: (String) -> Unit): AutoCloseable?
@@ -125,7 +127,10 @@ object DownloadRules {
     }
 
     fun cookiesFor(download: PageDownload, cookies: DownloadCookies, sessions: DownloadSessions?): (String) -> String? {
-        if (!download.isPrivate) return { url -> cookies.cookieHeader(url, false) }
+        if (!download.isPrivate) {
+            val profile = download.profile ?: return { url -> cookies.cookieHeader(url, false) }
+            return { url -> sessions?.profileCookieHeader(url, profile) }
+        }
         val session = download.privateSession ?: return { null }
         val bound = sessions ?: return { null }
         return { url -> bound.privateCookieHeader(url, session) }

@@ -62,6 +62,9 @@ internal object VideoGestureMath {
     const val SHORTEST_SEEK_SPAN = 30.0
     const val LONGEST_SEEK_SPAN = 180.0
     const val DIMMEST = 0.01f
+    const val LEAVE_SHARE = 0.18f
+    const val PINCH_OUT = 1.12f
+    const val PINCH_IN = 0.9f
 
     enum class Side { Start, Middle, End }
 
@@ -140,7 +143,19 @@ private fun GestureHud(state: GestureHudState) {
 }
 
 internal class FullscreenGestures(private val activity: Activity, private val frame: FrameLayout, private val playback: FullscreenPlayback?, private val used: () -> Unit = {}) {
-    private enum class Mode { Brightness, Volume, Seek }
+    interface PlayerHooks {
+        fun scrubbed(fraction: Float)
+
+        fun scrubDone(fraction: Float?)
+
+        fun pulled(distance: Float)
+
+        fun letGo(leaves: Boolean)
+
+        fun pinched(fills: Boolean)
+    }
+
+    private enum class Mode { Brightness, Volume, Seek, Leave, Pinch }
 
     private val density = activity.resources.displayMetrics.density
     private val slop = ViewConfiguration.get(activity).scaledTouchSlop
@@ -152,6 +167,11 @@ internal class FullscreenGestures(private val activity: Activity, private val fr
     private val hideHud = Runnable { hud.shown = false }
     var enabled = true
     var blocked: ((Float, Float) -> Boolean)? = null
+    var player: PlayerHooks? = null
+    var touchedAt = 0L
+        private set
+    private var spread = 0f
+    private var spreadNow = 0f
     private var downX = 0f
     private var downY = 0f
     private var tracking = false
@@ -168,8 +188,9 @@ internal class FullscreenGestures(private val activity: Activity, private val fr
     })
 
     fun observe(event: MotionEvent) {
+        touchedAt = event.eventTime
         if (event.actionMasked == MotionEvent.ACTION_DOWN) tapping = enabled && !nearEdge(event.x, event.y) && blocked?.invoke(event.x, event.y) != true
-        if (!enabled || !tapping || mode != null || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+        if (!enabled || player != null || !tapping || mode != null || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
             tapping = false
             val cancel = MotionEvent.obtain(event)
             cancel.action = MotionEvent.ACTION_CANCEL
@@ -215,14 +236,51 @@ internal class FullscreenGestures(private val activity: Activity, private val fr
                 if (mode == null) mode = decide(event)
                 mode?.let { moved(it, event) }
             }
-            MotionEvent.ACTION_POINTER_DOWN -> finish()
-            MotionEvent.ACTION_UP -> {
-                if (mode == Mode.Seek) commitSeek() else if (mode != null) used()
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                abandon()
+                finish()
+                if (player != null && event.pointerCount == 2 && blocked?.invoke(downX, downY) != true) startPinch(event)
+            }
+            MotionEvent.ACTION_POINTER_UP -> if (mode == Mode.Pinch) {
+                endPinch()
                 finish()
             }
-            MotionEvent.ACTION_CANCEL -> finish()
+            MotionEvent.ACTION_UP -> {
+                when (mode) {
+                    Mode.Seek -> commitSeek()
+                    Mode.Leave -> player?.letGo(event.y - downY > frame.height * VideoGestureMath.LEAVE_SHARE)
+                    Mode.Pinch -> endPinch()
+                    null -> Unit
+                    else -> used()
+                }
+                finish()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                abandon()
+                finish()
+            }
         }
     }
+
+    private fun abandon() {
+        if (mode == Mode.Seek) player?.scrubDone(null)
+        if (mode == Mode.Leave) player?.letGo(false)
+    }
+
+    private fun startPinch(event: MotionEvent) {
+        mode = Mode.Pinch
+        tracking = true
+        spread = spreadOf(event)
+        spreadNow = spread
+    }
+
+    private fun endPinch() {
+        if (spread <= 0f) return
+        val grown = spreadNow / spread
+        if (grown > VideoGestureMath.PINCH_OUT) player?.pinched(true) else if (grown < VideoGestureMath.PINCH_IN) player?.pinched(false)
+    }
+
+    private fun spreadOf(event: MotionEvent): Float = kotlin.math.hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1))
 
     private fun nearEdge(x: Float, y: Float): Boolean =
         x < edge || x > frame.width - edge || y < edge || y > frame.height - edge
@@ -234,7 +292,7 @@ internal class FullscreenGestures(private val activity: Activity, private val fr
             return when (VideoGestureMath.side(downX, frame.width)) {
                 VideoGestureMath.Side.Start -> Mode.Brightness.also { startLevel = currentBrightness() }
                 VideoGestureMath.Side.End -> Mode.Volume.takeIf { audio != null && !audio.isVolumeFixed }?.also { startLevel = currentVolume() }
-                VideoGestureMath.Side.Middle -> null
+                VideoGestureMath.Side.Middle -> Mode.Leave.takeIf { player != null && dy > 0 }
             }
         }
         if (abs(dx) > slop && abs(dx) > abs(dy) * 1.2f) {
@@ -265,6 +323,7 @@ internal class FullscreenGestures(private val activity: Activity, private val fr
                 val from = seekFrom ?: return
                 val duration = from.duration ?: return
                 seekTarget = VideoGestureMath.seekTarget(from.position, duration, event.x - downX, frame.width)
+                player?.let { return it.scrubbed((seekTarget / duration).toFloat()) }
                 show(
                     GestureHudLine(
                         if (seekTarget < from.position) ArdiaSymbols.backwardFill else ArdiaSymbols.forwardFill,
@@ -274,10 +333,15 @@ internal class FullscreenGestures(private val activity: Activity, private val fr
                     ),
                 )
             }
+            Mode.Leave -> player?.pulled(event.y - downY)
+            Mode.Pinch -> if (event.pointerCount > 1) spreadNow = spreadOf(event)
         }
     }
 
     private fun commitSeek() {
+        val duration = seekFrom?.duration
+        val hooks = player
+        if (hooks != null && duration != null) return hooks.scrubDone((seekTarget / duration).toFloat())
         val sent = playback?.seek(seekTarget) == true
         if (sent) used()
         lab("seek ${seekTarget.roundToInt()} sent=$sent")

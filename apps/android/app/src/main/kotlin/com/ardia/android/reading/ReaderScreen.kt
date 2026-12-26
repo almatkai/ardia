@@ -29,7 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -68,6 +67,7 @@ import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
 import com.ardia.design.Radius
 import com.ardia.design.ReaderPalette
+import com.ardia.android.glass.GlassButton
 
 class ReaderInk(val background: Color, val ink: Color, val secondary: Color) {
     companion object {
@@ -140,7 +140,7 @@ fun ReaderScreen(session: PageReader, reading: Reading) {
                     Symbol(ArdiaSymbols.docPlaintext, size = 40.dp, tint = ink.secondary)
                     Text(ReaderWords.noArticle, style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold), color = ink.ink)
                     Text(phase.message, style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp), color = ink.secondary)
-                    FilledTonalButton(onClick = session::retry) { Text(ReaderWords.tryAgain) }
+                    GlassButton(onClick = session::retry) { Text(ReaderWords.tryAgain) }
                 }
                 is PageReader.Phase.Ready -> Article(phase.content, session.title, look, ink)
             }

@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use ardia_state::TabId;
 use ardia_state::tabs::Tab;
@@ -15,7 +15,7 @@ use crate::media::mini_player::now_ms;
 use crate::media::session::{NowPlaying, Session, format_time};
 use crate::media::visualizer::motion::{Smoothing, VisualizerFrame};
 use crate::media::visualizer::palette::VisualizerPalette;
-use crate::media::visualizer::spectrum::{BANDS, SpectrumChannel};
+use crate::media::visualizer::spectrum::{BANDS, Spectrum, SpectrumChannel};
 use crate::scale::px;
 use crate::window::chrome::Chrome;
 
@@ -27,7 +27,6 @@ pub const WAVE_ROW: f32 = WAVE_HEIGHT + WAVE_GAP;
 pub const FLAT: f32 = 0.1;
 const MAX_COLUMNS: usize = 120;
 const LIVE_SPREAD: f32 = 0.03;
-const FRESH: Duration = Duration::from_millis(300);
 const BLEND: f32 = 0.35;
 const LOW_BANDS: usize = 12;
 const PEAK_FLOOR: f32 = 0.35;
@@ -198,10 +197,36 @@ fn live_loudness(frame: &VisualizerFrame) -> f32 {
 pub fn shown(c: &Chrome, tab: &TabId, session: &Session) -> bool {
     c.state.settings.player_track_wave
         && !session.now.is_call(c.host.media_access(tab))
-        && session
-            .now
-            .duration
-            .is_some_and(|duration| duration.is_finite() && duration > 0.0)
+        && has_length(&session.now)
+}
+
+pub fn has_length(now: &NowPlaying) -> bool {
+    now.duration
+        .is_some_and(|duration| duration.is_finite() && duration > 0.0)
+}
+
+fn playhead(now: &NowPlaying) -> f32 {
+    match now.duration {
+        Some(duration) if duration > 0.0 => {
+            ((now.position_at(now_ms()) / duration) as f32).clamp(0.0, 1.0)
+        }
+        _ => 0.0,
+    }
+}
+
+pub fn record(tab: &TabId, now: &NowPlaying, spectrum: &Spectrum) {
+    if now.is_playing()
+        && has_length(now)
+        && spectrum.running
+        && !spectrum.unavailable
+        && let Some(at) = spectrum.received
+    {
+        let level = loudness(&spectrum.bands);
+        with_book(|book| {
+            book.wave(TrackKey::of(tab, now))
+                .record(playhead(now), level, at)
+        });
+    }
 }
 
 pub fn time_label(session: &Session) -> String {
@@ -311,23 +336,7 @@ impl Render for TrackWaveView {
             .map(|channel| channel.snapshot())
             .unwrap_or_default();
         let frame = self.smoothing.step(spectrum, now, reduced);
-        let duration = self.options.now.duration.unwrap_or(0.0);
-        let position = self.options.now.position_at(now_ms());
-        let head = if duration > 0.0 {
-            (position / duration) as f32
-        } else {
-            0.0
-        }
-        .clamp(0.0, 1.0);
-        if self.options.now.is_playing()
-            && spectrum.running
-            && !spectrum.unavailable
-            && let Some(at) = spectrum.received
-            && now.saturating_duration_since(at) < FRESH
-        {
-            let level = loudness(&spectrum.bands);
-            with_book(|book| book.wave(self.options.key).record(head, level, at));
-        }
+        let head = playhead(&self.options.now);
         if frame.moving && window.is_visible() {
             cx.on_next_frame(window, |_, window, cx| {
                 if window.is_visible() {
@@ -448,6 +457,8 @@ fn paint_wave(painted: &Painted, bounds: gpui::Bounds<Pixels>, window: &mut Wind
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn now() -> NowPlaying {

@@ -20,6 +20,7 @@ pub const OWNER: &str = "ardia-site-boosts";
 pub const SETTLE: Duration = Duration::from_millis(600);
 const NAME: &str = "Boosts";
 const PAINTER: &str = include_str!("../assets/boosts/page_paint.js");
+const RESTYLER: &str = include_str!("../assets/boosts/page_look.js");
 
 #[derive(Default)]
 pub struct SiteBoosts {
@@ -62,7 +63,14 @@ post("result", "null");"#,
 }
 
 fn paint_js(paint: Option<&Paint>) -> String {
-    format!("({})({});", PAINTER.trim(), json!(paint))
+    let look = paint.and_then(|paint| paint.look);
+    format!(
+        "({})({});\n({})({});",
+        RESTYLER.trim(),
+        json!(look),
+        PAINTER.trim(),
+        json!(paint)
+    )
 }
 
 pub fn live_paint_js(paint: Option<&Paint>) -> String {

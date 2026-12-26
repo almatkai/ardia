@@ -51,6 +51,31 @@ impl TextCase {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Look {
+    Soft,
+    Night,
+    Paper,
+}
+
+impl Look {
+    fn background(self) -> Option<Tint> {
+        match self {
+            Look::Soft => None,
+            Look::Night => Tint::new(235.0, 0.35),
+            Look::Paper => Tint::new(42.0, 0.3),
+        }
+    }
+
+    fn accents(self) -> Option<Tint> {
+        match self {
+            Look::Night => Tint::new(250.0, 0.8),
+            Look::Soft | Look::Paper => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tint {
     pub hue: f64,
@@ -159,12 +184,15 @@ pub struct Paint {
     pub photos: Option<Shade>,
     pub opacity: Option<u16>,
     pub elements: Vec<ElementStyle>,
+    pub look: Option<Look>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Boost {
     pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
     pub tint: Option<Tint>,
     #[serde(skip_serializing_if = "Shade::is_plain")]
     pub background: Shade,
@@ -195,6 +223,7 @@ impl Default for Boost {
     fn default() -> Boost {
         Boost {
             enabled: true,
+            look: None,
             tint: None,
             background: Shade::default(),
             text: Shade::default(),
@@ -444,18 +473,28 @@ impl Boost {
         rules.join("\n")
     }
 
+    fn toned(&self, shade: Shade, look: Option<Tint>) -> Option<Shade> {
+        let look = look.filter(|_| self.tint.is_none());
+        Shade {
+            tint: shade.tint.or(look),
+            ..shade
+        }
+        .changed()
+    }
+
     pub fn paint(&self) -> Option<Paint> {
         let paint = Paint {
             tint: self
                 .tint
                 .and_then(|tint| Tint::new(tint.hue, tint.strength)),
-            dark: self.dark,
-            background: self.background.changed(),
+            dark: self.dark || self.look == Some(Look::Night),
+            background: self.toned(self.background, self.look.and_then(Look::background)),
             text: self.text.changed(),
-            accents: self.accents.changed(),
+            accents: self.toned(self.accents, self.look.and_then(Look::accents)),
             photos: self.photos.changed(),
             opacity: Some(self.opacity.clamp(OPACITY_MIN, 100)).filter(|opacity| *opacity < 100),
             elements: self.clone().sanitized().elements,
+            look: self.look,
         };
         Some(paint).filter(|paint| self.enabled && *paint != Paint::default())
     }

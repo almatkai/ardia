@@ -1,34 +1,27 @@
 package com.ardia.android.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.heading
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,8 +32,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,16 +50,26 @@ import com.ardia.android.browse.reopenClosedTab
 import com.ardia.android.browse.restoreClosedTabs
 import com.ardia.android.theme.MaterialType
 import com.ardia.design.ArdiaSymbols
-import com.ardia.design.Corners
-import com.ardia.design.Radius
 import com.ardia.mobile.Tab
 import com.ardia.mobile.TabGroup
 import kotlinx.coroutines.launch
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassSheet
 
 object DeckMenuWords {
     const val recentlyClosed = "Recently Closed Tabs"
     const val nothingClosed = "Tabs you close appear here."
     const val undo = "Undo"
+    const val search = "Search Tabs"
+    const val closeTab = "Close Tab"
+    const val closeAll = "Close All"
+    const val incognitoGone = "Incognito tabs can’t be reopened."
+
+    fun title(count: Int, incognito: Boolean): String = if (incognito) "Incognito" else if (count == 0) "Tabs" else if (count == 1) "1 Tab" else "$count Tabs"
+
+    fun closed(count: Int): String = if (count == 1) "Closed 1 tab" else "Closed $count tabs"
+
+    fun closeIncognito(count: Int): String = if (count == 1) "Close 1 incognito tab?" else "Close $count incognito tabs?"
 
     fun closeDuplicates(count: Int): String = "Close Duplicate Tabs ($count)"
 
@@ -76,35 +77,56 @@ object DeckMenuWords {
 }
 
 @Composable
-internal fun DeckTopBar(browser: Browser, incognito: Boolean, groups: List<TabGroup>, tabIds: List<String>, onRenameGroup: (TabGroup) -> Unit) {
+internal fun DeckTopBar(
+    browser: Browser,
+    incognito: Boolean,
+    groups: List<TabGroup>,
+    tabIds: List<String>,
+    undo: SnackbarHostState,
+    query: String,
+    onQuery: (String) -> Unit,
+    searchable: Boolean,
+    onRenameGroup: (TabGroup) -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val undo = remember { SnackbarHostState() }
     val snapshot by browser.snapshot.collectAsState()
     var menu by remember { mutableStateOf(false) }
     var closedSheet by remember { mutableStateOf(false) }
     var groupsSheet by remember { mutableStateOf(false) }
+    var searching by remember(incognito) { mutableStateOf(false) }
+    val endSearch = {
+        searching = false
+        onQuery("")
+    }
+    BackHandler(enabled = searching && searchable) { endSearch() }
     LaunchedEffect(groups.isEmpty()) { if (groups.isEmpty()) groupsSheet = false }
     val duplicates = remember(snapshot, menu) { if (menu && !incognito) browser.duplicateTabIds().size else 0 }
-    val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Box(Modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .height(Bar.touchTarget)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .height(DeckGeometry.TOP.dp)
+            .padding(horizontal = Bar.edge),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (searching) {
+            GlassSearch(query, onQuery, DeckMenuWords.search, endSearch)
+        } else {
             Text(
-                if (incognito) "Incognito" else "Tabs",
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                style = MaterialType.titleMedium,
+                DeckMenuWords.title(tabIds.size, incognito),
+                modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+                style = MaterialType.titleLarge,
+                fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurface,
                 maxLines = 1,
             )
+        }
+        GlassCluster {
+            if (!searching) BarIconButton(ArdiaSymbols.magnifyingglass, DeckMenuWords.search, { searching = true }, tint = scheme.onSurface, width = 44.dp, size = 20.dp)
             Box {
-                BarIconButton(ArdiaSymbols.ellipsis, "More", { menu = true }, modifier = Modifier.graphicsLayer { rotationZ = 90f })
+                BarIconButton(ArdiaSymbols.ellipsis, "More", { menu = true }, modifier = Modifier.graphicsLayer { rotationZ = 90f }, tint = scheme.onSurface, width = 44.dp, size = 22.dp)
                 ExpressiveMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (tabIds.size > 1) {
                         menuItem(text = { Text(TabGroupWords.tidyTabs) }, leadingIcon = { Symbol(ArdiaSymbols.sparkles) }, onClick = {
@@ -152,10 +174,6 @@ internal fun DeckTopBar(browser: Browser, incognito: Boolean, groups: List<TabGr
                 }
             }
         }
-        SnackbarHost(
-            hostState = undo,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = navigation + Bar.inset + Bar.height + 12.dp),
-        ) { Snackbar(it) }
     }
     if (closedSheet) {
         RecentlyClosedSheet(browser, onDismiss = { closedSheet = false })
@@ -165,20 +183,16 @@ internal fun DeckTopBar(browser: Browser, incognito: Boolean, groups: List<TabGr
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun RecentlyClosedSheet(browser: Browser, onDismiss: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val closed = remember { browser.recentlyClosedTabs() }
     val reopen: (Tab) -> Unit = { tab ->
-        scope.launch { sheet.hide() }.invokeOnCompletion {
-            onDismiss()
-            browser.reopenClosedTab(tab.id)
-        }
+        onDismiss()
+        browser.reopenClosedTab(tab.id)
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, shape = Corners.top(Radius.panel), containerColor = scheme.surfaceContainerLow) {
+    GlassSheet(onDismissRequest = onDismiss) {
         Text(
             DeckMenuWords.recentlyClosed,
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
@@ -196,10 +210,9 @@ private fun RecentlyClosedSheet(browser: Browser, onDismiss: () -> Unit) {
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 items(closed.size, key = { closed[it].id }) { index ->
-                    ClosedTabRow(closed[index], segmentShape(index, closed.size)) { reopen(closed[index]) }
+                    ClosedTabRow(closed[index], Modifier.glassSegment(index, closed.size, inset = 0.dp)) { reopen(closed[index]) }
                 }
             }
         }
@@ -208,14 +221,12 @@ private fun RecentlyClosedSheet(browser: Browser, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ClosedTabRow(tab: Tab, shape: Shape, onReopen: () -> Unit) {
+private fun ClosedTabRow(tab: Tab, modifier: Modifier, onReopen: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val title = tab.title.ifBlank { shownHost(tab.url).ifBlank { "Untitled Tab" } }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(scheme.surfaceContainer)
             .clickable(onClickLabel = "Reopen", onClick = onReopen)
             .heightIn(min = 56.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -241,7 +252,7 @@ internal fun DeckEmpty(searching: Boolean, hasGroups: Boolean, incognito: Boolea
             Text("Open Tab Groups to expand a group.", style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
         } else if (!searching) {
             Text("Tabs you open appear here. Inactive tabs move to the Archive.", style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            if (!incognito) TextButton(onClick = onArchive) { Text("Open Archive", style = MaterialType.labelLarge, color = scheme.primary) }
+            if (!incognito) GlassTextButton(onClick = onArchive) { Text("Open Archive", style = MaterialType.labelLarge, color = scheme.primary) }
         }
     }
 }

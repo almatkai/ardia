@@ -25,7 +25,7 @@ object PhoneSpaces {
 
     fun open(browser: Browser, url: String, spaceId: String): Boolean {
         val spaces = browser.store.snapshot.value.spaces
-        val known = browser.store.spaces.value.map { it.id to it.name }
+        val known = browser.spaces.lineup.value.spaces.map { it.id to it.name }
         return when (val target = PhoneSpaceTarget.resolve(spaceId, known, spaces.current, spaces.defaultId)) {
             PhoneSpaceTarget.Unknown -> false
             PhoneSpaceTarget.Shown -> browser.openTab(url, TabOrigin.SHARE, isPrivate = false) != null

@@ -34,6 +34,7 @@ fn boost_colour_and_dark_repaint_the_page_instead_of_covering_it() {
             "photos": null,
             "opacity": null,
             "elements": [],
+            "look": null,
         })
     );
     assert_eq!(Boost::default().paint(), None);
@@ -80,6 +81,55 @@ fn boost_parts_are_painted_apart_and_kept_only_when_changed() {
             .text
             .is_plain()
     );
+}
+
+#[test]
+fn a_look_colors_the_page_only_where_the_user_chose_nothing() {
+    let look = |look, edit: fn(&mut Boost)| {
+        let mut boost = Boost {
+            look: Some(look),
+            ..Boost::default()
+        };
+        edit(&mut boost);
+        boost.paint().expect("a look always paints")
+    };
+    let soft = look(Look::Soft, |_| {});
+    assert_eq!(
+        (soft.look, soft.dark, soft.background, soft.accents),
+        (Some(Look::Soft), false, None, None)
+    );
+    let night = look(Look::Night, |_| {});
+    assert!(night.dark && night.background.is_some() && night.accents.is_some());
+    let own = Tint::new(120.0, 0.5);
+    let tinted = look(Look::Night, |b| b.tint = Tint::new(120.0, 0.5));
+    assert_eq!(
+        (tinted.tint, tinted.background, tinted.accents),
+        (own, None, None),
+        "a color for the whole page wins over the look's own"
+    );
+    let paged = look(Look::Paper, |b| b.background.tint = Tint::new(120.0, 0.5));
+    assert_eq!(paged.background.unwrap().tint, own);
+    let lit = look(Look::Paper, |b| b.background.light = 80).background;
+    assert!(lit.is_some_and(|shade| shade.light == 80 && shade.tint.is_some()));
+}
+
+#[test]
+fn a_look_is_kept_alone_and_leaves_no_trace_when_taken_off() {
+    let mut boost = Boost {
+        look: Some(Look::Paper),
+        ..Boost::default()
+    };
+    assert!(boost.is_active() && !boost.is_plain());
+    let kept = serde_json::to_value(&boost).unwrap();
+    assert_eq!(kept["look"], "paper");
+    assert_eq!(serde_json::from_value::<Boost>(kept).unwrap(), boost);
+    boost.enabled = false;
+    assert_eq!(boost.paint(), None);
+    boost.enabled = true;
+    boost.look = None;
+    assert!(boost.is_plain());
+    let kept = serde_json::to_value(&boost).unwrap();
+    assert!(kept.get("look").is_none());
 }
 
 #[test]

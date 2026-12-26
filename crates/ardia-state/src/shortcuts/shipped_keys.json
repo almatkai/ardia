@@ -10,6 +10,216 @@
         "now": null,
         "pullRequest": 13739,
         "ownerSaid": "2026-12-22 16:55 IST, cap thread"
+      },
+      {
+        "os": "mac",
+        "key": "⌃1",
+        "was": "switchProfile:profile-1",
+        "now": "switchProfile:space-1",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "mac",
+        "key": "⌃2",
+        "was": "switchProfile:profile-2",
+        "now": "switchProfile:space-2",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "mac",
+        "key": "⌃3",
+        "was": "switchProfile:profile-3",
+        "now": "switchProfile:space-3",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "mac",
+        "key": "⌃4",
+        "was": "switchProfile:profile-4",
+        "now": "switchProfile:space-4",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "mac",
+        "key": "⌃5",
+        "was": "switchProfile:profile-5",
+        "now": "switchProfile:space-5",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "mac",
+        "key": "⌃6",
+        "was": "switchProfile:profile-6",
+        "now": "switchProfile:space-6",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "mac",
+        "key": "⌃7",
+        "was": "switchProfile:profile-7",
+        "now": "switchProfile:space-7",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "mac",
+        "key": "⌃8",
+        "was": "switchProfile:profile-8",
+        "now": "switchProfile:space-8",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "mac",
+        "key": "⌃9",
+        "was": "switchProfile:profile-9",
+        "now": "switchProfile:space-9",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "mac",
+        "key": "⌥⇧⌘B",
+        "was": null,
+        "now": "editBoost",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "windows",
+        "key": "Alt+1",
+        "was": "switchProfile:profile-1",
+        "now": "switchProfile:space-1",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "windows",
+        "key": "Alt+2",
+        "was": "switchProfile:profile-2",
+        "now": "switchProfile:space-2",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "windows",
+        "key": "Alt+3",
+        "was": "switchProfile:profile-3",
+        "now": "switchProfile:space-3",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "windows",
+        "key": "Alt+4",
+        "was": "switchProfile:profile-4",
+        "now": "switchProfile:space-4",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "windows",
+        "key": "Alt+5",
+        "was": "switchProfile:profile-5",
+        "now": "switchProfile:space-5",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "windows",
+        "key": "Alt+6",
+        "was": "switchProfile:profile-6",
+        "now": "switchProfile:space-6",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "windows",
+        "key": "Alt+7",
+        "was": "switchProfile:profile-7",
+        "now": "switchProfile:space-7",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "windows",
+        "key": "Alt+8",
+        "was": "switchProfile:profile-8",
+        "now": "switchProfile:space-8",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "windows",
+        "key": "Alt+9",
+        "was": "switchProfile:profile-9",
+        "now": "switchProfile:space-9",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "windows",
+        "key": "Ctrl+Alt+Shift+B",
+        "was": null,
+        "now": "editBoost",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "linux",
+        "key": "Alt+1",
+        "was": "switchProfile:profile-1",
+        "now": "switchProfile:space-1",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "linux",
+        "key": "Alt+2",
+        "was": "switchProfile:profile-2",
+        "now": "switchProfile:space-2",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "linux",
+        "key": "Alt+3",
+        "was": "switchProfile:profile-3",
+        "now": "switchProfile:space-3",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "linux",
+        "key": "Alt+4",
+        "was": "switchProfile:profile-4",
+        "now": "switchProfile:space-4",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "linux",
+        "key": "Alt+5",
+        "was": "switchProfile:profile-5",
+        "now": "switchProfile:space-5",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "linux",
+        "key": "Alt+6",
+        "was": "switchProfile:profile-6",
+        "now": "switchProfile:space-6",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "linux",
+        "key": "Alt+7",
+        "was": "switchProfile:profile-7",
+        "now": "switchProfile:space-7",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "linux",
+        "key": "Alt+8",
+        "was": "switchProfile:profile-8",
+        "now": "switchProfile:space-8",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "linux",
+        "key": "Alt+9",
+        "was": "switchProfile:profile-9",
+        "now": "switchProfile:space-9",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
+      },
+      {
+        "os": "linux",
+        "key": "Ctrl+Alt+Shift+B",
+        "was": null,
+        "now": "editBoost",
+        "ownerSaid": "2026-12-26 09:40 +06, Run Nightly Build on Windows thread"
       }
     ],
     "textFieldsFirst": [

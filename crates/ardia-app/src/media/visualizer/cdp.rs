@@ -12,6 +12,7 @@ pub(super) const INSTALL: &str = include_str!("../spectrum_tap.js");
 pub(super) const READ: &str = "globalThis.__ardiaSpectrumRead?.() ?? null";
 pub(super) const STOP: &str = "globalThis.__ardiaSpectrumStop?.(); true";
 pub(super) const POLL_EVERY: Duration = Duration::from_millis(33);
+pub(super) const RECORD_EVERY: Duration = Duration::from_millis(125);
 pub(super) const MOST_LATE: usize = 25;
 const WORLD: &str = "ardia-music-spectrum";
 pub(super) const SEARCH_AFTER: [Duration; 4] = [
@@ -22,9 +23,14 @@ pub(super) const SEARCH_AFTER: [Duration; 4] = [
 ];
 const DEADLINE: Duration = crate::page_script::EVALUATE_DEADLINE;
 
-async fn open_world(engine: &dyn BrowserEngine, tab: EngineTabId) -> Option<i64> {
+pub(in crate::media) async fn open_world(
+    engine: &dyn BrowserEngine,
+    tab: EngineTabId,
+    name: &str,
+    deadline: Duration,
+) -> Option<i64> {
     let tree = engine
-        .devtools_call(tab, "Page.getFrameTree", Some(json!({})), DEADLINE)
+        .devtools_call(tab, "Page.getFrameTree", Some(json!({})), deadline)
         .await
         .ok()?;
     let frame = tree.pointer("/frameTree/frame/id")?.as_str()?;
@@ -32,33 +38,34 @@ async fn open_world(engine: &dyn BrowserEngine, tab: EngineTabId) -> Option<i64>
         .devtools_call(
             tab,
             "Page.createIsolatedWorld",
-            Some(json!({"frameId": frame, "worldName": WORLD, "grantUniveralAccess": false})),
-            DEADLINE,
+            Some(json!({"frameId": frame, "worldName": name, "grantUniveralAccess": false})),
+            deadline,
         )
         .await
         .ok()?;
     world.get("executionContextId")?.as_i64()
 }
 
-enum Evaluation {
+pub(in crate::media) enum Evaluation {
     Value(Value),
     Gone,
     Late,
     Failed,
 }
 
-async fn evaluate(
+pub(in crate::media) async fn evaluate(
     engine: &dyn BrowserEngine,
     tab: EngineTabId,
     context: i64,
     expression: &str,
+    deadline: Duration,
 ) -> Evaluation {
     match engine
         .devtools_call(
             tab,
             "Runtime.evaluate",
             Some(json!({"expression": expression, "contextId": context, "returnByValue": true})),
-            DEADLINE,
+            deadline,
         )
         .await
     {
@@ -129,6 +136,8 @@ pub(super) async fn run(
     channel: &SpectrumChannel,
     clock: Clock,
     canceled: oneshot::Receiver<()>,
+    pace: impl Fn() -> Duration,
+    heard: impl Fn(),
 ) {
     let mut canceled = canceled.fuse();
     let mut context = None;
@@ -144,7 +153,7 @@ pub(super) async fn run(
             break;
         }
         if context.is_none() {
-            let opened = open_world(engine, tab).fuse();
+            let opened = open_world(engine, tab, WORLD, DEADLINE).fuse();
             futures::pin_mut!(opened);
             context = futures::select_biased! {
                 _ = canceled => break,
@@ -155,7 +164,7 @@ pub(super) async fn run(
                 terminal = true;
                 continue;
             };
-            let installed = evaluate(engine, tab, world, INSTALL).fuse();
+            let installed = evaluate(engine, tab, world, INSTALL, DEADLINE).fuse();
             futures::pin_mut!(installed);
             let installed = futures::select_biased! {
                 _ = canceled => break,
@@ -183,8 +192,8 @@ pub(super) async fn run(
         let Some(world) = context else {
             break;
         };
-        let due = clock.now() + POLL_EVERY;
-        let polled = evaluate(engine, tab, world, READ).fuse();
+        let due = clock.now() + pace();
+        let polled = evaluate(engine, tab, world, READ, DEADLINE).fuse();
         futures::pin_mut!(polled);
         let polled = futures::select_biased! {
             _ = canceled => break,
@@ -193,7 +202,9 @@ pub(super) async fn run(
         match polled {
             Evaluation::Value(value) if !value.is_null() => {
                 late = 0;
-                consume(channel, &value, &mut previous);
+                if consume(channel, &value, &mut previous) {
+                    heard();
+                }
                 if value.get("lost").and_then(Value::as_bool) == Some(true) {
                     let since = *lost_since.get_or_insert_with(|| clock.now());
                     let waited = clock.now().saturating_duration_since(since);
@@ -234,6 +245,6 @@ pub(super) async fn run(
         }
     }
     if let Some(world) = context {
-        let _ = evaluate(engine, tab, world, STOP).await;
+        let _ = evaluate(engine, tab, world, STOP, DEADLINE).await;
     }
 }

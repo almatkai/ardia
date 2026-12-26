@@ -76,7 +76,6 @@
     '[role="listbox"]',
     '[role="tooltip"]',
   ].join(",");
-  const HALO = [0.12, 0.3, 0.7].map((size) => `0 0 ${size}em var(--ab-halo)`).join(",");
   const PLATES = 'button,[role="button"],[class*="btn"],[class*="button"],input,select,textarea,summary';
   const SOURCE = "--ab-from-";
   const OWN = [
@@ -622,7 +621,8 @@
     const theirs = root.adoptedStyleSheets.filter((sheet) => !ours.has(sheet));
     const wanted = root === document ? [base] : [];
     if (shown.photos) wanted.push(pictures);
-    if (isColored()) wanted.push(...mirrorsIn(root, theirs));
+    const look = globalThis[Symbol.for("ardia.site.boost.look")];
+    if (isColored()) wanted.push(...mirrorsIn(root, theirs.filter((sheet) => !look?.sheets.includes(sheet))));
     const next = [...theirs, ...wanted];
     const now = root.adoptedStyleSheets;
     if (now.length !== next.length || now.some((sheet, at) => sheet !== next[at])) {
@@ -659,7 +659,12 @@
     const channels = parts.slice(0, 3).map((part) => (color.startsWith("rgb") ? part / 255 : part));
     return channels.length === 3 ? Math.max(...channels) - Math.min(...channels) : 0;
   };
+  const backdropColor = () =>
+    [document.documentElement, document.body]
+      .map((element) => getComputedStyle(element).backgroundColor)
+      .find((color) => levelOf(color).alpha > 0.5) ?? null;
   const sampledColors = () => {
+    const backdrop = backdropColor();
     const found = [];
     for (const x of [0.15, 0.5, 0.85]) {
       for (const y of [0.1, 0.5, 0.9]) {
@@ -670,7 +675,7 @@
           if (levelOf(own).alpha > 0.5) color = own;
           element = above(element);
         }
-        found.push(color);
+        found.push(color ?? backdrop);
       }
     }
     return found;
@@ -904,7 +909,7 @@
       .join(";");
     const canvas = bare ? `\n:where(html){background-color:${paint("surface", next.dark || canvasLight ? "white" : "#121212")}}` : "";
     const clear = next.opacity !== null && next.opacity !== undefined
-      ? `\n:root{--ab-ga:${next.opacity / 100};--ab-bl:${levelOf(floor).level.toFixed(4)};--ab-bc:${chromaOf(floor).toFixed(4)};--ab-veil:${paint("surface", floor, "1")};--ab-halo:oklch(from var(--ab-veil) l c h/calc(1.05 - var(--ab-ga)))}\n:root[${BEHIND_MARK}]{--ab-on:1}\n:is(${OVERLAYS}){--ab-on:0}\n[${BAND_MARK}]{--ab-most:var(--ab-ga)}\n@media screen{:where(:root[${BEHIND_MARK}]){text-shadow:${HALO}}:where(${OVERLAYS},${PLATES}){text-shadow:none}}`
+      ? `\n:root{--ab-ga:${next.opacity / 100};--ab-bl:${levelOf(floor).level.toFixed(4)};--ab-bc:${chromaOf(floor).toFixed(4)};--ab-veil:${paint("surface", floor, "1")}}\n:root[${BEHIND_MARK}]{--ab-on:1}\n:is(${OVERLAYS}){--ab-on:0}\n[${BAND_MARK}]{--ab-most:var(--ab-ga)}`
       : "";
     return `${OWN}\n:root{${values}${next.dark ? ";color-scheme:dark!important" : ""}}${canvas}${clear}\n${extra}\n${elementRules(next)}`;
   };

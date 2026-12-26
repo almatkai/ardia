@@ -349,6 +349,8 @@ class SystemDownloads(
 private class EngineSessions(private val engine: () -> PageEngine?) : DownloadSessions {
     override fun privateCookieHeader(url: String, session: String): String? = engine()?.privateCookieHeader(url, session)
 
+    override fun profileCookieHeader(url: String, profile: String): String? = engine()?.profileCookieHeader(url, profile)
+
     override fun isPrivateSessionLive(session: String): Boolean = engine()?.isPrivateSessionLive(session) ?: false
 
     override fun addPrivateSessionEndListener(listener: (String) -> Unit): AutoCloseable? = engine()?.addPrivateSessionEndListener(listener)

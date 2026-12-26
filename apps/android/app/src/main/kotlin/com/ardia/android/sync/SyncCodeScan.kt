@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -51,6 +50,7 @@ import com.ardia.settings.QrFrameAnalyzer
 import com.ardia.settings.ScanVerdict
 import com.ardia.settings.SyncCodeJudge
 import com.ardia.sync.SyncJoin
+import com.ardia.android.glass.GlassButton
 
 fun offersSyncCodeScan(context: Context): Boolean = CameraAccessCheck.hasCamera(context)
 
@@ -104,7 +104,7 @@ fun SyncCodeScanner(sync: AndroidSync, onDone: () -> Unit) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when (access) {
                         CameraAccess.Denied -> Blocked("Ardia needs the camera to scan the code. You can turn it on in Settings, or type the 24 words instead.") {
-                            Button(onClick = { context.startActivity(CameraAccessCheck.appSettings(context)) }) { Text("Open Settings") }
+                            GlassButton(onClick = { context.startActivity(CameraAccessCheck.appSettings(context)) }) { Text("Open Settings") }
                         }
                         CameraAccess.Unsupported -> Blocked("This phone’s camera isn’t available. Type the 24 words instead.")
                         else -> Unit

@@ -5,6 +5,8 @@ usage="usage: scripts/ardios-release.sh <main|nightly> [--publish] [--notes <fil
   Builds Ardios, the fork's own app, with its own version line (ardios.env), Sparkle inside and the
   fork's update key, then zips and signs the update and writes appcast.xml into dist/ardios/<version>.
   main picks the next patch version, nightly the next <next patch>-nightly.<n>; --version sets one.
+  --version with the version ardios.env already records adds the Mac to a release Windows published first:
+  it keeps the build number, uploads next to the Windows installer and leaves ardios.env alone.
   Nothing leaves this Mac without --publish. With it, the DMG and the update zip go to the GitHub release
   ardios-v<version> on ARDIOS_REPO (a prerelease for a nightly), appcast.xml replaces the one on the
   ARDIOS_FEED_TAG release the app reads, and ardios.env is committed and pushed with the new version.
@@ -71,7 +73,9 @@ case "$version" in
 esac
 { [ "$lane" = nightly ] && [ "$channel" = nightly ]; } || { [ "$lane" = main ] && [ "$channel" = stable ]; } \
   || die "$version isn't a $lane version"
-build=$((ARDIOS_BUILD + 1))
+joins=0
+[ "$version" != "$ARDIOS_VERSION" ] || joins=1
+build=$((ARDIOS_BUILD + 1 - joins))
 tag="ardios-v$version"
 stem="Ardios-$version-macos-arm64"
 dist="$root/dist/ardios/$version"
@@ -110,7 +114,12 @@ if [ "$publish" = 1 ]; then
     || die "the open release branch is $open_branch, not $release_branch: releases go out in version order"
   [ "$(git -C "$root" rev-parse "origin/$release_branch")" = "$commit" ] \
     || die "$release_branch here isn't origin's tip: pull or push it first, so the release carries everything merged into it"
-  if gh release view "$tag" -R "$ARDIOS_REPO" >/dev/null 2>&1; then die "$tag is already released"; fi
+  if listed="$(gh release view "$tag" -R "$ARDIOS_REPO" --json assets -q '.assets[].name' 2>/dev/null)"; then
+    [ "$joins" = 1 ] || die "$tag is already released: once ardios.env records it, --version $version adds the Mac"
+    [[ "$listed" != *macos-arm64* ]] || die "$tag already has a Mac build"
+  elif [ "$joins" = 1 ]; then
+    die "ardios.env records $version, but $tag has no release to add the Mac to"
+  fi
 fi
 
 sparkle_home="$("$root/scripts/release/sparkle.sh")" || die "couldn't get Sparkle"
@@ -293,21 +302,31 @@ fi
 say "Publish $tag on $ARDIOS_REPO"
 prerelease=()
 [ "$channel" = nightly ] && prerelease=(--prerelease)
-gh release create "$tag" "$dmg" "$zip" "$dist/$guide_name" -R "$ARDIOS_REPO" --target "$commit" --title "Ardios $version" \
-  --notes-file "$notes" ${prerelease[@]+"${prerelease[@]}"}
+if [ "$joins" = 1 ]; then
+  gh release upload "$tag" "$dmg" "$zip" "$dist/$guide_name" -R "$ARDIOS_REPO" --clobber
+  [ -z "$notes_file" ] || gh release edit "$tag" -R "$ARDIOS_REPO" --notes-file "$notes"
+  [ "$channel" = nightly ] || gh release edit "$tag" -R "$ARDIOS_REPO" --latest
+else
+  gh release create "$tag" "$dmg" "$zip" "$dist/$guide_name" -R "$ARDIOS_REPO" --target "$commit" --title "Ardios $version" \
+    --notes-file "$notes" ${prerelease[@]+"${prerelease[@]}"}
+fi
 if ! gh release view "$ARDIOS_FEED_TAG" -R "$ARDIOS_REPO" >/dev/null 2>&1; then
   gh release create "$ARDIOS_FEED_TAG" -R "$ARDIOS_REPO" --target "$commit" --prerelease --title "Ardios update feed" \
     --notes "The update feed installed Ardios reads (appcast.xml). Download Ardios from its own releases, not from here."
 fi
 gh release upload "$ARDIOS_FEED_TAG" "$dist/appcast.xml" -R "$ARDIOS_REPO" --clobber
 
-say "Record $version in ardios.env"
-sed -i '' -e "s/^ARDIOS_VERSION=.*/ARDIOS_VERSION=$version/" -e "s/^ARDIOS_BUILD=.*/ARDIOS_BUILD=$build/" "$env_file"
-git -C "$root" add "$env_file"
-git -C "$root" commit -q -m "chore(ardios): release $version (build $build)"
-git -C "$root" push -q origin HEAD
+if [ "$joins" = 0 ]; then
+  say "Record $version in ardios.env"
+  sed -i '' -e "s/^ARDIOS_VERSION=.*/ARDIOS_VERSION=$version/" -e "s/^ARDIOS_BUILD=.*/ARDIOS_BUILD=$build/" "$env_file"
+  git -C "$root" add "$env_file"
+  git -C "$root" commit -q -m "chore(ardios): release $version (build $build)"
+  git -C "$root" push -q origin HEAD
+fi
 say "Clean up the build: its files are on GitHub now"
 rm -rf "$dist"
 python3 -I "$root/scripts/agent/sweep-targets.py" --repo "$root" --only "$root" --idle-hours 0 || true
 say "Released Ardios $version: https://github.com/$ARDIOS_REPO/releases/tag/$tag"
-say "Windows: on a Windows PC, git pull and run scripts/ardios-release-windows.ps1 -Publish to add its installer and update feed"
+if [ "$joins" = 0 ]; then
+  say "Windows: on a Windows PC, git pull and run scripts/ardios-release-windows.ps1 -Publish to add its installer and update feed"
+fi

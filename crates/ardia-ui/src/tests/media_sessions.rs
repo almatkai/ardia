@@ -1640,6 +1640,94 @@ fn narrow_sidebar_media_controls_fit_without_overlapping_exit_pip(cx: &mut TestA
     );
 }
 
+fn likes_sent(browser: &Browser, tab: &TabId) -> usize {
+    browser
+        .host
+        .calls()
+        .iter()
+        .filter(|call| matches!(call, HostCall::ToggleLike(at) if at == tab))
+        .count()
+}
+
+#[gpui::test]
+fn the_open_card_shows_a_like_only_when_the_site_has_one(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let browser = Browser::open(cx);
+    let tab = playing_in_background(cx, &browser, 1, |_| None).remove(0);
+    let rest = browser.drawn(cx, "sidebar-player");
+    hover(&browser, cx, rest.center());
+    let like = card_control(&browser, "like");
+    let ahead = card_control(&browser, "ahead");
+    let play = card_control(&browser, "play:true");
+    assert!(browser.bounds(cx, like).is_none());
+    let play_before = browser.drawn(cx, play);
+
+    browser.host.set_media_liked(&tab, Some(false));
+    browser.redraw(cx);
+    let card = browser.drawn(cx, "sidebar-player");
+    let heart = browser.drawn(cx, like);
+    assert!(browser.drawn(cx, ahead).right() <= heart.left() + gpui::px(0.5));
+    assert!(heart.right() <= card.right() - gpui::px(6.0));
+    assert_eq!(
+        browser.drawn(cx, play),
+        play_before,
+        "the heart takes the empty slot and moves nothing"
+    );
+    let labelled = |cx: &mut TestAppContext, label: &str| {
+        super::a11y_scenes::tree(cx, browser.handle.into())
+            .iter()
+            .any(|node| node.label == label && node.presses)
+    };
+    assert!(labelled(cx, "Like"));
+    browser.click_at(cx, heart.center());
+    assert_eq!(likes_sent(&browser, &tab), 1);
+
+    browser.host.set_media_liked(&tab, Some(true));
+    browser.redraw(cx);
+    assert!(labelled(cx, "Remove Like"));
+    browser.host.set_media_liked(&tab, None);
+    browser.redraw(cx);
+    assert!(browser.bounds(cx, like).is_none());
+}
+
+#[gpui::test]
+fn a_videos_like_and_pip_fit_beside_the_transport_without_overlapping(cx: &mut TestAppContext) {
+    let _clock = super::support::SteppedClock::start();
+    let browser = Browser::open(cx);
+    let tab = playing_in_background(cx, &browser, 1, |_| None).remove(0);
+    browser
+        .host
+        .set_now_playing(&tab, Some(pip_video()), now_ms());
+    browser.host.set_media_liked(&tab, Some(false));
+    browser.redraw(cx);
+    let rest = browser.drawn(cx, "sidebar-player");
+    hover(&browser, cx, rest.center());
+    for width in [
+        ardia_theme::layout::DEFAULT_SIDEBAR_WIDTH,
+        ardia_theme::layout::DEFAULT_SIDEBAR_WIDTH + 90.0,
+        ardia_theme::layout::SIDEBAR_MIN_WIDTH,
+    ] {
+        set_sidebar_width(&browser, cx, width);
+        let card = browser.drawn(cx, "sidebar-player");
+        let ahead = browser.drawn(cx, card_control(&browser, "ahead"));
+        let pip = browser.drawn(cx, card_control(&browser, "pip"));
+        assert!(pip.right() <= card.right() - gpui::px(6.0), "width {width}");
+        match browser.bounds(cx, card_control(&browser, "like")) {
+            Some(heart) => {
+                assert!(
+                    ahead.right() <= heart.left() + gpui::px(0.5),
+                    "width {width}"
+                );
+                assert!(heart.right() <= pip.left() + gpui::px(0.5), "width {width}");
+            }
+            None => {
+                assert_eq!(width, ardia_theme::layout::SIDEBAR_MIN_WIDTH);
+                assert!(ahead.right() <= pip.left() + gpui::px(0.5), "width {width}");
+            }
+        }
+    }
+}
+
 fn toggles_sent(browser: &Browser, tab: &TabId) -> usize {
     browser
         .host

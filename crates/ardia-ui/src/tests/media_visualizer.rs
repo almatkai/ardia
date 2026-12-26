@@ -4,12 +4,13 @@ use ardia_state::TabId;
 use ardia_state::settings::SettingsPatch;
 use gpui::{Bounds, Pixels, ScaledPixels, TestAppContext};
 
-use super::support::{Browser, SteppedClock};
+use super::support::{Browser, SteppedClock, leak};
 use crate::UiHost;
-use crate::media::session::NowPlaying;
+use crate::media::session::{MediaAction, NowPlaying};
 use crate::media::sidebar_player::ROW_HEIGHT;
 use crate::media::track_wave::{self, TrackKey, WAVE_HEIGHT, WAVE_ROW};
 use crate::media::visualizer::styles::{LAVA_DROPS, LAVA_LIGHTS, LAVA_REACH};
+use crate::mock::HostCall;
 use crate::scale::points;
 use crate::sidebar::motion_clock;
 
@@ -60,6 +61,8 @@ fn feed(browser: &Browser, music: &TabId, level: u8) {
     let now = motion_clock::now();
     channel.set_running(true, now);
     channel.note(&serde_json::json!({"b": vec![level; 32]}), now);
+    let session = browser.host.media_session(music).expect("a session");
+    track_wave::record(music, &session.now, &channel.snapshot());
 }
 
 fn set(browser: &Browser, cx: &mut TestAppContext, patch: SettingsPatch) {
@@ -333,24 +336,14 @@ fn track_wave_records_only_played_positions_while_audio_arrives(cx: &mut TestApp
     let _clock = SteppedClock::start();
     let (browser, music) = playing_song(cx, Some(DURATION));
     let key = TrackKey::of(&music, &song(Some(DURATION)));
+    assert!(track_wave::with_book(|book| book.get(key).is_none()));
     feed(&browser, &music, 220);
-    browser.redraw(cx);
-    assert!(
-        track_wave::with_book(|book| book.get(key).is_none()),
-        "nothing records while the waveform is off"
-    );
-    set(
-        &browser,
-        cx,
-        SettingsPatch::new().set("playerTrackWave", true),
-    );
     let played = track_wave::TrackWave::slot((POSITION / DURATION) as f32);
     let wave = track_wave::with_book(|book| book.get(key).copied()).expect("the track records");
     assert_eq!(wave.recorded(), 1);
     assert!(wave.level(played).is_some_and(|level| level > 0.5));
     motion_clock::advance(Duration::from_secs(3));
     feed(&browser, &music, 40);
-    browser.redraw(cx);
     let wave = track_wave::with_book(|book| book.get(key).copied()).expect("the track records");
     let later = track_wave::TrackWave::slot(((POSITION + 3.0) / DURATION) as f32);
     assert!(later > played);
@@ -360,7 +353,9 @@ fn track_wave_records_only_played_positions_while_audio_arrives(cx: &mut TestApp
 }
 
 #[gpui::test]
-fn the_time_makes_room_for_the_play_button_while_paused(cx: &mut TestAppContext) {
+fn a_paused_waveform_keeps_its_playing_layout_and_leaves_play_to_the_open_card(
+    cx: &mut TestAppContext,
+) {
     let _clock = SteppedClock::start();
     let (browser, music) = playing_song(cx, Some(DURATION));
     set(
@@ -369,6 +364,7 @@ fn the_time_makes_room_for_the_play_button_while_paused(cx: &mut TestAppContext)
         SettingsPatch::new().set("playerTrackWave", true),
     );
     let playing = browser.drawn(cx, "sidebar-player-wave");
+    let running = browser.drawn(cx, "sidebar-player-time");
     let mut paused = song(Some(DURATION));
     paused.playback = crate::media::session::Playback::Paused;
     browser
@@ -378,8 +374,31 @@ fn the_time_makes_room_for_the_play_button_while_paused(cx: &mut TestAppContext)
     let card = browser.drawn(cx, "sidebar-player");
     let time = browser.drawn(cx, "sidebar-player-time");
     let wave = browser.drawn(cx, "sidebar-player-wave");
-    assert!(points(card.right() - time.right()) >= 24.0);
-    assert_eq!(wave.size.width, playing.size.width);
+    assert_eq!(wave, playing);
+    assert_eq!(time.right(), running.right());
+    let key = format!("sidebar-player:{}:{}", browser.window, browser.profile());
+    let small = leak(format!("{key}:play:false"));
+    assert!(
+        browser.bounds(cx, small).is_none(),
+        "no play button beside a paused waveform"
+    );
+    let mut visual = browser.visual(cx);
+    visual.simulate_mouse_move(card.center(), None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    for _ in 0..40 {
+        motion_clock::advance(Duration::from_millis(16));
+        browser.redraw(cx);
+        assert!(browser.bounds(cx, small).is_none());
+    }
+    browser.click(cx, leak(format!("{key}:play:true")));
+    let toggled = HostCall::MediaAction {
+        tab: music,
+        action: MediaAction::Toggle,
+    };
+    assert!(
+        browser.host.calls().contains(&toggled),
+        "the open card still plays the track"
+    );
 }
 
 fn wave_columns(
