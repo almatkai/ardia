@@ -132,8 +132,41 @@ fun rememberBarPlace(browser: Browser): BarPlaceNow {
 @Composable
 fun GlassBar(browser: Browser, model: PageBarModel?, tabCount: Int, pager: TabSwipeController?, modifier: Modifier = Modifier, passing: Boolean = false) {
     val state = LocalGlassBar.current
-    val still = LocalReduceMotion.current
     val dark = glassDark()
+    val anchors = LocalSearchAnchors.current
+    val lift = LocalDeckLift.current
+    GlassBarRow(browser, if (model == null) SearchOrigin.Start else SearchOrigin.Page, passing, modifier) {
+        if (model != null) LoadWash(model.progress, model.loading, Modifier.matchParentSize())
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            AddressFace(browser, model, pager, dark, Modifier.weight(1f).fillMaxHeight()) {
+                if (model != null) {
+                    state.open(GlassPanel.Address)
+                } else {
+                    state.frames[GlassPart.Address]?.let { anchors.note(SearchOrigin.Start, it) }
+                    browser.newTab()
+                }
+            }
+            DotsButton(tabCount, dark, onTabs = { state.open(GlassPanel.Tabs) }, onDeck = { if (lift?.open() != true) browser.showDeck() })
+        }
+    }
+}
+
+@Composable
+internal fun GlassBarRow(browser: Browser, origin: SearchOrigin, passing: Boolean, modifier: Modifier = Modifier, middle: @Composable BoxScope.() -> Unit) {
+    val state = LocalGlassBar.current
+    val dark = glassDark()
+    Row(modifier.fillMaxWidth().height(Bar.height), horizontalArrangement = Arrangement.spacedBy(GlassBarSize.gap)) {
+        SpacesPiece(browser, state, dark, passing)
+        GlassPiece(GlassPart.Address, dark, vertical = false, passing, modifier = Modifier.weight(1f), content = middle)
+        GlassPiece(GlassPart.Plus, dark, vertical = false, passing, modifier = Modifier.width(Bar.height)) {
+            PlusButton(browser, state, dark, origin)
+        }
+    }
+}
+
+@Composable
+private fun SpacesPiece(browser: Browser, state: GlassBarState, dark: Boolean, passing: Boolean) {
+    val still = LocalReduceMotion.current
     val place = rememberBarPlace(browser)
     val spaces = place.profile.spaces
     val spaceIndex = spaces.indexOfFirst { it.id == place.space.id }.coerceAtLeast(0)
@@ -145,52 +178,31 @@ fun GlassBar(browser: Browser, model: PageBarModel?, tabCount: Int, pager: TabSw
         state.tones = spaces.map(::toneOf)
     }
     LaunchedEffect(place.space) { state.settleTone(toneOf(place.space), still) }
-    val anchors = LocalSearchAnchors.current
-    val lift = LocalDeckLift.current
-    Row(modifier.fillMaxWidth().height(Bar.height), horizontalArrangement = Arrangement.spacedBy(GlassBarSize.gap)) {
-        GlassPiece(GlassPart.Spaces, dark, vertical = true, passing, modifier = Modifier.width(GlassBarSize.left)) {
-            Row(Modifier.fillMaxSize().padding(horizontal = GlassBarSize.side)) {
-                Reel(
-                    items = place.profiles,
-                    index = profileIndex,
-                    reel = profileReel,
-                    label = "Profile",
-                    nameOf = { it.name },
-                    onPeek = { state.say(Callout(it, null)) },
-                    onCommit = { to -> profileTarget(browser, place.profiles[to])?.let { state.goTo(browser, it, to > profileIndex, still, profileChange = true) } },
-                    onSettle = state::hush,
-                    onTap = { state.open(GlassPanel.Profiles) },
-                ) { ProfileBadge(it) }
-                Reel(
-                    items = spaces,
-                    index = spaceIndex,
-                    reel = spaceReel,
-                    label = "Space",
-                    nameOf = { it.name },
-                    onPeek = { state.say(Callout(place.profile, it)) },
-                    onCommit = { to -> state.goTo(browser, spaces[to], to > spaceIndex, still, profileChange = false) },
-                    onSettle = state::hush,
-                    onTap = { state.open(GlassPanel.Spaces) },
-                    beforeSettle = state::holdTone,
-                ) { SpaceMark(it, dark) }
-            }
-        }
-        GlassPiece(GlassPart.Address, dark, vertical = false, passing, modifier = Modifier.weight(1f)) {
-            if (model != null) LoadWash(model.progress, model.loading, Modifier.matchParentSize())
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                AddressFace(browser, model, pager, dark, Modifier.weight(1f).fillMaxHeight()) {
-                    if (model != null) {
-                        state.open(GlassPanel.Address)
-                    } else {
-                        state.frames[GlassPart.Address]?.let { anchors.note(SearchOrigin.Start, it) }
-                        browser.newTab()
-                    }
-                }
-                DotsButton(tabCount, dark, onTabs = { state.open(GlassPanel.Tabs) }, onDeck = { if (lift?.open() != true) browser.showDeck() })
-            }
-        }
-        GlassPiece(GlassPart.Plus, dark, vertical = false, passing, modifier = Modifier.width(Bar.height)) {
-            PlusButton(browser, state, dark, onStart = model == null)
+    GlassPiece(GlassPart.Spaces, dark, vertical = true, passing, modifier = Modifier.width(GlassBarSize.left)) {
+        Row(Modifier.fillMaxSize().padding(horizontal = GlassBarSize.side)) {
+            Reel(
+                items = place.profiles,
+                index = profileIndex,
+                reel = profileReel,
+                label = "Profile",
+                nameOf = { it.name },
+                onPeek = { state.say(Callout(it, null)) },
+                onCommit = { to -> profileTarget(browser, place.profiles[to])?.let { state.goTo(browser, it, to > profileIndex, still, profileChange = true) } },
+                onSettle = state::hush,
+                onTap = { state.open(GlassPanel.Profiles) },
+            ) { ProfileBadge(it) }
+            Reel(
+                items = spaces,
+                index = spaceIndex,
+                reel = spaceReel,
+                label = "Space",
+                nameOf = { it.name },
+                onPeek = { state.say(Callout(place.profile, it)) },
+                onCommit = { to -> state.goTo(browser, spaces[to], to > spaceIndex, still, profileChange = false) },
+                onSettle = state::hush,
+                onTap = { state.open(GlassPanel.Spaces) },
+                beforeSettle = state::holdTone,
+            ) { SpaceMark(it, dark) }
         }
     }
 }
@@ -380,7 +392,7 @@ private fun NeighbourLabel(tab: Tab, dark: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun FaceLabel(dark: Boolean, modifier: Modifier, text: String, glyph: @Composable () -> Unit) {
+internal fun FaceLabel(dark: Boolean, modifier: Modifier, text: String, glyph: @Composable () -> Unit) {
     Row(
         modifier.fillMaxSize().padding(start = 14.dp, end = 4.dp).clearAndSetSemantics {},
         verticalAlignment = Alignment.CenterVertically,
@@ -423,11 +435,11 @@ private fun DotsButton(tabCount: Int, dark: Boolean, onTabs: () -> Unit, onDeck:
 }
 
 @Composable
-private fun PlusButton(browser: Browser, state: GlassBarState, dark: Boolean, onStart: Boolean) {
+private fun PlusButton(browser: Browser, state: GlassBarState, dark: Boolean, searchOrigin: SearchOrigin) {
     val haptics = LocalHapticFeedback.current
     val anchors = LocalSearchAnchors.current
     val incognito by browser.incognito.collectAsState()
-    val origin by rememberUpdatedState(if (onStart) SearchOrigin.Start else SearchOrigin.Page)
+    val origin by rememberUpdatedState(searchOrigin)
     val search = {
         browser.pictureShownTab()
         state.frames[GlassPart.Plus]?.let { anchors.note(origin, it) }

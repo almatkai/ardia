@@ -344,7 +344,7 @@ private fun BrowserRoot(browser: Browser, chooseFiles: (PageRequest) -> Unit) {
                 }
             }
             MiniPlayerHost(browser, miniPlayer, surface)
-            if (surface != Surface.Deck) GlassPanels(browser, glassBar, backdrop)
+            GlassPanels(browser, glassBar, backdrop)
             GlassTheme { PeekLayer(browser, browsing) }
             search?.let { GlassTheme { SearchSheet(browser, it, searchProgress, startVoiceSearch) } }
             val tab = selected

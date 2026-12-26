@@ -62,7 +62,10 @@ object DeckMenuWords {
     const val undo = "Undo"
     const val search = "Search Tabs"
     const val closeTab = "Close Tab"
-    const val closeAll = "Close All"
+    const val closeAll = "Close All Tabs"
+    const val closeIncognitoTabs = "Close Incognito Tabs"
+    const val showIncognito = "Show Incognito Tabs"
+    const val showRegular = "Show Regular Tabs"
     const val incognitoGone = "Incognito tabs can’t be reopened."
 
     fun title(count: Int, incognito: Boolean): String = if (incognito) "Incognito" else if (count == 0) "Tabs" else if (count == 1) "1 Tab" else "$count Tabs"
@@ -85,7 +88,10 @@ internal fun DeckTopBar(
     undo: SnackbarHostState,
     query: String,
     onQuery: (String) -> Unit,
+    searching: Boolean,
+    onEndSearch: () -> Unit,
     searchable: Boolean,
+    onCloseAll: () -> Unit,
     onRenameGroup: (TabGroup) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -94,12 +100,7 @@ internal fun DeckTopBar(
     var menu by remember { mutableStateOf(false) }
     var closedSheet by remember { mutableStateOf(false) }
     var groupsSheet by remember { mutableStateOf(false) }
-    var searching by remember(incognito) { mutableStateOf(false) }
-    val endSearch = {
-        searching = false
-        onQuery("")
-    }
-    BackHandler(enabled = searching && searchable) { endSearch() }
+    BackHandler(enabled = searching && searchable, onBack = onEndSearch)
     LaunchedEffect(groups.isEmpty()) { if (groups.isEmpty()) groupsSheet = false }
     val duplicates = remember(snapshot, menu) { if (menu && !incognito) browser.duplicateTabIds().size else 0 }
     Row(
@@ -112,7 +113,7 @@ internal fun DeckTopBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (searching) {
-            GlassSearch(query, onQuery, DeckMenuWords.search, endSearch)
+            GlassSearch(query, onQuery, DeckMenuWords.search, onEndSearch)
         } else {
             Text(
                 DeckMenuWords.title(tabIds.size, incognito),
@@ -124,7 +125,6 @@ internal fun DeckTopBar(
             )
         }
         GlassCluster {
-            if (!searching) BarIconButton(ArdiaSymbols.magnifyingglass, DeckMenuWords.search, { searching = true }, tint = scheme.onSurface, width = 44.dp, size = 20.dp)
             Box {
                 BarIconButton(ArdiaSymbols.ellipsis, "More", { menu = true }, modifier = Modifier.graphicsLayer { rotationZ = 90f }, tint = scheme.onSurface, width = 44.dp, size = 22.dp)
                 ExpressiveMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -173,6 +173,18 @@ internal fun DeckTopBar(
                     menuItem(text = { Text("Downloads") }, leadingIcon = { Symbol(ArdiaSymbols.arrowDownCircleFill) }, onClick = { menu = false; browser.openLibrary(LibrarySection.Downloads) })
                     nextGroup()
                     menuItem(text = { Text("Settings") }, leadingIcon = { Symbol(ArdiaSymbols.gearshape) }, onClick = { menu = false; browser.openSettings() })
+                    val privateCount = snapshot.privates.size
+                    if (!browser.engine.separatesPrivatePages || !incognito && privateCount > 0) nextGroup()
+                    if (!browser.engine.separatesPrivatePages) {
+                        menuItem(text = { Text(if (incognito) DeckMenuWords.showRegular else DeckMenuWords.showIncognito) }, leadingIcon = { Symbol(ArdiaSymbols.eyes) }, onClick = { menu = false; browser.toggleDeckIncognito() })
+                    }
+                    if (!incognito && privateCount > 0) {
+                        menuItem(text = { Text(DeckMenuWords.closeIncognitoTabs, color = scheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.xmark, tint = scheme.error) }, onClick = { menu = false; browser.closeIncognito() })
+                    }
+                    if (tabIds.isNotEmpty()) {
+                        nextGroup()
+                        menuItem(text = { Text(DeckMenuWords.closeAll, color = scheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.xmark, tint = scheme.error) }, onClick = { menu = false; onCloseAll() })
+                    }
                 }
             }
         }

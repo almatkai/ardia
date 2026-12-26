@@ -66,7 +66,10 @@ fun TabDeck(
     val values by browser.store.settingValues.collectAsState()
     val grid = (values[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true
     val pictureRevision by browser.pictures.revision.collectAsState()
-    var query by remember(incognito) { mutableStateOf("") }
+    val glassBar = LocalGlassBar.current
+    val place = if (incognito) Incognito.ID else snapshot.spaces.current
+    var query by remember(place) { mutableStateOf("") }
+    var searching by remember(place) { mutableStateOf(false) }
     var lastDeck by remember { mutableStateOf<Pair<List<Tab>, String?>?>(null) }
     val (all, selectedId) = if (exiting && lastDeck != null) {
         requireNotNull(lastDeck)
@@ -77,8 +80,8 @@ fun TabDeck(
     }
     val allGroups by browser.store.groups.collectAsState()
     var naming by remember { mutableStateOf<GroupNaming?>(null) }
-    var confirming by remember(incognito) { mutableStateOf(false) }
-    val backEnabled = !exiting && !overlayVisible && naming == null
+    var confirming by remember(place) { mutableStateOf(false) }
+    val backEnabled = !exiting && !overlayVisible && naming == null && glassBar.panel == null
     val byPlace = grid || SwipeLine.staysInPlace(values)
     val ordered = remember(all, byPlace) { if (byPlace) all.sortedBy { it.position } else all }
     val groups = remember(ordered, allGroups) { TabGroupLayout.scoped(allGroups, ordered.map { it.id }) }
@@ -112,9 +115,9 @@ fun TabDeck(
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val selected = tabs.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: tabs.lastIndex.coerceAtLeast(0)
-    val scroll = remember(incognito) { Animatable(selected.toFloat()) }
+    val scroll = remember(place) { Animatable(selected.toFloat()) }
     val sweep = remember { Animatable(0f) }
-    val shift = key(incognito) { rememberDeckShift(remember(tabs) { tabs.map { it.id } }, scroll, selected, reduceMotion) }
+    val shift = key(place) { rememberDeckShift(remember(tabs) { tabs.map { it.id } }, scroll, selected, reduceMotion) }
     val hand = remember(scroll, shift, sweep) { DeckHand(scroll, shift, sweep) }
     val closeAll: () -> Unit = {
         scope.launch {
@@ -137,7 +140,7 @@ fun TabDeck(
             val gridGeometry = remember(maxWidth, maxHeight) { TabGridGeometry.of(maxWidth.value, maxHeight.value) }
             Box(Modifier.fillMaxSize().glassSource(LocalGlassBackdrop.current)) {
                 DeckBackdrop(browser, tabs, incognito, { scroll.value }, pictureRevision)
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = cardsAlpha() }) {
+                Box(with(glassBar) { Modifier.fillMaxSize().graphicsLayer { alpha = cardsAlpha() }.slid(24.dp) }) {
                     if (tabs.isEmpty()) {
                         DeckEmpty(
                             searching = query.isNotBlank(),
@@ -182,7 +185,7 @@ fun TabDeck(
                 }
             }
             Box(Modifier.fillMaxSize().graphicsLayer { translationY = (chrome() - 1f) * rise }.glassFade(chrome)) {
-                DeckTopBar(browser, incognito, groups, ordered.map { it.id }, notices, query, { query = it }, searchable = !exiting && !overlayVisible) { group -> naming = GroupNaming.Rename(group.id, group.name) }
+                DeckTopBar(browser, incognito, groups, ordered.map { it.id }, notices, query, { query = it }, searching, { searching = false; query = "" }, searchable = !exiting && !overlayVisible, onCloseAll = { if (exiting) Unit else if (incognito) confirming = true else closeAll() }) { group -> naming = GroupNaming.Rename(group.id, group.name) }
                 GlassNotices(notices, Modifier.align(Alignment.BottomCenter).padding(bottom = navigation + playerRoom + if (grid) Bar.height + 18.dp else (DeckGeometry.CONTROLS + DeckGeometry.CONTROLS_GAP * 2 + DeckGeometry.RAIL).dp))
             }
             BarPlace {
@@ -195,11 +198,9 @@ fun TabDeck(
                 }
                 DeckControls(
                     browser = browser,
-                    incognito = incognito,
-                    closable = ordered.isNotEmpty(),
-                    privateCount = snapshot.privates.size,
-                    canReopen = snapshot.canReopen,
-                    onCloseAll = { if (exiting) Unit else if (incognito) confirming = true else closeAll() },
+                    searchable = ordered.isNotEmpty(),
+                    passing = exiting || transition.lifting,
+                    onSearch = { searching = true },
                     modifier = (if (exiting) Modifier.clearAndSetSemantics {} else Modifier).glassFade(controls),
                 )
             }

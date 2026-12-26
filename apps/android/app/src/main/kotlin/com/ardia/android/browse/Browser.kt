@@ -514,7 +514,19 @@ class Browser(
 
     private fun webProfile(tab: Tab): String? = if (tab.isPrivate) null else spaces.webProfileOf(tab.spaceId)
 
+    private val onDeck: Boolean get() = surfaceState.value == Surface.Deck
+
+    private fun turnDeckTo(id: String) {
+        if (!spaces.enter(id)) return
+        incognitoState.value = false
+        expandGroupOf(store.snapshot.value.selectedId)
+    }
+
     fun goToSpace(id: String): Tab? {
+        if (onDeck) {
+            turnDeckTo(id)
+            return null
+        }
         val leaving = shownPageState.value
         leaving?.let(::capture)
         if (!spaces.enter(id)) return null
@@ -528,6 +540,10 @@ class Browser(
     }
 
     fun goIncognito(): Tab? {
+        if (onDeck) {
+            incognitoState.value = true
+            return null
+        }
         shownPageState.value?.let(::capture)
         frozenSwipeState.value = null
         val next = store.snapshot.value.privates.maxByOrNull { it.lastActiveMs }
@@ -838,7 +854,7 @@ class Browser(
         scope.launch { runCatching { store.tabs.saveState(id, bytes) } }
     }
 
-    fun pictureShownTab(): Job? = shownPageState.value?.let(::capture)
+    fun pictureShownTab(): Job? = shownPageState.value?.takeUnless { onDeck }?.let(::capture)
 
     private fun capture(page: Page): Job {
         val id = page.id
