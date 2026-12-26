@@ -32,6 +32,7 @@ Ardios, the owner's fork of Ardia (`almatkai/ardia`, bundle `dev.ardia.browser`)
    - Nightlies: `scripts/ardios-release.sh nightly --publish` gives `x.y.z-nightly.1`, `.2`, … in order.
    - Stable: `scripts/ardios-release.sh main --publish` gives `x.y.z`.
    - Both commit the new `ardios.env` to the release branch and push it.
+   - One version, two computers: whichever publishes first picks the version. The other adds its files to the same release: Windows with `scripts/ardios-release-windows.ps1 -Publish`, the Mac with `scripts/ardios-release.sh main --version <x.y.z> --publish`. Until a stable release has its DMG, keep the previous stable marked Latest (`gh release edit <previous tag> --latest`), because the install guide sends Mac users to Latest.
    - Publishing reaches every installed Ardios through Sparkle, so publish only when the owner asks for that release.
 6. **After the stable release, close the train and open the next one.**
    ```sh
