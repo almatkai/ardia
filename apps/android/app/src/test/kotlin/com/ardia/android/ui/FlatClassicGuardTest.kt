@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FlatClassicGuardTest {
-    private val deckCards = setOf("TabDeckCards.kt", "TabDeckGrid.kt")
+    private val deckCards = setOf("TabDeckCards.kt", "TabDeckGrid.kt", "DeckLift.kt")
     private val raised = Regex("""shadowElevation = (?!lift)|\.shadow\(""")
 
     @Test

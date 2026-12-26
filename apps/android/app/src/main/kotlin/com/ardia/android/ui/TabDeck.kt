@@ -82,10 +82,14 @@ fun TabDeck(
     val values by browser.store.settingValues.collectAsState()
     val grid = (values[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true
     val pictureRevision by browser.pictures.revision.collectAsState()
-    var query by remember(incognito) { mutableStateOf("") }
+    val glassBar = LocalGlassBar.current
+    val place = if (incognito) Incognito.ID else snapshot.spaces.current
+    var query by remember(place) { mutableStateOf("") }
+    var searching by remember(place) { mutableStateOf(false) }
     val visits = remember { DeckVisits() }
     val visit = visits.current(leaving = exiting)
-    val stackOrders = remember { mapOf(false to StackOrder(), true to StackOrder()) }
+    val stackOrders = remember { mutableMapOf<String?, StackOrder>() }
+    val stackOrder = stackOrders.getOrPut(place) { StackOrder() }
     val allGroups by browser.store.groups.collectAsState()
     val byPlace = grid || SwipeLine.staysInPlace(values)
     var lastDeck by remember { mutableStateOf<Pair<List<Tab>, String?>?>(null) }
@@ -94,14 +98,14 @@ fun TabDeck(
     } else {
         val current = remember(snapshot, incognito, byPlace, visit, allGroups) {
             val live = browser.visibleTabs(incognito)
-            (if (byPlace) live else stackOrders.getValue(incognito).arrange(visit, live, allGroups)) to snapshot.selectedId
+            (if (byPlace) live else stackOrder.arrange(visit, live, allGroups)) to snapshot.selectedId
         }
         SideEffect { lastDeck = current }
         current
     }
     var naming by remember { mutableStateOf<GroupNaming?>(null) }
-    var confirming by remember(incognito) { mutableStateOf(false) }
-    val backEnabled = !exiting && !overlayVisible && naming == null
+    var confirming by remember(place) { mutableStateOf(false) }
+    val backEnabled = !exiting && !overlayVisible && naming == null && glassBar.panel == null
     val ordered = remember(all, byPlace) { if (byPlace) all.sortedBy { it.position } else all }
     val groups = remember(ordered, allGroups) { TabGroupLayout.scoped(allGroups, ordered.map { it.id }) }
     val slots = remember(ordered, groups, query, byPlace) { TabGroupLayout.deck(ordered, groups, query, atLastMember = !byPlace) }
@@ -109,18 +113,24 @@ fun TabDeck(
     val groupNames = remember(slots) { slots.mapNotNull { slot -> slot.group?.let { slot.tab.id to it.name } }.toMap() }
     val onNewGroup: (Tab) -> Unit = remember { { naming = GroupNaming.creating(it) } }
     val active = transition.active
-    val progress = transition.currentProgress()
-    val chromeAlpha = when (active?.phase) {
-        DeckTransitionPhase.EnteringDeck, DeckTransitionPhase.OpeningTab -> active.pose.chromeAlpha(progress)
-        DeckTransitionPhase.SettlingTab -> 0f
-        null -> 1f
+    val chrome: () -> Float = {
+        val now = transition.active
+        when (now?.phase) {
+            null -> 1f
+            DeckTransitionPhase.SettlingTab -> 0f
+            else -> now.pose.chromeAlpha(transition.currentProgress()) * transition.reveal.value
+        }
     }
-    val cardsAlpha = when (active?.phase) {
-        DeckTransitionPhase.EnteringDeck -> active.pose.backdropAlpha(progress)
-        DeckTransitionPhase.OpeningTab -> 0.4f + 0.6f * progress.coerceIn(0f, 1f)
-        DeckTransitionPhase.SettlingTab -> 0f
-        null -> 1f
+    val cardsAlpha: () -> Float = {
+        val now = transition.active
+        when {
+            now == null -> 1f
+            now.phase == DeckTransitionPhase.SettlingTab -> 0f
+            grid -> now.pose.backdropAlpha(transition.currentProgress())
+            else -> 1f
+        }
     }
+    val controls: () -> Float = { transition.active?.pose?.controlsAlpha(transition.currentProgress()) ?: 1f }
     val density = LocalDensity.current
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
@@ -129,13 +139,13 @@ fun TabDeck(
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val keyboard = WindowInsets.imeAnimationTarget.asPaddingValues().calculateBottomPadding()
     val selected = tabs.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: tabs.lastIndex.coerceAtLeast(0)
-    val scroll = remember(incognito) { Animatable(selected.toFloat()) }
+    val scroll = remember(place) { Animatable(selected.toFloat()) }
     val sweep = remember { Animatable(0f) }
     LaunchedEffect(visit) { scroll.snapTo(selected.toFloat()) }
     val nextAfter: (Tab) -> String? = { closing ->
         if (byPlace) null else (tabs.lastOrNull { it.id != closing.id } ?: all.lastOrNull { it.id != closing.id })?.id
     }
-    val shift = key(incognito) { rememberDeckShift(remember(tabs) { tabs.map { it.id } }, scroll, selected, reduceMotion) }
+    val shift = key(place) { rememberDeckShift(remember(tabs) { tabs.map { it.id } }, scroll, selected, reduceMotion) }
     val hand = remember(scroll, shift, sweep) { DeckHand(scroll, shift, sweep) }
     val closeAll: () -> Unit = {
         scope.launch {
@@ -150,14 +160,15 @@ fun TabDeck(
             if (result == SnackbarResult.ActionPerformed) browser.restoreClosedTabs(ids)
         }
     }
-    val flying = active?.takeUnless { it.phase == DeckTransitionPhase.SettlingTab }
+    val flying = active?.takeUnless { it.phase == DeckTransitionPhase.SettlingTab || transition.lifting }
+    val rise = with(density) { DeckTransitionPose.CHROME_RISE.dp.toPx() }
     GlassTheme {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val geometry = with(density) { DeckGeometry.on(maxWidth.toPx(), maxHeight.toPx(), status.toPx(), navigation.toPx(), playerRoom.toPx(), density.density) }
             val gridGeometry = remember(maxWidth, maxHeight, status) { TabGridGeometry.of(maxWidth.value, maxHeight.value, status.value) }
             Box(Modifier.fillMaxSize().glassSource(LocalGlassBackdrop.current)) {
                 DeckBackdrop(browser, tabs, incognito, { scroll.value }, pictureRevision)
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = cardsAlpha }) {
+                Box(with(glassBar) { Modifier.fillMaxSize().graphicsLayer { alpha = cardsAlpha() }.slid(24.dp) }) {
                     if (tabs.isEmpty()) {
                         DeckEmpty(
                             searching = query.isNotBlank(),
@@ -186,8 +197,8 @@ fun TabDeck(
                             onNewGroup = onNewGroup,
                         )
                     } else {
-                        DeckCards(browser, tabs, geometry, hand, transition.hiddenTabId, exiting, backEnabled, onOpenTab, pictureRevision, groups, groupNames, onNewGroup, nextAfter)
-                        DeckIcons(tabs, geometry, hand, Modifier.glassFade { chromeAlpha }) { index ->
+                        DeckCards(browser, tabs, geometry, hand, transition.hiddenTabId, exiting, backEnabled, onOpenTab, pictureRevision, groups, groupNames, chrome, Modifier.zoomed(transition), onNewGroup, nextAfter)
+                        DeckIcons(tabs, geometry, hand, Modifier.graphicsLayer { translationY = (1f - chrome()) * rise }.glassFade(chrome)) { index ->
                             if (!exiting) onOpenTab(tabs[index], DeckRect(geometry.focusLeading, geometry.cardTop, geometry.cardWidth, geometry.cardHeight), DeckGeometry.CORNER, 10f)
                         }
                     }
@@ -196,33 +207,29 @@ fun TabDeck(
                     DeckFlyingCard(
                         browser = browser,
                         transition = flying,
-                        progress = progress,
-                        statusBarHeightPx = WindowInsets.statusBars.getTop(density).toFloat(),
+                        controller = transition,
                         pictureRevision = pictureRevision,
                     )
                 }
             }
-            Box(Modifier.fillMaxSize().glassFade { chromeAlpha }) {
-                DeckTopBar(browser, incognito, groups, ordered.map { it.id }, notices, query, { query = it }, searchable = !exiting && !overlayVisible) { group -> naming = GroupNaming.Rename(group.id, group.name) }
+            Box(Modifier.fillMaxSize().graphicsLayer { translationY = (chrome() - 1f) * rise }.glassFade(chrome)) {
+                DeckTopBar(browser, incognito, groups, ordered.map { it.id }, notices, query, { query = it }, searching, { searching = false; query = "" }, searchable = !exiting && !overlayVisible, onCloseAll = { if (exiting) Unit else if (incognito) confirming = true else closeAll() }) { group -> naming = GroupNaming.Rename(group.id, group.name) }
                 GlassNotices(notices, Modifier.align(Alignment.BottomCenter).padding(bottom = navigation + playerRoom + if (grid) Bar.height + 18.dp else (DeckGeometry.CONTROLS + DeckGeometry.CONTROLS_GAP * 2 + DeckGeometry.RAIL).dp))
             }
-            val controlsAlpha = if (flying == null) 1f else progress.coerceIn(0f, 1f)
             BarPlace {
                 if (flying != null) {
                     DeckTransitionPageBar(
                         browser = browser,
                         tab = flying.tab,
-                        modifier = if (exiting) Modifier.zIndex(1f).glassFade { 1f - controlsAlpha } else Modifier.clearAndSetSemantics {},
+                        modifier = (if (exiting) Modifier.zIndex(1f) else Modifier.clearAndSetSemantics {}).glassFade { transition.active?.pose?.pageBarAlpha(transition.currentProgress()) ?: 0f },
                     )
                 }
                 DeckControls(
                     browser = browser,
-                    incognito = incognito,
-                    closable = ordered.isNotEmpty() && !exiting,
-                    privateCount = snapshot.privates.size,
-                    canReopen = snapshot.canReopen,
-                    onCloseAll = { if (incognito) confirming = true else closeAll() },
-                    modifier = if (exiting) Modifier.clearAndSetSemantics {} else Modifier.glassFade { controlsAlpha },
+                    searchable = ordered.isNotEmpty(),
+                    passing = exiting || transition.lifting,
+                    onSearch = { searching = true },
+                    modifier = (if (exiting) Modifier.clearAndSetSemantics {} else Modifier).glassFade(controls),
                 )
             }
         }

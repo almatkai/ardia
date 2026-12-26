@@ -97,6 +97,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.ardia.android.glass.glassFade
 
 @Composable
 internal fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlayerView, deckTransition: DeckTransitionController, trayColor: Color?, cover: RestoreCover) {
@@ -178,7 +179,8 @@ internal fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlay
     LaunchedEffect(glassBar.arrival) {
         glassBar.arriving?.takeIf { it.id == selected?.id }?.let(pager::cover)
     }
-    BrowsingScaffold(browser, page, miniPlayer, pager, docked = docked, trayColor = trayColor) { Box(with(glassBar) { Modifier.fillMaxSize().slid() }) {
+    val floor = trayColor ?: scheme.surface
+    BrowsingScaffold(browser, page, miniPlayer, pager, deckTransition, docked = docked, trayColor = trayColor) { Box(with(glassBar) { Modifier.fillMaxSize().lifted(deckTransition, { deckTransition.lifting }, { floor }).slid() }) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -269,6 +271,7 @@ private fun BrowsingScaffold(
     page: Page?,
     miniPlayer: MiniPlayerView,
     pager: TabSwipeController,
+    transition: DeckTransitionController,
     docked: Boolean,
     trayColor: Color?,
     content: @Composable () -> Unit,
@@ -313,7 +316,7 @@ private fun BrowsingScaffold(
     Layout(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (docked) Modifier.background(background) else Modifier)
+            .then(if (docked && !transition.lifting) Modifier.background(background) else Modifier)
             .then(if (pageHasKeyboard) Modifier.windowInsetsPadding(ime) else Modifier)
             .onSizeChanged { pager.width = it.width.toFloat() },
         content = {
@@ -321,10 +324,10 @@ private fun BrowsingScaffold(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = dockProgress }
+                    .graphicsLayer { alpha = if (transition.lifting) 0f else dockProgress }
                     .background(background),
             )
-            Box(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().glassFade { if (transition.lifting) transition.active?.pose?.pageBarAlpha(transition.currentProgress()) ?: 1f else 1f }) {
                 BrowsingBar(browser, page, miniPlayer, pager, docked = docked, dockProgress = dockProgress)
             }
         },
@@ -403,7 +406,7 @@ fun FrameLayout.adopt(view: View?) {
     addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 }
 
-fun barModel(browser: Browser, state: PageState, tabUrl: String, tabFavicon: String?, isPrivate: Boolean, tabCount: Int): PageBarModel {
+fun barModel(browser: Browser, state: PageState, tabUrl: String, tabFavicon: String?, isPrivate: Boolean, tabCount: Int, quick: Boolean): PageBarModel {
     val url = state.url ?: tabUrl
     val display = runCatching { displayUrl(url) }.getOrNull()
     val host = display?.hostUnicode?.takeIf { it.isNotEmpty() }?.removePrefix("www.") ?: shownHost(url)
@@ -416,6 +419,7 @@ fun barModel(browser: Browser, state: PageState, tabUrl: String, tabFavicon: Str
         tabCount = tabCount,
         progress = state.progress,
         loading = state.isLoading,
+        quick = quick,
     )
 }
 
@@ -478,7 +482,7 @@ fun BrowsingBar(
         tab.isPrivate,
         tabCount,
     ) {
-        barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, tabCount)
+        barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, tabCount, tab.isQuick)
     }
     val collapses = (settings[SettingKey.COLLAPSE_BOTTOM_BAR] as? SettingValue.Bool)?.v1 ?: true
     val scrollTracker = remember(tab.id) { ScrollFoldTracker() }
@@ -556,6 +560,7 @@ fun BrowsingBar(
                         onMenu = browser::openPageMenu,
                         beside = { MiniPlayerBeside(browser, miniPlayer, visible = collapsed) },
                         onStep = browser::step,
+                        onDeck = browser::showDeck,
                         pager = pager,
                     )
                 }

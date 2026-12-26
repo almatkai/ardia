@@ -42,7 +42,8 @@ data class DeckGeometry(
         const val GAP = 18f
         const val CONTROLS = 56f
         const val CONTROLS_GAP = 12f
-        private const val MOST = 0.72f
+        private const val MOST = 0.65f
+        private const val SHARE = 0.9f
         private const val BREATH = 12f
 
         fun on(width: Float, height: Float, status: Float, navigation: Float, playerRoom: Float, density: Float): DeckGeometry {
@@ -50,7 +51,7 @@ data class DeckGeometry(
             val top = status + (TOP + HEADER + HEADER_GAP) * density
             val band = max(railTop - BREATH * density - top, 120f)
             val shape = (height - status).coerceAtLeast(1f) / width.coerceAtLeast(1f)
-            val cardWidth = min(width * MOST, band / shape)
+            val cardWidth = min(width * MOST, band * SHARE / shape)
             val cardHeight = cardWidth * shape
             return DeckGeometry(
                 width = width,

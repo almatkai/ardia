@@ -66,7 +66,7 @@ enum class Surface { Start, Browsing, Deck }
 
 enum class SearchOrigin { Start, Page, Deck }
 
-data class SearchSession(val origin: SearchOrigin, val text: String, val editsTabId: String?, val serial: Long)
+data class SearchSession(val origin: SearchOrigin, val text: String, val editsTabId: String?, val serial: Long, val quick: Boolean = false)
 
 enum class LibrarySection { History, Bookmarks, ReadingList, Downloads }
 
@@ -274,6 +274,7 @@ class Browser(
         }
         engine.keptProfiles = spaces::keptWebProfiles
         spaces.start()
+        store.apply(TabAction.RunAutoArchive(archiveInterval(), emptyList()))
         val selected = store.snapshot.value.selected()
         if (selected != null) {
             showTab(selected.id)
@@ -283,9 +284,11 @@ class Browser(
     }
 
     fun runAutoArchive() {
-        val interval = archiveInterval()
-        if (interval == AutoArchiveInterval.NEVER) return
-        store.apply(TabAction.RunAutoArchive(interval, tabsInUse()))?.endedPageIds?.forEach(::forgetPage)
+        val before = store.snapshot.value.selectedId
+        val gone = store.apply(TabAction.RunAutoArchive(archiveInterval(), tabsInUse()))?.endedPageIds ?: return
+        gone.forEach(::forgetPage)
+        if (before !in gone || surfaceState.value != Surface.Browsing) return
+        store.snapshot.value.selected()?.takeUnless { it.isPrivate }?.let { showTab(it.id) } ?: showDeck()
     }
 
     fun tabsInUse(): List<String> = (nowPlaying.shelf.value.filterValues { it.playing }.keys + engine.inUse.ids).toList()
@@ -358,10 +361,12 @@ class Browser(
         engine.show(page.id)
     }
 
-    fun showDeck() {
+    fun showDeck() = showDeck(pictured = false)
+
+    fun showDeck(pictured: Boolean) {
         endPeek(lingers = false)
         val page = shownPageState.value
-        if (page != null) capture(page)
+        if (page != null && !pictured) capture(page)
         closeTransient()
         searchState.value = null
         frozenSwipeState.value = null
@@ -421,6 +426,13 @@ class Browser(
         openSearch(origin)
     }
 
+    fun makeSearchQuick(): Boolean {
+        val session = searchState.value ?: return false
+        if (session.quick || session.editsTabId != null || incognito.value) return false
+        searchState.value = session.copy(quick = true)
+        return true
+    }
+
     fun newTabLike(tab: Tab) = if (tab.isPrivate) newIncognitoTab() else newRegularTab()
 
     fun newIncognitoTab() {
@@ -474,7 +486,7 @@ class Browser(
                 return
             }
         }
-        openTab(url, origin, incognito.value)
+        openTab(url, if (session?.quick == true) TabOrigin.QUICK else origin, incognito.value)
     }
 
     fun switchToTab(id: String) {
@@ -519,7 +531,19 @@ class Browser(
 
     private fun webProfile(tab: Tab): String? = if (tab.isPrivate) null else spaces.webProfileOf(tab.spaceId)
 
+    private val onDeck: Boolean get() = surfaceState.value == Surface.Deck
+
+    private fun turnDeckTo(id: String) {
+        if (!spaces.enter(id)) return
+        setIncognito(false)
+        expandGroupOf(store.snapshot.value.selectedId)
+    }
+
     fun goToSpace(id: String): Tab? {
+        if (onDeck) {
+            turnDeckTo(id)
+            return null
+        }
         val leaving = shownPageState.value
         leaving?.let(::capture)
         if (!spaces.enter(id)) return null
@@ -534,6 +558,10 @@ class Browser(
 
     fun goIncognito(): Tab? {
         if (!incognitoGate.admits(true)) return null
+        if (onDeck) {
+            setIncognito(true)
+            return null
+        }
         shownPageState.value?.let(::capture)
         frozenSwipeState.value = null
         val next = store.snapshot.value.privates.maxByOrNull { it.lastActiveMs }
@@ -875,13 +903,11 @@ class Browser(
         scope.launch { runCatching { store.tabs.saveState(id, bytes) } }
     }
 
-    fun pictureShownTab() {
-        shownPageState.value?.let(::capture)
-    }
+    fun pictureShownTab(): Job? = shownPageState.value?.takeUnless { onDeck }?.let(::capture)
 
-    private fun capture(page: Page) {
+    private fun capture(page: Page): Job {
         val id = page.id
-        scope.launch {
+        return scope.launch {
             val started = pictures.imageGeneration
             val width = TabPictures.captureWidth(page.view.value)
             val shot = runCatching { page.snapshot(width, true) }.getOrNull() ?: return@launch

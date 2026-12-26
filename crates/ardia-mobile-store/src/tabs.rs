@@ -17,6 +17,7 @@ pub enum TabOrigin {
     Sync,
     Share,
     Sent,
+    Quick,
 }
 
 impl TabOrigin {
@@ -29,6 +30,7 @@ impl TabOrigin {
             Self::Sync => "sync",
             Self::Share => "share",
             Self::Sent => "sent",
+            Self::Quick => "quick",
         }
     }
 
@@ -40,6 +42,7 @@ impl TabOrigin {
             "sync" => Self::Sync,
             "share" => Self::Share,
             "sent" => Self::Sent,
+            "quick" => Self::Quick,
             _ => Self::Typed,
         }
     }

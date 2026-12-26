@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use ardia_browsing_core::duplicates::{DuplicateCandidate, duplicate_ids};
 use ardia_browsing_core::tab_lifecycle::{TabCommand, TabScope};
 
-use super::{AutoArchiveInterval, Delta, Tab, TabsData};
+use super::{AutoArchiveInterval, Delta, Tab, TabOrigin, TabsData, is_auto_archive_due};
 
 impl TabsData {
     pub fn archive_tabs(&mut self, ids: &[String], undoable: bool, now: i64, delta: &mut Delta) {
@@ -122,6 +122,13 @@ impl TabsData {
         if archived.archived_at_ms.is_none() || self.open.iter().any(|t| t.id == archived.id) {
             return false;
         }
+        let archived = Tab {
+            origin: match archived.origin {
+                TabOrigin::Quick => TabOrigin::Search,
+                origin => origin,
+            },
+            ..archived
+        };
         let id = archived.id.clone();
         let space_id = archived.space_id.clone();
         !self
@@ -154,10 +161,22 @@ impl TabsData {
     pub fn run_auto_archive(
         &mut self,
         interval: AutoArchiveInterval,
-        in_use: Vec<String>,
+        mut in_use: Vec<String>,
         now: i64,
         delta: &mut Delta,
     ) {
+        let (over, fresh): (Vec<&Tab>, Vec<&Tab>) = self
+            .open
+            .iter()
+            .filter(|tab| tab.origin == TabOrigin::Quick && !in_use.contains(&tab.id))
+            .partition(|tab| {
+                is_auto_archive_due(tab.created_ms, now, AutoArchiveInterval::Day, false)
+            });
+        let over: Vec<String> = over.iter().map(|tab| tab.id.clone()).collect();
+        in_use.extend(fresh.iter().map(|tab| tab.id.clone()));
+        if !over.is_empty() {
+            self.archive_tabs(&over, false, now, delta);
+        }
         self.run_lifecycle(
             TabCommand::AutoArchive {
                 interval,

@@ -26,6 +26,7 @@ pub enum TabOrigin {
     Sync,
     Share,
     Sent,
+    Quick,
 }
 
 #[uniffi::remote(Enum)]

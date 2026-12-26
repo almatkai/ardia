@@ -1,10 +1,10 @@
 package com.ardia.android.ui
 
+import androidx.compose.ui.semantics.stateDescription
 import com.ardia.android.glass.glassFade
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -43,7 +44,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -91,6 +91,8 @@ internal fun DeckCards(
     pictureRevision: Long,
     groups: List<TabGroup>,
     groupNames: Map<String, String>,
+    chrome: () -> Float,
+    modifier: Modifier = Modifier,
     onNewGroup: (Tab) -> Unit,
     nextAfter: (Tab) -> String?,
 ) {
@@ -115,7 +117,7 @@ internal fun DeckCards(
             if (shift.now == 0f) near else (near + g.mountedIndices(scroll.value - shift.now, count)).distinct()
         }
     }
-    Box(Modifier.fillMaxSize().deckScroll(scroll, g.spacing, count, reduceMotion)) {
+    Box(modifier.fillMaxSize().deckScroll(scroll, g.spacing, count, reduceMotion)) {
         mounted.forEach { index ->
             val tab = tabs[index]
             key(tab.id) {
@@ -137,6 +139,7 @@ internal fun DeckCards(
                     pictureRevision = pictureRevision,
                     exiting = exiting,
                     hidden = tab.id == hiddenTabId,
+                    shown = chrome,
                     groupName = groupNames[tab.id],
                     groups = groups,
                     onNewGroup = onNewGroup,
@@ -169,6 +172,7 @@ private fun DeckCard(
     pictureRevision: Long,
     exiting: Boolean,
     hidden: Boolean,
+    shown: () -> Float,
     groupName: String?,
     groups: List<TabGroup>,
     onNewGroup: (Tab) -> Unit,
@@ -198,26 +202,29 @@ private fun DeckCard(
     }
     val title = tab.title.ifBlank { shownHost(tab.url).ifBlank { "Untitled Tab" } }
     val tone = parseTone(tab.themeColor)?.let { Color(it) }
+    val floor = pageFloor(browser, tab) ?: scheme.surface
     val headerFade = with(density) { DeckGeometry.HEADER.dp.toPx() }
     val header = (DeckGeometry.HEADER + DeckGeometry.HEADER_GAP).dp
     Column(
         Modifier
-            .offset { IntOffset(left().roundToInt(), (g.cardTop + lift.value - away * sweep()).roundToInt() - header.roundToPx()) }
-            .graphicsLayer { alpha = if (hidden) 0f else 1f },
+            .offset { IntOffset(left().roundToInt(), (g.cardTop + lift.value - away * sweep()).roundToInt() - header.roundToPx()) },
         verticalArrangement = Arrangement.spacedBy(DeckGeometry.HEADER_GAP.dp),
     ) {
-        DeckHeader(browser, tab, title, cardWidth, { (1f + (lift.value - away * sweep()) / headerFade).coerceIn(0f, 1f) }, menu, { menu = it && !exiting }, groups, onNewGroup, close)
+        DeckHeader(browser, tab, title, cardWidth, { shown() * (1f + (lift.value - away * sweep()) / headerFade).coerceIn(0f, 1f) }, menu, { menu = it && !exiting }, groups, onNewGroup, close)
         Box(
             Modifier
                 .size(cardWidth, cardHeight)
+                .quickEdge(tab.isQuick, DeckGeometry.CORNER.dp, QuickTab.cardOutset, shown)
+                .drawWithContent { if (!hidden) drawContent() }
                 .graphicsLayer {
                     shadowElevation = 10.dp.toPx()
                     shape = Corners.of(DeckGeometry.CORNER.dp)
                     clip = true
                 }
-                .background(tone ?: scheme.surface)
+                .background(floor)
                 .semantics {
                     contentDescription = "$title, ${shownHost(tab.url)}"
+                    if (tab.isQuick) stateDescription = QuickTab.TAB
                     onClick(label = "Open") { latestOpen(); true }
                     onLongClick(label = TabGroupWords.groupMenu) { menu = !exiting; true }
                     customActions = listOf(CustomAccessibilityAction(DeckMenuWords.closeTab) { close(); true })
@@ -258,9 +265,9 @@ private fun DeckCard(
                     )
                 },
         ) {
-            val shown = picture
-            if (shown != null) {
-                Image(bitmap = shown, contentDescription = null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
+            val page = picture
+            if (page != null) {
+                PagePicture(page, Modifier.fillMaxSize())
             } else {
                 TabFace(tab, title, tone)
             }

@@ -2,6 +2,7 @@ package com.ardia.android.ui
 
 import com.ardia.mobile.Tab
 import com.ardia.mobile.TabOrigin
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,7 +36,11 @@ class DeckTransitionTest {
     @Test
     fun poseInterpolatesFrameCornerAndShadowBetweenPageAndCard() {
         assertEquals(page, pose.frame(0f))
-        assertEquals(card, pose.frame(1f))
+        val end = pose.frame(1f)
+        assertEquals(card.left, end.left, 0.01f)
+        assertEquals(card.top, end.top, 0.01f)
+        assertEquals(card.width, end.width, 0.01f)
+        assertEquals(card.height, end.height, 0.01f)
         val mid = pose.frame(0.5f)
         assertEquals(81f, mid.left, 0.01f)
         assertEquals(180f, mid.top, 0.01f)
@@ -57,6 +62,64 @@ class DeckTransitionTest {
         assertEquals(0f, pose.backdropAlpha(0f), 0.001f)
         assertEquals(1f, pose.backdropAlpha(0.45f), 0.001f)
         assertEquals(1f, pose.backdropAlpha(1f), 0.001f)
+    }
+
+    @Test
+    fun aLiftedPageKeepsItsShapeAndLosesOnlyItsStatusStrip() {
+        val status = 136f
+        val shrink = card.width / page.width
+        val slot = card.copy(height = (page.height - status) * shrink)
+        val lifted = DeckTransitionPose(pageFrame = page, cardFrame = slot, cardCornerDp = 30f, statusPx = status)
+        listOf(0f, 0.3f, 0.7f, 1f).forEach { at ->
+            val frame = lifted.frame(at)
+            val scale = frame.width / page.width
+            assertEquals((page.height - lifted.hiddenTop(at)) * scale, frame.height, 0.05f)
+            assertEquals(page.bottom + (slot.bottom - page.bottom) * at, frame.bottom, 0.05f)
+        }
+        assertEquals(status, lifted.hiddenTop(1.2f), 0.001f)
+    }
+
+    @Test
+    fun aPullShowsTheDeckUnderTheLivePageUntilTheDeckTakesOver() {
+        val controller = DeckTransitionController()
+        controller.beginPull(DeckStage(tab("t1"), pose, 10f))
+        val serial = requireNotNull(controller.active).serial
+        assertTrue(controller.lifting)
+        assertTrue(controller.keepDeckVisible)
+        assertEquals("t1", controller.hiddenTabId)
+        assertFalse(controller.land(serial + 1))
+        assertTrue(controller.land(serial))
+        assertTrue(controller.isEnteringDeck)
+        assertTrue(controller.lifting)
+        assertFalse(controller.land(serial))
+        controller.reachDeck()
+        assertFalse(controller.keepDeckVisible)
+        controller.finish(serial)
+        assertFalse(controller.isActive)
+    }
+
+    @Test
+    fun aNewPullStartsFromTheWholePageAfterAnyEarlierTrip(): Unit = runBlocking {
+        val controller = DeckTransitionController()
+        controller.prepareEnterDeck(tab("t1"), page, card, 24f, 10f)
+        controller.syncTo(requireNotNull(controller.active))
+        controller.progress.snapTo(1f)
+        controller.cancel()
+        controller.beginPull(DeckStage(tab("t2"), pose, 10f))
+        assertEquals(0f, controller.currentProgress(), 0.001f)
+        controller.syncPull()
+        assertEquals(0f, controller.currentProgress(), 0.001f)
+        assertEquals(page, controller.currentFrame())
+    }
+
+    @Test
+    fun aPullThatFallsBackLeavesNothingBehind() {
+        val controller = DeckTransitionController()
+        controller.beginPull(DeckStage(tab("t1"), pose, 10f))
+        controller.finish(requireNotNull(controller.active).serial)
+        assertFalse(controller.isActive)
+        assertFalse(controller.lifting)
+        assertFalse(controller.keepDeckVisible)
     }
 
     @Test

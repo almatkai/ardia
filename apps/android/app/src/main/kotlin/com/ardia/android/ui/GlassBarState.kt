@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.Browser
 import com.ardia.android.spaces.BarProfile
@@ -167,10 +168,10 @@ class GlassBarState(private val scope: CoroutineScope) {
         arrive(browser.goToSpace(space.id), down, still)
     }
 
-    internal fun Modifier.slid(): Modifier = graphicsLayer {
+    internal fun Modifier.slid(distance: Dp = 70.dp): Modifier = graphicsLayer {
         val away = slide.value
         if (away == 0f) return@graphicsLayer
-        translationY = slideFrom * away * 70.dp.toPx()
+        translationY = slideFrom * away * distance.toPx()
         alpha = 1f - 0.8f * away
     }
 }
