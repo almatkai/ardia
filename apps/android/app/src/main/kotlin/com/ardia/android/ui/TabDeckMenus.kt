@@ -164,6 +164,9 @@ internal fun DeckTopBar(
                             })
                         }
                     }
+                    if (tabIds.isNotEmpty()) {
+                        menuItem(text = { Text(DeckMenuWords.closeAll, color = scheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.xmark, tint = scheme.error) }, onClick = { menu = false; onCloseAll() })
+                    }
                     nextGroup()
                     menuItem(text = { Text("Archive") }, leadingIcon = { Symbol(ArdiaSymbols.archivebox) }, onClick = { menu = false; browser.openArchive() })
                     menuItem(text = { Text("History") }, leadingIcon = { Symbol(ArdiaSymbols.clockArrowCirclepath) }, onClick = { menu = false; browser.openLibrary(LibrarySection.History) })
@@ -178,10 +181,6 @@ internal fun DeckTopBar(
                     }
                     if (!incognito && privateCount > 0) {
                         menuItem(text = { Text(DeckMenuWords.closeIncognitoTabs, color = scheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.xmark, tint = scheme.error) }, onClick = { menu = false; browser.closeIncognito() })
-                    }
-                    if (tabIds.isNotEmpty()) {
-                        nextGroup()
-                        menuItem(text = { Text(DeckMenuWords.closeAll, color = scheme.error) }, leadingIcon = { Symbol(ArdiaSymbols.xmark, tint = scheme.error) }, onClick = { menu = false; onCloseAll() })
                     }
                 }
             }
