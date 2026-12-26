@@ -139,6 +139,7 @@ pub enum HostCall {
     },
     EnterPip(TabId),
     Pip(TabId),
+    ToggleLike(TabId),
     Cast(TabId),
     Share(TabId),
     CopyScreenshot(TabId),
@@ -383,6 +384,7 @@ struct Recorded {
     wanted_pictures: Vec<TabId>,
     media_access: HashMap<TabId, crate::host_data::MediaCapture>,
     media_pips: HashSet<TabId>,
+    media_likes: HashMap<TabId, bool>,
     remembered_pictures: Vec<TabId>,
     sampled_page_colors: Vec<TabId>,
     finished_tab_switches: Vec<(WindowId, TabId)>,
@@ -862,6 +864,17 @@ impl MockUiHost {
             .lock()
             .media_access
             .insert(tab.clone(), access);
+        self.signal.emit(crate::host_data::HostTopics::PAGE);
+    }
+
+    pub fn set_media_liked(&self, tab: &TabId, liked: Option<bool>) {
+        {
+            let mut recorded = self.recorded.lock();
+            match liked {
+                Some(liked) => recorded.media_likes.insert(tab.clone(), liked),
+                None => recorded.media_likes.remove(tab),
+            };
+        }
         self.signal.emit(crate::host_data::HostTopics::PAGE);
     }
 
@@ -1790,6 +1803,10 @@ impl UiHost for MockUiHost {
         self.recorded.lock().media_pips.contains(tab_id)
     }
 
+    fn media_liked(&self, tab_id: &TabId) -> Option<bool> {
+        self.recorded.lock().media_likes.get(tab_id).copied()
+    }
+
     fn media_access(&self, tab_id: &TabId) -> crate::host_data::MediaCapture {
         self.recorded
             .lock()
@@ -2018,6 +2035,7 @@ impl UiHost for MockUiHost {
             }
             HostCommand::EnterPip(tab) => self.record(HostCall::EnterPip(tab)),
             HostCommand::ToggleMediaPip(tab) => self.record(HostCall::Pip(tab)),
+            HostCommand::ToggleMediaLike(tab) => self.record(HostCall::ToggleLike(tab)),
             HostCommand::Media(tab, action) => {
                 self.media
                     .lock()

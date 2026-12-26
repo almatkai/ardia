@@ -2,10 +2,8 @@ package com.ardia.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,10 +12,11 @@ import com.ardia.android.browse.Browser
 import com.ardia.android.theme.MaterialType
 import com.ardia.browser.PageDownload
 import com.ardia.design.ArdiaSymbols
-import com.ardia.design.Corners
 import com.ardia.design.Spacing
 import java.net.URI
 import java.util.Locale
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassDialog
 
 data class DownloadSummary(val fileName: String, val host: String, val size: String?) {
     val detail: String get() = listOfNotNull("From $host", size).joinToString(" · ")
@@ -90,9 +89,8 @@ fun DownloadConfirmHost(browser: Browser) {
 @Composable
 fun DownloadConfirmDialog(summary: DownloadSummary, onDownload: () -> Unit, onCancel: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onCancel,
-        shape = Corners.panel,
         icon = { Symbol(ArdiaSymbols.arrowDownCircleFill, tint = scheme.primary) },
         title = { Text("Download File?", style = MaterialType.titleLarge) },
         text = {
@@ -101,7 +99,7 @@ fun DownloadConfirmDialog(summary: DownloadSummary, onDownload: () -> Unit, onCa
                 Text(summary.detail, style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         },
-        confirmButton = { TextButton(onClick = onDownload) { Text("Download") } },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+        confirmButton = { GlassTextButton(onClick = onDownload) { Text("Download") } },
+        dismissButton = { GlassTextButton(onClick = onCancel) { Text("Cancel") } },
     )
 }

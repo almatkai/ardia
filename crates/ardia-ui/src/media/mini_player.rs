@@ -534,6 +534,37 @@ pub fn pip_control(open: bool) -> (&'static str, &'static str) {
     }
 }
 
+pub fn like_control(liked: bool) -> (&'static str, &'static str) {
+    if liked {
+        ("heart.fill", "Remove Like")
+    } else {
+        ("heart", "Like")
+    }
+}
+
+fn like_button(c: &Chrome, key: &str, tab: &TabId, liked: bool) -> AnyElement {
+    let (icon, tip) = like_control(liked);
+    let id = format!("{key}:like");
+    let host = Arc::clone(c.host);
+    let like_tab = tab.clone();
+    div()
+        .flex_none()
+        .child(
+            IconButton::new(gpui::SharedString::from(id.clone()), Icon::Heart, c.p)
+                .symbol(Arc::clone(c.host), icon)
+                .size(icon_button::XS)
+                .glyph(SMALL_GLYPH)
+                .shrinks_on_press()
+                .selector(id)
+                .tooltip(tip, c.p)
+                .on_click(move |_, window, _| {
+                    host.send(HostCommand::ToggleMediaLike(like_tab.clone()));
+                    window.refresh();
+                }),
+        )
+        .into_any_element()
+}
+
 fn pip_button(c: &Chrome, key: &str, tab: &TabId) -> AnyElement {
     let (icon, tip) = pip_control(c.host.media_pip_open(tab));
     let glyph_selector = format!("{key}:{icon}");
@@ -644,7 +675,9 @@ pub fn mini_player(
     let reset = format!("{}|{}", session.now.title, session.now.artist);
     let side_size = if tracks { 14.0 } else { 15.0 };
     let video = session.now.has_video || c.host.media_pip_open(&tab.id);
-    let pill_room = if video { SMALL_BUTTON + SEEK_GAP } else { 0.0 };
+    let like = c.host.media_liked(&tab.id).filter(|_| !call);
+    let beside_pill = usize::from(video) + usize::from(like.is_some());
+    let pill_room = beside_pill as f32 * (SMALL_BUTTON + SEEK_GAP);
     prune_pills(&format!("mini:{}", c.window.id), |id| {
         c.state.tab(id.as_str()).is_some() && c.host.media_session(id).is_some()
     });
@@ -798,6 +831,9 @@ pub fn mini_player(
                                 false,
                             )),
                     )
+                    .when_some(like, |this, liked| {
+                        this.child(like_button(c, &key, &tab.id, liked))
+                    })
                     .when(video, |this| this.child(pip_button(c, &key, &tab.id)))
                     .when(!call, |this| {
                         this.child(

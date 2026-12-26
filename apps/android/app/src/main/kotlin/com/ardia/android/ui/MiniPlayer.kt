@@ -1,5 +1,7 @@
 package com.ardia.android.ui
 
+import com.ardia.android.glass.GlassTheme
+import com.ardia.android.glass.glassPanel
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -150,7 +152,7 @@ fun BoxScope.MiniPlayerHost(browser: Browser, view: MiniPlayerView, surface: Bro
         exit = fadeOut(tween(MiniPlayerSize.OUT_MS, easing = EmphasizedAccelerate)) + slideOutVertically(tween(MiniPlayerSize.OUT_MS, easing = EmphasizedAccelerate)) { it / 7 },
         label = "miniPlayer",
     ) {
-        shown?.let { MiniPlayerCard(browser, it, view.skipSeconds) }
+        shown?.let { GlassTheme { MiniPlayerCard(browser, it, view.skipSeconds) } }
     }
 }
 
@@ -179,13 +181,7 @@ private fun MiniPlayerCard(browser: Browser, media: PageMediaSessionItem, skipSe
     val lines = MiniPlayerRules.lines(media, tab?.title.orEmpty(), host)
     val skips = MiniPlayerRules.skips(media, skipSeconds)
     val fontScale = LocalDensity.current.fontScale.coerceIn(1f, 1.35f)
-    Surface(
-        modifier = Modifier.fillMaxWidth().height(MiniPlayerSize.height),
-        shape = CircleShape,
-        color = scheme.surfaceContainer,
-        shadowElevation = liftOf(2.dp),
-        border = flatEdge(),
-    ) {
+    Box(Modifier.fillMaxWidth().height(MiniPlayerSize.height).glassPanel(MiniPlayerSize.height / 2, blur = 8.dp, panel = false)) {
         BoxWithConstraints {
             val lead = MiniPlayerSize.inset + MiniPlayerSize.art + 10.dp + MiniPlayerSize.titleRoom * fontScale + 4.dp + 6.dp
             val fits = { back: Boolean, forward: Boolean -> lead + MiniPlayerSize.button * (2 + (if (back) 1 else 0) + (if (forward) 1 else 0)) <= maxWidth }
@@ -236,18 +232,11 @@ fun MiniPlayerBeside(browser: Browser, view: MiniPlayerView, visible: Boolean) {
         label = "miniPlayerBeside",
     ) {
         val media = shown ?: return@AnimatedVisibility
-        val scheme = MaterialTheme.colorScheme
         val tab = browser.tab(media.pageId)
         val lines = MiniPlayerRules.lines(media, tab?.title.orEmpty(), tab?.url?.let(::shownHost).orEmpty())
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(MiniPlayerSize.besideGap))
-            Surface(
-                modifier = Modifier.width(MiniPlayerSize.besideWidth).height(Bar.pillHeight),
-                shape = CircleShape,
-                color = scheme.surfaceContainer,
-                shadowElevation = liftOf(2.dp),
-                border = flatEdge(),
-            ) {
+            Box(Modifier.width(MiniPlayerSize.besideWidth).height(Bar.pillHeight).glassPanel(Bar.pillHeight / 2, blur = 6.dp, panel = false)) {
                 Row(Modifier.fillMaxHeight().padding(start = (Bar.pillHeight - MiniPlayerSize.besideArt) / 2, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier
@@ -275,16 +264,15 @@ fun MiniPlayerBeside(browser: Browser, view: MiniPlayerView, visible: Boolean) {
 private fun Artwork(media: PageMediaSessionItem, tab: Tab?, size: Dp, shape: Shape) {
     val scheme = MaterialTheme.colorScheme
     val art = MiniPlayerRules.artwork(media)
-    val isPrivate = media.isPrivate || tab?.isPrivate != false
+    var image by remember(art) { mutableStateOf<ImageBitmap?>(art?.let(FaviconCache::cached)) }
     val longestSide = with(LocalDensity.current) { size.roundToPx() * 2 }
-    var image by remember(art, longestSide, isPrivate) { mutableStateOf<ImageBitmap?>(art?.let { FaviconCache.cachedArtwork(it, longestSide, isPrivate) }) }
-    LaunchedEffect(art, longestSide, isPrivate) { if (art != null && image == null) image = FaviconCache.loadArtwork(art, longestSide, isPrivate) }
+    LaunchedEffect(art) { if (art != null && image == null) image = FaviconCache.load(art, longestSide) }
     Box(Modifier.size(size).clip(shape).background(scheme.onSurface.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
         val shown = image
         if (shown != null) {
             Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
         } else {
-            Favicon(tab?.faviconUrl, tab?.url, size * 0.55f, isPrivate = isPrivate)
+            Favicon(tab?.faviconUrl, tab?.url, size * 0.55f)
         }
     }
 }

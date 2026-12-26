@@ -1,5 +1,8 @@
 package com.ardia.android.reading
 
+import com.ardia.design.Radius
+import com.ardia.android.glass.GlassTheme
+import com.ardia.android.glass.glassPanel
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -20,14 +23,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -39,10 +41,10 @@ import com.ardia.android.theme.MaterialType
 import com.ardia.android.ui.Bar
 import com.ardia.android.ui.BarIconButton
 import com.ardia.android.ui.Symbol
-import com.ardia.android.ui.cleanSharedTitle
-import com.ardia.android.ui.lifted
 import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassButton
 
 fun copyText(context: Context, label: String, text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
@@ -53,13 +55,13 @@ fun shareText(context: Context, text: String, subject: String?) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, text)
-        if (!subject.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, cleanSharedTitle(subject))
+        if (!subject.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, subject)
     }
     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 @Composable
-fun SummaryCard(session: PageSummary, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun SummaryCard(session: PageSummary, onClose: () -> Unit, modifier: Modifier = Modifier) = GlassTheme {
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     val phase = session.phase
@@ -68,9 +70,7 @@ fun SummaryCard(session: PageSummary, onClose: () -> Unit, modifier: Modifier = 
             Modifier
                 .widthIn(max = 560.dp)
                 .fillMaxWidth()
-                .lifted(8.dp, Corners.panel)
-                .clip(Corners.panel)
-                .background(scheme.surfaceContainerHigh)
+                .glassPanel(Radius.panel)
                 .semantics { paneTitle = "Page Summary" }
                 .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 12.dp),
         ) {
@@ -102,14 +102,14 @@ fun SummaryCard(session: PageSummary, onClose: () -> Unit, modifier: Modifier = 
             if (session.isFinished) {
                 Row(Modifier.padding(top = 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (phase is PageSummary.Phase.Failed || phase is PageSummary.Phase.Interrupted) {
-                        FilledTonalButton(onClick = session::retry) { Text("Try Again") }
+                        GlassButton(onClick = session::retry) { Text("Try Again") }
                     }
                     if (session.text.isNotBlank()) {
-                        TextButton(onClick = { copyText(context, "Summary", session.shareText()) }) { Text("Copy") }
-                        TextButton(onClick = { shareText(context, session.shareText(), session.title) }) { Text("Share") }
+                        GlassTextButton(onClick = { copyText(context, "Summary", session.shareText()) }) { Text("Copy") }
+                        GlassTextButton(onClick = { shareText(context, session.shareText(), session.title) }) { Text("Share") }
                     }
                     if (session.canUseChatGPTOnPrivate) {
-                        TextButton(onClick = session::useChatGPTOnPrivate) { Text("Use ChatGPT") }
+                        GlassTextButton(onClick = session::useChatGPTOnPrivate) { Text("Use ChatGPT") }
                     }
                 }
                 if (session.canUseChatGPTOnPrivate) {

@@ -1,5 +1,7 @@
 package com.ardia.android.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import com.ardia.android.glass.glassPlate
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -32,16 +34,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -80,19 +76,17 @@ import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
 import com.ardia.design.LocalReduceMotion
 import com.ardia.mobile.Tab
-import com.ardia.mobile.cleanUrl
-import com.ardia.mobile.markdownLink
 import kotlinx.coroutines.launch
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassSwitch
+import com.ardia.android.glass.GlassSheet
+import com.ardia.android.glass.GlassField
+import com.ardia.android.glass.GlassDialog
+import com.ardia.android.glass.GlassButton
 
-fun cleanLink(url: String, clean: (String) -> String = ::cleanUrl): String = runCatching { clean(url) }.getOrDefault(url)
-
-fun cleanSharedTitle(title: String): String = if (title.trim().any(Char::isWhitespace)) title else cleanLink(title.trim())
-
-fun cleanLinkAsMarkdown(url: String, title: String, format: (String, String) -> String = ::markdownLink): String = runCatching { format(title, url) }.getOrDefault(url)
-
-fun copyLink(context: Context, url: String, isPrivate: Boolean = false, markdownTitle: String? = null) {
+fun copyLink(context: Context, url: String, isPrivate: Boolean = false) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
-    val clip = ClipData.newPlainText("Link", if (markdownTitle == null) cleanLink(url) else cleanLinkAsMarkdown(url, markdownTitle))
+    val clip = ClipData.newPlainText("Link", url)
     if (isPrivate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         clip.description.extras = PersistableBundle().apply {
             putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
@@ -104,46 +98,37 @@ fun copyLink(context: Context, url: String, isPrivate: Boolean = false, markdown
 fun shareLink(context: Context, url: String, title: String?) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, cleanLink(url))
-        if (!title.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, cleanSharedTitle(title))
+        putExtra(Intent.EXTRA_TEXT, url)
+        if (!title.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
     }
     context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val reduceMotion = LocalReduceMotion.current
-    val scope = rememberCoroutineScope()
     val state = page?.state?.collectAsState()?.value ?: PageState(url = tab.url, title = tab.title)
     val url = state.url ?: tab.url
     val sendTargets = rememberSendToDeviceTargets(browser, tab, url)
     val readingMenu = rememberReadingMenuState(browser.reading, page)
     val dismiss: (() -> Unit) -> Unit = { then ->
-        scope.launch { sheet.hide() }.invokeOnCompletion {
-            browser.closePageMenu()
-            then()
-        }
+        browser.closePageMenu()
+        then()
     }
     var feedback by remember { mutableStateOf<String?>(null) }
     var pane by remember { mutableStateOf(PageMenuPane.Main) }
     var askingTranslate by remember { mutableStateOf(false) }
     val isWeb = com.ardia.browser.BrowserUrl.isWeb(url)
-    val readingList = rememberReadingList(browser, url, tab.isPrivate)
+    val readingList = rememberReadingList(browser, url, state.title.ifBlank { tab.title }, tab.isPrivate)
     val (hiddenHost, hiddenCount) = rememberHiddenCount(browser, url)
     val translate = { dismiss { TranslationConsent.translate(context, page, url, tab.isPrivate) } }
-    ModalBottomSheet(
+    GlassSheet(
         onDismissRequest = browser::closePageMenu,
-        sheetState = sheet,
-        modifier = Modifier.statusBarsPadding(),
-        containerColor = scheme.surfaceContainerLow,
-        dragHandle = null,
     ) {
         BackHandler(enabled = pane == PageMenuPane.Site) { pane = PageMenuPane.Main }
-        AnimatedContent(targetState = pane, modifier = Modifier.solidNavigationStrip(scheme.surfaceContainerLow), transitionSpec = { paneTransition(targetState == PageMenuPane.Site, reduceMotion) }, label = "page-menu-pane") { shown ->
+        AnimatedContent(targetState = pane, transitionSpec = { paneTransition(targetState == PageMenuPane.Site, reduceMotion) }, label = "page-menu-pane") { shown ->
             if (shown == PageMenuPane.Site) {
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
                     PageSiteSettingsPane(browser, tab, page, state, back = { pane = PageMenuPane.Main }, dismiss = dismiss, note = feedback) { feedback = it }
@@ -154,23 +139,9 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .semantics {
-                            if (sheet.currentValue == SheetValue.PartiallyExpanded) {
-                                expand("Expand") {
-                                    scope.launch { sheet.expand() }
-                                    true
-                                }
-                            } else if (sheet.currentValue == SheetValue.Expanded && sheet.hasPartiallyExpandedState) {
-                                collapse("Collapse") {
-                                    scope.launch { sheet.partialExpand() }
-                                    true
-                                }
-                            }
-                        }
-                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
-                        .height(Bar.field)
-                        .clip(CircleShape)
-                        .background(scheme.surfaceContainerHigh)
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)
+                        .height(Bar.touchTarget)
+                        .glassPlate(Corners.pill, scheme.surfaceContainerHigh)
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -207,32 +178,23 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TonalAction(ArdiaSymbols.docPlaintext, "Reader", Modifier.weight(1f), enabled = readingMenu.readable) {
-                        dismiss { page?.let(browser.reading::openReader) }
-                    }
-                    TonalAction(ArdiaSymbols.textMagnifyingglass, "Find", Modifier.weight(1f)) {
-                        dismiss(browser::startFind)
+                    TonalAction(ArdiaSymbols.docOnDoc, "Copy Link", Modifier.weight(1f)) {
+                        copyLink(context, url, tab.isPrivate)
+                        feedback = "Link Copied"
                     }
                     TonalAction(ArdiaSymbols.squareAndArrowUp, "Share", Modifier.weight(1f)) {
                         dismiss { shareLink(context, url, state.title) }
                     }
-                    TonalAction(ArdiaSymbols.docOnDoc, "Copy", Modifier.weight(1f)) {
-                        copyLink(context, url, tab.isPrivate)
-                        feedback = "Link Copied"
+                    TonalAction(ArdiaSymbols.textMagnifyingglass, "Find", Modifier.weight(1f)) {
+                        dismiss(browser::startFind)
                     }
                 }
                 MenuGroup {
-                    item {
-                        MenuRow(ArdiaSymbols.docOnDoc, PageMenuWords.COPY_MARKDOWN) {
-                            copyLink(context, url, tab.isPrivate, markdownTitle = state.title)
-                            feedback = "Link Copied"
-                        }
-                    }
-                    item { MenuRow(ArdiaSymbols.plus, if (tab.isPrivate) "New Incognito Tab" else "New Tab") { dismiss { browser.newTabLike(tab) } } }
+                    item { MenuRow(ArdiaSymbols.plus, if (tab.isPrivate) "New Incognito Tab" else "New Tab") { dismiss(browser::newTab) } }
                     if (!tab.isPrivate) item { MenuRow(ArdiaSymbols.eyes, "New Incognito Tab") { dismiss(browser::newIncognitoTab) } }
                     if (page != null && TranslationConsent.offered(url)) {
                         item {
-                            MenuRow(ArdiaSymbols.translate, PageMenuWords.TRANSLATE) {
+                            MenuRow(ArdiaSymbols.globe, PageMenuWords.TRANSLATE) {
                                 if (TranslationConsent.asks(context, tab.isPrivate)) askingTranslate = true else translate()
                             }
                         }
@@ -243,14 +205,14 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                                 ArdiaSymbols.eyeglasses,
                                 if (readingList.saved == true) PageMenuWords.REMOVE_READING else PageMenuWords.ADD_READING,
                                 enabled = readingList.saved != null,
-                            ) { readingList.toggle(state.title) { feedback = it } }
+                            ) { readingList.toggle { feedback = it } }
                         }
                     }
                     if (page != null && hiddenHost != null) {
                         item { MenuRow(ArdiaSymbols.eraserFill, PageMenuWords.HIDE_ITEMS) { dismiss { ElementZapController.of(browser).start(page) } } }
                         if (hiddenCount > 0) {
                             item {
-                                MenuRow(ArdiaSymbols.eye, PageMenuWords.showHidden(hiddenCount)) {
+                                MenuRow(ArdiaSymbols.squareOnSquare, PageMenuWords.showHidden(hiddenCount)) {
                                     ElementZapController.of(browser).showHidden(hiddenHost, page)
                                     feedback = PageMenuWords.HIDDEN_SHOWN
                                 }
@@ -259,9 +221,9 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                     }
                     if (isWeb && page != null) {
                         item {
-                            MenuRow(ArdiaSymbols.printer, PageMenuWords.PRINT) {
+                            MenuRow(ArdiaSymbols.docText, PageMenuWords.PRINT) {
                                 dismiss {
-                                    if (!printPage(context, page, url, state.title)) {
+                                    if (!printPage(context, page, url, state.title.ifBlank { tab.title })) {
                                         browser.notice(PageMenuWords.PRINT_UNAVAILABLE)
                                     }
                                 }
@@ -270,9 +232,9 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                     }
                     if (!tab.isPrivate && isWeb && ShortcutManagerCompat.isRequestPinShortcutSupported(context)) {
                         item {
-                            MenuRow(ArdiaSymbols.appsIphoneBadgePlus, PageMenuWords.ADD_TO_HOME_SCREEN) {
+                            MenuRow(ArdiaSymbols.plus, PageMenuWords.ADD_TO_HOME_SCREEN) {
                                 dismiss {
-                                    if (!pinPageToHomeScreen(context, page, url, state.title)) {
+                                    if (!pinPageToHomeScreen(context, page, url, state.title.ifBlank { tab.title })) {
                                         browser.notice(PageMenuWords.SHORTCUT_UNAVAILABLE)
                                     }
                                 }
@@ -280,31 +242,31 @@ fun PageMenuSheet(browser: Browser, tab: Tab, page: Page?) {
                         }
                     }
                     item { MenuRow(ArdiaSymbols.arrowUpForwardAppFill, "Open in App") { dismiss { browser.openExternally(url) } } }
-                    sendToDeviceRows(browser, tab, url, state.title, sendTargets, dismiss)
+                    sendToDeviceRows(browser, tab, url, state.title.ifBlank { tab.title }, sendTargets, dismiss)
                     readingMenuRows(browser.reading, page, readingMenu, dismiss)
                     if (isWeb) item { NavRow(ArdiaSymbols.info, PageMenuWords.SITE_SETTINGS) { pane = PageMenuPane.Site } }
                 }
                 MenuGroup {
                     item { MenuRow(ArdiaSymbols.clockArrowCirclepath, "History") { dismiss { browser.openLibrary(com.ardia.android.browse.LibrarySection.History) } } }
-                    item { MenuRow(ArdiaSymbols.star, "Bookmarks") { dismiss { browser.openLibrary(com.ardia.android.browse.LibrarySection.Bookmarks) } } }
+                    item { MenuRow(ArdiaSymbols.folderFill, "Bookmarks") { dismiss { browser.openLibrary(com.ardia.android.browse.LibrarySection.Bookmarks) } } }
                     item { MenuRow(ArdiaSymbols.arrowDownCircleFill, "Downloads") { dismiss { browser.openLibrary(com.ardia.android.browse.LibrarySection.Downloads) } } }
-                    item { MenuRow(ArdiaSymbols.gearshapeFill, "Settings") { dismiss(browser::openSettings) } }
+                    item { MenuRow(ArdiaSymbols.gearshape, "Settings") { dismiss(browser::openSettings) } }
                 }
             }
         }
     }
     if (askingTranslate) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { askingTranslate = false },
             title = { Text(PageMenuWords.TRANSLATE_ASK) },
             text = { Text(PageMenuWords.TRANSLATE_WHY) },
             confirmButton = {
-                TextButton(onClick = {
+                GlassTextButton(onClick = {
                     askingTranslate = false
                     translate()
                 }) { Text(PageMenuWords.TRANSLATE_CONFIRM) }
             },
-            dismissButton = { TextButton(onClick = { askingTranslate = false }) { Text(PageMenuWords.CANCEL) } },
+            dismissButton = { GlassTextButton(onClick = { askingTranslate = false }) { Text(PageMenuWords.CANCEL) } },
         )
     }
 }
@@ -319,17 +281,11 @@ private fun paneTransition(forward: Boolean, reduceMotion: Boolean): ContentTran
 }
 
 @Composable
-internal fun TonalAction(vector: ImageVector, label: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    FilledTonalButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.heightIn(min = 72.dp),
-        shape = Corners.field,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+internal fun TonalAction(vector: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    GlassButton(onClick = onClick, modifier = modifier.heightIn(min = 72.dp), shape = Corners.card, contentPadding = PaddingValues(8.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Symbol(vector, size = 22.dp)
-            Text(label, style = MaterialType.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialType.labelMedium, maxLines = 1)
         }
     }
 }
@@ -346,21 +302,16 @@ fun MenuGroup(content: MenuGroupScope.() -> Unit) {
     val items = MenuGroupScope().apply(content).items
     if (items.isEmpty()) return
     val fill = MaterialTheme.colorScheme.surfaceContainerHighest
+    val line = MaterialTheme.colorScheme.outlineVariant
     Column(
         Modifier
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .fillMaxWidth()
+            .glassPlate(Corners.card, fill),
     ) {
         items.forEachIndexed { index, row ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(segmentShape(index, items.size))
-                    .background(fill),
-            ) {
-                row()
-            }
+            if (index > 0) Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(1.dp).background(line))
+            row()
         }
     }
 }
@@ -394,32 +345,25 @@ internal fun MenuSwitchRow(vector: ImageVector, title: String, on: Boolean, onCh
     ) {
         Symbol(vector, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(title, modifier = Modifier.weight(1f), style = MaterialType.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        Switch(checked = on, onCheckedChange = onChange)
+        GlassSwitch(checked = on, onCheckedChange = onChange)
     }
 }
 
 @Composable
 internal fun ZoomRow(zoom: Double, onOut: () -> Unit, onIn: () -> Unit, onReset: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 12.dp),
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Symbol(ArdiaSymbols.textformatSize, tint = scheme.onSurfaceVariant)
-        Text("Zoom", modifier = Modifier.weight(1f).padding(start = 8.dp), style = MaterialType.bodyLarge, color = scheme.onSurface)
-        Row(
-            Modifier.clip(CircleShape).background(scheme.surfaceContainerHigh).padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BarIconButton(ArdiaSymbols.minus, "Zoom Out", onOut, enabled = PageZoom.previous(zoom) != null, size = 18.dp, width = 38.dp)
-            TextButton(onClick = onReset) { Text("${(zoom * 100).toInt()}%", style = MaterialType.labelLarge) }
-            BarIconButton(ArdiaSymbols.plus, "Zoom In", onIn, enabled = PageZoom.next(zoom) != null, size = 18.dp, width = 38.dp)
-        }
+        Symbol(ArdiaSymbols.textformatSize, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Zoom", modifier = Modifier.weight(1f).padding(start = 8.dp), style = MaterialType.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        BarIconButton(ArdiaSymbols.textformatSizeSmaller, "Zoom Out", onOut, enabled = PageZoom.previous(zoom) != null)
+        GlassTextButton(onClick = onReset) { Text("${(zoom * 100).toInt()}%", style = MaterialType.labelLarge) }
+        BarIconButton(ArdiaSymbols.textformatSizeLarger, "Zoom In", onIn, enabled = PageZoom.next(zoom) != null)
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LinkMenuSheet(browser: Browser, menu: LinkMenu) {
     val context = LocalContext.current
@@ -431,8 +375,8 @@ fun LinkMenuSheet(browser: Browser, menu: LinkMenu) {
     }
     val privately = menu.isPrivate
     val peekable = LinkPeek.peekableLink(target, menu.inPeek)
-    ModalBottomSheet(onDismissRequest = browser::dismissLinkMenu, containerColor = scheme.surfaceContainerLow) {
-        Column(Modifier.fillMaxWidth().solidNavigationStrip(scheme.surfaceContainerLow).navigationBarsPadding().padding(bottom = 12.dp)) {
+    GlassSheet(onDismissRequest = browser::dismissLinkMenu) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 12.dp)) {
             Text(
                 (target as? PressTarget.Link)?.text?.takeIf { it.isNotBlank() } ?: link ?: target.url,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
@@ -456,12 +400,6 @@ fun LinkMenuSheet(browser: Browser, menu: LinkMenu) {
                         MenuRow(ArdiaSymbols.squareAndArrowUp, "Share Link") {
                             browser.dismissLinkMenu()
                             shareLink(context, link, null)
-                        }
-                    }
-                    item {
-                        MenuRow(ArdiaSymbols.arrowDownCircleFill, "Download Linked File") {
-                            browser.dismissLinkMenu()
-                            browser.pageOf(menu.tabId)?.download(link)
                         }
                     }
                 }
@@ -490,57 +428,57 @@ fun PageRequestDialog(request: PageRequest, onChooseFiles: (PageRequest) -> Unit
     val context = LocalContext.current
     val title = remember(request.id) { runCatching { request.title(context) }.getOrDefault(request.host) }
     when (val kind = request.kind) {
-        is PageRequest.Kind.Alert -> AlertDialog(
+        is PageRequest.Kind.Alert -> GlassDialog(
             onDismissRequest = request::dismiss,
             title = { Text(title) },
             text = { Text(kind.message) },
-            confirmButton = { TextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("OK") } },
+            confirmButton = { GlassTextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("OK") } },
         )
-        is PageRequest.Kind.Confirm -> AlertDialog(
+        is PageRequest.Kind.Confirm -> GlassDialog(
             onDismissRequest = request::dismiss,
             title = { Text(title) },
             text = { Text(kind.message) },
-            confirmButton = { TextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = request::dismiss) { Text("Cancel") } },
+            confirmButton = { GlassTextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("OK") } },
+            dismissButton = { GlassTextButton(onClick = request::dismiss) { Text("Cancel") } },
         )
         is PageRequest.Kind.Prompt -> {
             var text by remember(request.id) { mutableStateOf(kind.defaultText) }
-            AlertDialog(
+            GlassDialog(
                 onDismissRequest = request::dismiss,
                 title = { Text(title) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (kind.message.isNotBlank()) Text(kind.message)
-                        OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true)
+                        GlassField(value = text, onValueChange = { text = it }, singleLine = true)
                     }
                 },
-                confirmButton = { TextButton(onClick = { request.answer(PageRequest.Answer.Text(text)) }) { Text("OK") } },
-                dismissButton = { TextButton(onClick = request::dismiss) { Text("Cancel") } },
+                confirmButton = { GlassTextButton(onClick = { request.answer(PageRequest.Answer.Text(text)) }) { Text("OK") } },
+                dismissButton = { GlassTextButton(onClick = request::dismiss) { Text("Cancel") } },
             )
         }
         is PageRequest.Kind.HttpAuthentication -> {
             var user by remember(request.id) { mutableStateOf("") }
             var password by remember(request.id) { mutableStateOf("") }
-            AlertDialog(
+            GlassDialog(
                 onDismissRequest = request::dismiss,
                 title = { Text(title) },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         runCatching { request.message(context) }.getOrNull()?.let { Text(it) }
-                        OutlinedTextField(value = user, onValueChange = { user = it }, singleLine = true, label = { Text("Username") })
-                        OutlinedTextField(value = password, onValueChange = { password = it }, singleLine = true, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation())
+                        GlassField(value = user, onValueChange = { user = it }, singleLine = true, label = { Text("Username") })
+                        GlassField(value = password, onValueChange = { password = it }, singleLine = true, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation())
                     }
                 },
-                confirmButton = { TextButton(onClick = { request.answer(PageRequest.Answer.Credential(user, password)) }) { Text("Sign In") } },
-                dismissButton = { TextButton(onClick = request::dismiss) { Text("Cancel") } },
+                confirmButton = { GlassTextButton(onClick = { request.answer(PageRequest.Answer.Credential(user, password)) }) { Text("Sign In") } },
+                dismissButton = { GlassTextButton(onClick = request::dismiss) { Text("Cancel") } },
             )
         }
         is PageRequest.Kind.Permission -> key(request.id) { SitePermissionPrompt(request, kind.permission, title) }
-        is PageRequest.Kind.OpenExternal -> AlertDialog(
+        is PageRequest.Kind.OpenExternal -> GlassDialog(
             onDismissRequest = request::dismiss,
             title = { Text(title) },
-            confirmButton = { TextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("Open") } },
-            dismissButton = { TextButton(onClick = request::dismiss) { Text("Cancel") } },
+            confirmButton = { GlassTextButton(onClick = { request.answer(PageRequest.Answer.Accepted) }) { Text("Open") } },
+            dismissButton = { GlassTextButton(onClick = request::dismiss) { Text("Cancel") } },
         )
         is PageRequest.Kind.FileChooser -> androidx.compose.runtime.LaunchedEffect(request.id) { onChooseFiles(request) }
     }

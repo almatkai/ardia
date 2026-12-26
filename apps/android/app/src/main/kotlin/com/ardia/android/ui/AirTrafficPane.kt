@@ -1,38 +1,23 @@
 package com.ardia.android.ui
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedListItem
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,18 +26,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.AirTrafficRule
 import com.ardia.android.browse.AirTrafficRules
 import com.ardia.android.browse.AirTrafficStore
 import com.ardia.android.browse.Browser
+import com.ardia.android.spaces.BarSpace
 import com.ardia.android.browse.LinkConditionKind
 import com.ardia.android.theme.MaterialType
 import com.ardia.design.ArdiaSymbols
 import com.ardia.design.Corners
 import com.ardia.design.Spacing
-import com.ardia.mobile.Space
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassSwitch
+import com.ardia.android.glass.GlassField
+import com.ardia.android.glass.GlassDialog
+import com.ardia.android.glass.GlassChip
+import com.ardia.android.glass.GlassButton
 
 object AirTrafficWords {
     const val INCOGNITO = "Incognito"
@@ -105,22 +96,20 @@ data class RuleDraft(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AirTrafficPane(browser: Browser, onClose: () -> Unit) {
     val store = browser.airTraffic
     val rules by store.rules.collectAsState()
-    val spaces by browser.store.spaces.collectAsState()
-    val spaceNames = remember(spaces) { spaces.associate { it.id to it.name.ifBlank { "Untitled Space" } } }
+    val lineup by browser.spaces.lineup.collectAsState()
+    val spaceNames = remember(lineup) { lineup.spaces.associate { it.id to it.name.ifBlank { "Untitled Space" } } }
     var draft by remember { mutableStateOf<RuleDraft?>(null) }
     BackHandler { if (draft != null) draft = null else onClose() }
     val scheme = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().background(scheme.surfaceContainer).windowInsetsPadding(WindowInsets.statusBars)) {
-        Row(Modifier.fillMaxWidth().height(Bar.topAppBar).padding(horizontal = Spacing.hairline), verticalAlignment = Alignment.CenterVertically) {
-            BarIconButton(ArdiaSymbols.arrowRight, "Back", onClose, flipped = true, tint = scheme.onSurface)
-            Text("Air Traffic Control", Modifier.weight(1f).padding(horizontal = Spacing.tight), style = MaterialType.titleLarge, color = scheme.onSurface, maxLines = 1)
-            if (!store.isFull) BarIconButton(ArdiaSymbols.plus, "Add Rule", { draft = RuleDraft.blank() })
-        }
+    GlassRoom(
+        title = "Air Traffic Control",
+        onBack = onClose,
+        actions = if (store.isFull) null else ({ BarIconButton(ArdiaSymbols.plus, "Add Rule", { draft = RuleDraft.blank() }, tint = scheme.onSurface) }),
+    ) { room -> Column(Modifier.widthIn(max = RoomSize.wide).fillMaxSize().padding(top = room.calculateTopPadding())) {
         Text(
             "Links you open from other apps follow the first rule that matches.",
             modifier = Modifier.padding(horizontal = Spacing.page, vertical = Spacing.tight),
@@ -130,31 +119,21 @@ fun AirTrafficPane(browser: Browser, onClose: () -> Unit) {
         Box(Modifier.weight(1f)) {
             if (rules.isEmpty()) {
                 EmptyState(ArdiaSymbols.paperplaneFill, "No Rules Yet", "Send links from chosen sites to a Space or Incognito.") {
-                    FilledTonalButton(onClick = { draft = RuleDraft.blank() }) { Text("Add Rule") }
+                    GlassButton(onClick = { draft = RuleDraft.blank() }) { Text("Add Rule") }
                 }
             } else {
-                LazyColumn(
-                    Modifier.fillMaxSize().settingsMargins(),
-                    verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-                    contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-                ) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = room.calculateBottomPadding())) {
                     itemsIndexed(rules, key = { _, rule -> rule.id }) { index, rule ->
-                        RuleRow(
-                            rule,
-                            spaceNames,
-                            SegmentPosition(index, rules.size),
-                            onEdit = { draft = RuleDraft.of(rule) },
-                            onToggle = { store.setEnabled(rule.id, it) },
-                        )
+                        RuleRow(rule, spaceNames, Modifier.glassSegment(index, rules.size), onEdit = { draft = RuleDraft.of(rule) }, onToggle = { store.setEnabled(rule.id, it) })
                     }
                 }
             }
         }
-    }
+    } }
     draft?.let { current ->
         RuleEditor(
             draft = current,
-            spaces = spaces,
+            spaces = lineup.spaces,
             onChange = { draft = it },
             onSave = { if (save(store, current)) draft = null },
             onDelete = current.id?.let { id -> { store.delete(id); draft = null } },
@@ -169,34 +148,27 @@ private fun save(store: AirTrafficStore, draft: RuleDraft): Boolean {
     return if (draft.id == null) store.add(rule.condition, rule.spaceId, rule.incognito) != null else store.update(rule)
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun RuleRow(rule: AirTrafficRule, spaceNames: Map<String, String>, position: SegmentPosition, onEdit: () -> Unit, onToggle: (Boolean) -> Unit) {
+private fun RuleRow(rule: AirTrafficRule, spaceNames: Map<String, String>, modifier: Modifier, onEdit: () -> Unit, onToggle: (Boolean) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    SegmentedListItem(
-        onClick = onEdit,
-        shapes = settingsSegmentShapes(position),
-        colors = ListItemDefaults.segmentedColors(containerColor = scheme.surfaceBright),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-        content = {
-            Text(AirTrafficWords.condition(rule), style = MaterialType.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        supportingContent = {
-            Text(AirTrafficWords.target(rule, spaceNames), style = MaterialType.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        leadingContent = {
-            Symbol(if (rule.incognito) ArdiaSymbols.eyes else ArdiaSymbols.squareOnSquare, tint = scheme.onSurfaceVariant)
-        },
-        trailingContent = {
-            Switch(checked = rule.enabled, onCheckedChange = onToggle)
-        },
-    )
+    Row(
+        modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onEdit).padding(horizontal = Spacing.page, vertical = Spacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.page),
+    ) {
+        Symbol(if (rule.incognito) ArdiaSymbols.eyes else ArdiaSymbols.squareOnSquare, tint = scheme.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Text(AirTrafficWords.condition(rule), style = MaterialType.bodyLarge, color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(AirTrafficWords.target(rule, spaceNames), style = MaterialType.bodyMedium, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        GlassSwitch(checked = rule.enabled, onCheckedChange = onToggle)
+    }
 }
 
 @Composable
 private fun RuleEditor(
     draft: RuleDraft,
-    spaces: List<Space>,
+    spaces: List<BarSpace>,
     onChange: (RuleDraft) -> Unit,
     onSave: () -> Unit,
     onDelete: (() -> Unit)?,
@@ -205,9 +177,8 @@ private fun RuleEditor(
     val scheme = MaterialTheme.colorScheme
     val problem = remember(draft) { draft.problem() }
     val textProblem = problem?.takeIf { it != AirTrafficRules.TARGET_MISSING && draft.text.isNotEmpty() }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss,
-        shape = Corners.panel,
         title = { Text(if (draft.id == null) "New Rule" else "Edit Rule", style = MaterialType.titleLarge) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.small)) {
@@ -216,7 +187,7 @@ private fun RuleEditor(
                     onChange(draft.copy(kind = LinkConditionKind.entries[index]))
                 }
                 if (draft.kind.needsText) {
-                    OutlinedTextField(
+                    GlassField(
                         value = draft.text,
                         onValueChange = { onChange(draft.copy(text = it)) },
                         modifier = Modifier.fillMaxWidth(),
@@ -235,11 +206,11 @@ private fun RuleEditor(
                 if (spaces.isEmpty()) Text("Turn on Sync to route links into your Spaces.", style = MaterialType.bodySmall, color = scheme.onSurfaceVariant)
             }
         },
-        confirmButton = { TextButton(onClick = onSave, enabled = problem == null) { Text("Save") } },
+        confirmButton = { GlassTextButton(onClick = onSave, enabled = problem == null) { Text("Save") } },
         dismissButton = {
             Row {
-                if (onDelete != null) TextButton(onClick = onDelete) { Text("Delete", color = scheme.error) }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                if (onDelete != null) GlassTextButton(onClick = onDelete, danger = true) { Text("Delete") }
+                GlassTextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },
     )
@@ -249,7 +220,7 @@ private fun RuleEditor(
 private fun ChoiceChips(options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Spacing.tight)) {
         options.forEachIndexed { index, (label, selected) ->
-            FilterChip(selected = selected, onClick = { onPick(index) }, label = { Text(label, maxLines = 1) }, shape = Corners.pill)
+            GlassChip(selected = selected, onClick = { onPick(index) }, label = { Text(label, maxLines = 1) })
         }
     }
 }

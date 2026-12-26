@@ -1,5 +1,8 @@
 package com.ardia.android.ui
 
+import com.ardia.design.LocalArdiaDarkTheme
+import com.ardia.android.theme.GlassInk
+import com.ardia.android.glass.glassPlate
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
@@ -12,14 +15,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -29,7 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +44,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,8 +63,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ardia.android.browse.Browser
 import com.ardia.android.browse.Surface
+import com.ardia.android.browse.SwipeLine
 import com.ardia.android.browse.selected
 import com.ardia.android.browse.parseTone
+import com.ardia.android.glass.LocalGlassBackdrop
+import com.ardia.android.glass.glassSource
 import com.ardia.android.reading.PinchPageHost
 import com.ardia.android.theme.LocalBarLook
 import com.ardia.android.theme.MaterialType
@@ -85,15 +88,11 @@ import com.ardia.mobile.SettingValue
 import com.ardia.mobile.barPresentation
 import com.ardia.mobile.displayUrl
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
-internal fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlayerView, deckTransition: DeckTransitionController, trayColor: Color?, cover: RestoreCover) {
+fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlayerView, deckTransition: DeckTransitionController, trayColor: Color?) {
     val scheme = MaterialTheme.colorScheme
     val density = LocalDensity.current
     val snapshot by browser.snapshot.collectAsState()
@@ -102,9 +101,10 @@ internal fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlay
     val reduceMotion = LocalReduceMotion.current
     val pager = rememberTabSwipeController()
     val frozenSwipe by browser.frozenSwipe.collectAsState()
-    val settings by browser.store.settingValues.collectAsState()
-    val grid = (settings[SettingKey.DECK_GRID] as? SettingValue.Bool)?.v1 == true
-    val line = remember(snapshot, selected?.isPrivate, frozenSwipe, grid) {
+    val tabGroups by browser.store.groups.collectAsState()
+    val settingValues by browser.store.settingValues.collectAsState()
+    val staysInPlace = SwipeLine.staysInPlace(settingValues)
+    val line = remember(snapshot, selected?.isPrivate, frozenSwipe, staysInPlace, tabGroups) {
         selected?.let { browser.swipeLine(it.isPrivate) }.orEmpty()
     }
     val index = remember(line, selected?.id) {
@@ -162,11 +162,13 @@ internal fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlay
     }
     fun incoming(cardSide: Int): IncomingPose =
         TabSwipePhysics.incomingPose(cardSide, pager.offset.value, pager.width, hasLeft, hasRight, reduceMotion)
-    val dockedFlow = remember(page) {
-        page?.state?.map { it.hasBottomBar }?.distinctUntilChanged()
+    val pageState = page?.state?.collectAsState()?.value
+    val docked = pageState?.hasBottomBar == true
+    val glassBar = LocalGlassBar.current
+    LaunchedEffect(glassBar.arrival) {
+        glassBar.arriving?.takeIf { it.id == selected?.id }?.let(pager::cover)
     }
-    val docked = dockedFlow?.collectAsState(initial = page?.state?.value?.hasBottomBar == true)?.value == true
-    BrowsingScaffold(browser, page, miniPlayer, pager, docked = docked, trayColor = trayColor) {
+    BrowsingScaffold(browser, page, miniPlayer, pager, docked = docked, trayColor = trayColor) { Box(with(glassBar) { Modifier.fillMaxSize().slid() }) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -184,25 +186,6 @@ internal fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlay
                     browser, preview.tab, pictureRevision,
                     modifier = Modifier.blockPreviewTouches().graphicsLayer { alpha = deckTransition.currentOverlayAlpha() },
                 )
-            } else if (cover != RestoreCover.Hidden) {
-                selected?.let { tab ->
-                    var restorePicture by remember(tab.id, tab.isPrivate) {
-                        mutableStateOf(if (tab.isPrivate) null else browser.pictures.cached(tab.id))
-                    }
-                    LaunchedEffect(tab.id, tab.isPrivate, tab.snapshotFile, pictureRevision) {
-                        restorePicture = if (tab.isPrivate) null else browser.pictures.load(tab.id, tab.snapshotFile)
-                    }
-                    Box(
-                        Modifier.fillMaxSize().background(scheme.surface).blockPreviewTouches(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (cover == RestoreCover.Picture && restorePicture != null) {
-                            TabSwipeCard(browser, tab, pictureRevision, initialPicture = restorePicture)
-                        } else {
-                            CircularProgressIndicator()
-                        }
-                    }
-                }
             }
             if (activeDrag) {
                 Box(
@@ -245,12 +228,11 @@ internal fun BrowsingSurface(browser: Browser, page: Page?, miniPlayer: MiniPlay
                 )
             }
         }
-    }
+    } }
 }
 
 internal fun PageState.trayBackground(): Int? = bottomBarColor ?: backgroundColor ?: themeColor
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BrowsingScaffold(
     browser: Browser,
@@ -266,24 +248,14 @@ private fun BrowsingScaffold(
     var lastTrayColor by remember { mutableStateOf(trayColor) }
     if (docked) lastTrayColor = trayColor
     val background = (if (docked) trayColor else lastTrayColor) ?: trayScheme.surface
+    val backdrop = LocalGlassBackdrop.current
+    SideEffect { backdrop.floor = background }
     val density = LocalDensity.current
     val ime = WindowInsets.ime
     val navigation = WindowInsets.navigationBars
-    val imeTarget = WindowInsets.imeAnimationTarget
-    val search by browser.search.collectAsState()
-    val searching = search != null
-    var searchKeyboard by remember { mutableStateOf(SearchKeyboard()) }
-    LaunchedEffect(searching) {
-        searchKeyboard = searchKeyboard.searchIs(searching)
-        if (!searching) {
-            withTimeoutOrNull(SearchKeyboard.LEAVE_MILLIS) { snapshotFlow { imeTarget.getBottom(density) }.first { it == 0 } }
-            searchKeyboard = searchKeyboard.left()
-        }
+    val navigationBottom by remember(density, ime, navigation) {
+        derivedStateOf { if (ime.getBottom(density) > 0) 0 else navigation.getBottom(density) }
     }
-    val pageHasKeyboard by remember(density, imeTarget) {
-        derivedStateOf { search == null && searchKeyboard.pageMakesRoomFor(imeTarget.getBottom(density)) }
-    }
-    val navigationBottom = if (pageHasKeyboard) 0 else navigation.getBottom(density)
     val expandedHeight = Bar.height + Bar.inset * 2 + miniPlayerRoom(miniPlayer, Surface.Browsing, false)
     val clearance = expandedHeight.value + navigationBottom / density.density
     LaunchedEffect(page, clearance) { page?.setFooterClearance(clearance) }
@@ -300,10 +272,10 @@ private fun BrowsingScaffold(
         modifier = Modifier
             .fillMaxSize()
             .then(if (docked) Modifier.background(background) else Modifier)
-            .then(if (pageHasKeyboard) Modifier.windowInsetsPadding(ime) else Modifier)
+            .windowInsetsPadding(ime)
             .onSizeChanged { pager.width = it.width.toFloat() },
         content = {
-            Box(Modifier.fillMaxSize()) { content() }
+            Box(Modifier.fillMaxSize().glassSource(backdrop)) { content() }
             Box(
                 Modifier
                     .fillMaxSize()
@@ -350,7 +322,7 @@ fun PageLayer(browser: Browser, page: Page?) {
             Box(Modifier.fillMaxWidth().weight(1f)) {
                 val settings by browser.store.settingValues.collectAsState()
                 val swipe = swipeModeOf((settings[SettingKey.SWIPE_NAVIGATION] as? SettingValue.Text)?.v1)
-                if (page != null) PinchPageHost(page, browser.reading, swipe, browser::showDeck)
+                if (page != null) key(page.id) { PinchPageHost(page, browser.reading, swipe, browser::showDeck) }
             }
         }
     }
@@ -400,6 +372,8 @@ fun barModel(browser: Browser, state: PageState, tabUrl: String, tabFavicon: Str
         isPrivate = isPrivate,
         insecure = state.security == PageSecurity.Insecure || state.security == PageSecurity.Mixed,
         tabCount = tabCount,
+        canGoBack = state.canGoBack,
+        canGoForward = state.canGoForward,
         progress = state.progress,
         loading = state.isLoading,
     )
@@ -450,7 +424,7 @@ fun BrowsingBar(
     val fullscreen = page?.fullscreen?.collectAsState()?.value
     val webView = page?.view?.collectAsState()?.value as? WebView
     val density by rememberUpdatedState(LocalDensity.current.density)
-    val line = remember(snapshot, tab.id) { if (tab.isPrivate) snapshot.privates else snapshot.open.filter { !it.isPrivate } }
+    val tabCount = remember(snapshot, tab.isPrivate) { browser.swipeLine(tab.isPrivate).size }
     val model = remember(
         state.url,
         tab.url,
@@ -460,11 +434,13 @@ fun BrowsingBar(
         tab.faviconUrl,
         state.isLoading,
         state.progress,
+        state.canGoBack,
+        state.canGoForward,
         state.security,
         tab.isPrivate,
-        line.size,
+        tabCount,
     ) {
-        barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, line.size)
+        barModel(browser, state, tab.url, tab.faviconUrl, tab.isPrivate, tabCount)
     }
     val collapses = (settings[SettingKey.COLLAPSE_BOTTOM_BAR] as? SettingValue.Bool)?.v1 ?: true
     val scrollTracker = remember(tab.id) { ScrollFoldTracker() }
@@ -522,10 +498,7 @@ fun BrowsingBar(
     if (presentation == BarPresentation.HIDDEN && !finding) return
     val collapsed = presentation == BarPresentation.FOLDED
     ReportBarCollapsed(browser, collapsed)
-    val recent = remember(snapshot, tab.id) {
-        line.filter { it.id != tab.id }.sortedByDescending { it.lastActiveMs }.take(5).map { it.id to it.title.ifBlank { shownHost(it.url) } }
-    }
-    PageBarTheme {
+    MaterialTheme(colorScheme = LocalBarLook.current.scheme ?: MaterialTheme.colorScheme) {
         val topPadding = Bar.inset * dockProgress
         val playerRoom = if (docked) miniPlayerRoom(miniPlayer, Surface.Browsing, false) else 0.dp
         Box(
@@ -540,22 +513,7 @@ fun BrowsingBar(
                         playerRoom = playerRoom,
                         collapsed = collapsed,
                         model = model,
-                        bar = { modifier ->
-                            PageBar(
-                                model = model,
-                                recentTabs = recent,
-                                onTabs = browser::showDeck,
-                                onPickTab = browser::showTab,
-                                onNewTab = { browser.newTabLike(tab) },
-                                onCloseTab = { browser.closeTab(tab.id) },
-                                onAddress = browser::editAddress,
-                                onMenu = browser::openPageMenu,
-                                onStep = browser::step,
-                                onSwipeUp = browser::showDeck,
-                                pager = pager,
-                                modifier = modifier,
-                            )
-                        },
+                        bar = { modifier -> GlassBar(browser, model, tabCount, pager, modifier) },
                         onExpand = { pillTapped = true },
                         onMenu = browser::openPageMenu,
                         beside = { MiniPlayerBeside(browser, miniPlayer, visible = collapsed) },
@@ -576,14 +534,12 @@ fun FindBar(page: Page, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     BarSurface {
-        BarIconButton(ArdiaSymbols.arrowRight, "Done", onClose, modifier = barPiece(), flipped = true, tint = scheme.onSurface)
+        BarIconButton(ArdiaSymbols.arrowRight, "Done", onClose, flipped = true, tint = scheme.onSurface)
         Row(
             modifier = Modifier
                 .weight(1f)
-                .height(barFieldHeight())
-                .then(barPiece())
-                .clip(CircleShape)
-                .background(barFieldFill())
+                .height(Bar.field)
+                .glassPlate(CircleShape, GlassInk.well(LocalArdiaDarkTheme.current))
                 .padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -613,7 +569,7 @@ fun FindBar(page: Page, onClose: () -> Unit) {
                 )
             }
         }
-        Row(barPiece(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
             BarIconButton(ArdiaSymbols.chevronUp, "Previous", { page.findPrevious() }, enabled = (result?.total ?: 0) > 0, width = 40.dp)
             BarIconButton(ArdiaSymbols.chevronDown, "Next", { page.findNext() }, enabled = (result?.total ?: 0) > 0, width = 40.dp)
         }

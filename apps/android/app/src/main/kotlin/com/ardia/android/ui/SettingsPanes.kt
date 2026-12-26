@@ -11,10 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -32,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.ardia.android.BuildConfig
 import com.ardia.android.update.AppUpdates
 import com.ardia.android.browse.Browser
+import com.ardia.android.browse.SwipeLine
 import com.ardia.android.filtering.AndroidBlocking
 import com.ardia.android.filtering.BlockingOverview
 import com.ardia.android.reading.ModelReadiness
@@ -54,6 +53,8 @@ import com.ardia.mobile.TabOrigin
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.util.Calendar
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassDialog
 
 private val archiveChoices = listOf(
     "oneHour" to "After 1 hour",
@@ -80,11 +81,15 @@ private val skipChoices = listOf("10", "15", "30").map { it to "$it seconds" }
 
 private object PictureInPictureWords {
     const val keepsPlaying = "Keep playing in the background"
+    const val keepsPlayingFooter = "Videos and music keep playing when you switch tabs or leave Ardia."
     const val miniPlayer = "Mini player"
+    const val miniPlayerFooter = "Shows what’s playing on other tabs. Tap it to go back."
     const val everySpace = "Show in every space"
+    const val everySpaceFooter = "Not only in the space that’s playing."
     const val automatic = "Automatic Picture in Picture"
-    const val automaticDetail = "Full-screen videos float when you leave Ardia"
+    const val automaticFooter = "A video playing full screen floats when you leave Ardia."
     const val skipLength = "Skip length"
+    const val skipLengthFooter = "How far the skip buttons move."
 }
 
 private object PinchWords {
@@ -127,61 +132,37 @@ internal fun GeneralPane(browser: Browser, open: (SettingsPane) -> Unit) {
     val explicitSettings by browser.store.explicitSettings.collectAsState()
     val appLinks = AppLinks.choice(settings, explicitSettings)
     offeredRole?.let { roles ->
-        SettingsGroup {
+        SettingsGroup(header = "Default browser") {
             item {
-                SettingsNavRow(
-                    "Default Browser",
-                    leading = { SettingsIconBadge(ArdiaSymbols.safariFill, SettingsBadgeTints.blue) },
-                ) {
+                SettingsNavRow("Default browser", detail = "Make Ardia your default browser.") {
                     askDefault.launch(roles.createRequestRoleIntent(RoleManager.ROLE_BROWSER))
                 }
             }
         }
     }
-    SettingsGroup(header = "Links") {
-        item {
-            SettingsPickerRow(
-                "Open App Links In",
-                appLinkChoices,
-                appLinks,
-                leading = { SettingsIconBadge(ArdiaSymbols.arrowUpForwardAppFill, SettingsBadgeTints.blue) },
-            ) { browser.store.setText(SettingKey.APP_LINKS, it) }
-        }
+    SettingsGroup(header = "Links", footer = "Links to apps you have, like YouTube or Maps.") {
+        item { SettingsPickerRow("Open app links in", appLinkChoices, appLinks) { browser.store.setText(SettingKey.APP_LINKS, it) } }
     }
     SettingsGroup(header = "Privacy") {
-        item {
-            SettingsNavRow(
-                "Clear Browsing Data",
-                leading = { SettingsIconBadge(ArdiaSymbols.trash, SettingsBadgeTints.pink) },
-            ) { open(SettingsPane.ClearData) }
-        }
+        item { SettingsNavRow("Clear browsing data", detail = "History, cookies and cached files.") { open(SettingsPane.ClearData) } }
         item {
             SettingsToggleRow(
-                "Clear Data on Exit",
+                "Clear data on exit",
                 clearsOnExit,
-                leading = { SettingsIconBadge(ArdiaSymbols.handRaisedFill, SettingsBadgeTints.pink) },
-            ) { browser.setClearsDataOnExit(it) }
+                detail = "Closes all tabs and clears history, archived tabs, cookies and cached files when you leave Ardia.",
+            ) { browser.store.setFlag(SettingKey.CLEAR_DATA_ON_EXIT, it) }
         }
         usageSharingRows(browser) { open(SettingsPane.WhatsSent) }
     }
     SettingsGroup(header = "About") {
         item {
-            SettingsNavRow(
-                "Set Up Ardia Again",
-                leading = { SettingsIconBadge(ArdiaSymbols.handWaveFill, SettingsBadgeTints.blue) },
-            ) {
+            SettingsNavRow("Set up Ardia again", detail = "Shows the welcome screens again.") {
                 browser.store.set(SettingKey.ONBOARDING_STEP, SettingValue.Unset)
                 browser.store.setFlag(SettingKey.FINISHED_ONBOARDING, false)
                 browser.closeSettings()
             }
         }
-        item {
-            SettingsNavRow(
-                "About Ardia",
-                leading = { SettingsIconBadge(ArdiaSymbols.info, SettingsBadgeTints.blue) },
-                dot = rememberUpdateDot(),
-            ) { open(SettingsPane.About) }
-        }
+        item { SettingsNavRow("About Ardia", dot = rememberUpdateDot()) { open(SettingsPane.About) } }
     }
 }
 
@@ -194,41 +175,39 @@ internal fun TabsPane(browser: Browser) {
     val showGrid: (Boolean) -> Unit = { next ->
         if (next != grid) {
             browser.store.setFlag(SettingKey.DECK_GRID, next)
-            browser.layoutChanged()
             if (next) NativeTelemetry.countPublic(Counted.DeckGridShown, browser.incognito.value)
         }
     }
-    SettingsGroup(header = "Tab view") {
+    val staysInPlace = SwipeLine.staysInPlace(values)
+    val keepInPlace: (Boolean) -> Unit = { next ->
+        if (next != staysInPlace) {
+            browser.store.setFlag(SettingKey.TABS_STAY_IN_PLACE, next)
+            if (next) NativeTelemetry.countPublic(Counted.TabsKeptInPlace, browser.incognito.value)
+        }
+    }
+    SettingsGroup(header = "Tab view", footer = "How your open tabs are laid out. Swipe up on the bottom bar to see them.") {
         item { SettingsCheckRow("Stack", !grid) { showGrid(false) } }
         item { SettingsCheckRow("Grid", grid) { showGrid(true) } }
     }
-    SettingsGroup(header = "Clean up") {
+    SettingsGroup(header = "Tab order", footer = "Recently used keeps the tab you just left one swipe away. Stay in place keeps every tab where you opened it.") {
+        item { SettingsCheckRow("Recently used", !staysInPlace) { keepInPlace(false) } }
+        item { SettingsCheckRow("Stay in place", staysInPlace) { keepInPlace(true) } }
+    }
+    SettingsGroup(header = "Clean up", footer = "Moves tabs you haven't used in this long to the Archive.") {
         item {
-            SettingsPickerRow(
-                "Archive inactive tabs",
-                archiveChoices,
-                interval,
-                leading = { SettingsIconBadge(ArdiaSymbols.archiveboxFill, SettingsBadgeTints.amber) },
-            ) {
+            SettingsPickerRow("Archive inactive tabs", archiveChoices, interval) {
                 browser.store.setText(SettingKey.AUTO_ARCHIVE_INTERVAL, it)
                 browser.runAutoArchive()
             }
         }
     }
     SettingsGroup(header = "Export") {
-        item {
-            SettingsNavRow(
-                "Export Open Tabs",
-                leading = { SettingsIconBadge(ArdiaSymbols.squareAndArrowUpFill, SettingsBadgeTints.blue) },
-            ) { exportOpenTabs(context, browser) }
-        }
+        item { SettingsNavRow("Export open tabs", detail = "Share a list of every open tab.") { exportOpenTabs(context, browser) } }
     }
 }
 
-internal fun exportedTabs(urls: List<String>): String = urls.joinToString("\n") { cleanLink(it) }
-
 private fun exportOpenTabs(context: Context, browser: Browser) {
-    val urls = browser.visibleTabs(privately = false).sortedBy { it.position }.map { it.url }.filter { it.startsWith("https://") || it.startsWith("http://") }
+    val urls = browser.visibleTabs(privately = false).map { it.url }.filter { it.startsWith("https://") || it.startsWith("http://") }
     if (urls.isEmpty()) {
         browser.notice("No Open Tabs")
         return
@@ -236,7 +215,7 @@ private fun exportOpenTabs(context: Context, browser: Browser) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
         .putExtra(Intent.EXTRA_SUBJECT, "Open Tabs from Ardia")
-        .putExtra(Intent.EXTRA_TEXT, exportedTabs(urls))
+        .putExtra(Intent.EXTRA_TEXT, urls.joinToString("\n"))
     runCatching { context.startActivity(Intent.createChooser(send, "Open Tabs from Ardia")) }
 }
 
@@ -248,46 +227,22 @@ internal fun PictureInPicturePane(browser: Browser) {
     val automatic = settingFlag(browser, SettingKey.AUTO_PICTURE_IN_PICTURE, true)
     val skip = settingText(browser, SettingKey.MEDIA_SKIP_SECONDS, "15")
     val split = browser.snapshot.collectAsState().value.spaces.isSplit()
-    SettingsGroup {
-        item {
-            SettingsToggleRow(
-                PictureInPictureWords.keepsPlaying,
-                keepsPlaying,
-                leading = { SettingsIconBadge(ArdiaSymbols.speakerWave2Fill, SettingsBadgeTints.pink) },
-            ) { browser.store.setFlag(SettingKey.KEEPS_PLAYING, it) }
+    SettingsGroup(footer = PictureInPictureWords.keepsPlayingFooter) {
+        item { SettingsToggleRow(PictureInPictureWords.keepsPlaying, keepsPlaying) { browser.store.setFlag(SettingKey.KEEPS_PLAYING, it) } }
+    }
+    SettingsGroup(footer = PictureInPictureWords.miniPlayerFooter) {
+        item { SettingsToggleRow(PictureInPictureWords.miniPlayer, miniPlayer) { browser.store.setFlag(SettingKey.MINI_PLAYER, it) } }
+    }
+    if (split && miniPlayer) {
+        SettingsGroup(footer = PictureInPictureWords.everySpaceFooter) {
+            item { SettingsToggleRow(PictureInPictureWords.everySpace, everySpace) { browser.store.setFlag(SettingKey.MINI_PLAYER_EVERY_SPACE, it) } }
         }
-        item {
-            SettingsToggleRow(
-                PictureInPictureWords.miniPlayer,
-                miniPlayer,
-                leading = { SettingsIconBadge(ArdiaSymbols.playFill, SettingsBadgeTints.pink) },
-            ) { browser.store.setFlag(SettingKey.MINI_PLAYER, it) }
-        }
-        if (split && miniPlayer) {
-            item {
-                SettingsToggleRow(
-                    PictureInPictureWords.everySpace,
-                    everySpace,
-                    leading = { SettingsIconBadge(ArdiaSymbols.squareStack, SettingsBadgeTints.pink) },
-                ) { browser.store.setFlag(SettingKey.MINI_PLAYER_EVERY_SPACE, it) }
-            }
-        }
-        item {
-            SettingsToggleRow(
-                PictureInPictureWords.automatic,
-                automatic,
-                detail = PictureInPictureWords.automaticDetail,
-                leading = { SettingsIconBadge(ArdiaSymbols.pipEnter, SettingsBadgeTints.pink) },
-            ) { browser.store.setFlag(SettingKey.AUTO_PICTURE_IN_PICTURE, it) }
-        }
-        item {
-            SettingsPickerRow(
-                PictureInPictureWords.skipLength,
-                skipChoices,
-                skip,
-                leading = { SettingsIconBadge(ArdiaSymbols.forwardFill, SettingsBadgeTints.pink) },
-            ) { browser.store.setText(SettingKey.MEDIA_SKIP_SECONDS, it) }
-        }
+    }
+    SettingsGroup(footer = PictureInPictureWords.automaticFooter) {
+        item { SettingsToggleRow(PictureInPictureWords.automatic, automatic) { browser.store.setFlag(SettingKey.AUTO_PICTURE_IN_PICTURE, it) } }
+    }
+    SettingsGroup(footer = PictureInPictureWords.skipLengthFooter) {
+        item { SettingsPickerRow(PictureInPictureWords.skipLength, skipChoices, skip) { browser.store.setText(SettingKey.MEDIA_SKIP_SECONDS, it) } }
     }
 }
 
@@ -295,53 +250,14 @@ internal fun PictureInPicturePane(browser: Browser) {
 internal fun SearchPane(browser: Browser, open: (SettingsPane) -> Unit) {
     val engineId = settingText(browser, SettingKey.SEARCH_ENGINE, "google")
     val suggestions = settingFlag(browser, SettingKey.SEARCH_SUGGESTIONS, true)
-    val switchToOpenTab = settingFlag(browser, SettingKey.SWITCH_TO_OPEN_TAB, true)
-    val opensOnLaunch = settingFlag(browser, SettingKey.AUTO_OPEN_KEYBOARD, false)
     val engineName = remember(engineId) { browser.store.omnibox.currentEngine().name }
     val siteCount = remember { runCatching { browser.store.omnibox.siteSearches().size }.getOrDefault(0) }
     SettingsGroup(header = "Search engine") {
+        item { SettingsNavRow("Search engine", value = engineName) { open(SettingsPane.SearchEngine) } }
+        item { SettingsNavRow(SiteSearchWords.title, value = SiteSearchWords.count(siteCount)) { open(SettingsPane.CustomSiteSearches) } }
         item {
-            SettingsNavRow(
-                "Search engine",
-                value = engineName,
-                leading = { SettingsIconBadge(ArdiaSymbols.magnifyingglass, SettingsBadgeTints.sky) },
-            ) { open(SettingsPane.SearchEngine) }
-        }
-        item {
-            SettingsNavRow(
-                SiteSearchWords.title,
-                value = SiteSearchWords.count(siteCount),
-                leading = { SettingsIconBadge(ArdiaSymbols.globe, SettingsBadgeTints.sky) },
-            ) { open(SettingsPane.CustomSiteSearches) }
-        }
-        item {
-            SettingsToggleRow(
-                "Search Suggestions",
-                suggestions,
-                leading = { SettingsIconBadge(ArdiaSymbols.sparkles, SettingsBadgeTints.sky) },
-            ) {
+            SettingsToggleRow("Search suggestions", suggestions, detail = "Suggestions from your search engine as you type.") {
                 browser.store.setFlag(SettingKey.SEARCH_SUGGESTIONS, it)
-            }
-        }
-        item {
-            SettingsToggleRow(
-                "Switch to Open Tabs First",
-                switchToOpenTab,
-                detail = "Prioritize matching open tabs as the default search result",
-                leading = { SettingsIconBadge(ArdiaSymbols.arrowUpForwardAppFill, SettingsBadgeTints.sky) },
-            ) {
-                browser.store.setFlag(SettingKey.SWITCH_TO_OPEN_TAB, it)
-                browser.store.configureSearch()
-            }
-        }
-        item {
-            SettingsToggleRow(
-                "Auto Open Search",
-                opensOnLaunch,
-                detail = "Start typing in a new tab as soon as Ardia opens",
-                leading = { SettingsIconBadge(ArdiaSymbols.keyboardFill, SettingsBadgeTints.sky) },
-            ) {
-                browser.store.setFlag(SettingKey.AUTO_OPEN_KEYBOARD, it)
             }
         }
     }
@@ -399,27 +315,9 @@ private fun ContentBlockingGroups(blocking: AndroidBlocking, openFilterLists: ()
         if (!overview.isEnabled) {
             item { SettingsButtonRow(BlockingWords.turnOn) { blocking.turnOn() } }
         } else {
-            item {
-                SettingsToggleRow(
-                    BlockingWords.ads,
-                    overview.blocksAds,
-                    leading = { SettingsIconBadge(ArdiaSymbols.handRaisedFill, SettingsBadgeTints.teal) },
-                ) { blocking.setCategory(BlockingCategory.ADS, it) }
-            }
-            item {
-                SettingsToggleRow(
-                    BlockingWords.trackers,
-                    overview.blocksTrackers,
-                    leading = { SettingsIconBadge(ArdiaSymbols.checkmarkShieldFill, SettingsBadgeTints.teal) },
-                ) { blocking.setCategory(BlockingCategory.TRACKERS, it) }
-            }
-            item {
-                SettingsToggleRow(
-                    BlockingWords.cookieBanners,
-                    overview.hidesCookieBanners,
-                    leading = { SettingsIconBadge(ArdiaSymbols.eraserFill, SettingsBadgeTints.teal) },
-                ) { blocking.setCategory(BlockingCategory.COOKIE_BANNERS, it) }
-            }
+            item { SettingsToggleRow(BlockingWords.ads, overview.blocksAds) { blocking.setCategory(BlockingCategory.ADS, it) } }
+            item { SettingsToggleRow(BlockingWords.trackers, overview.blocksTrackers) { blocking.setCategory(BlockingCategory.TRACKERS, it) } }
+            item { SettingsToggleRow(BlockingWords.cookieBanners, overview.hidesCookieBanners) { blocking.setCategory(BlockingCategory.COOKIE_BANNERS, it) } }
             item { FilterListsRow(blocking, open = openFilterLists) }
             item { SettingsButtonRow(BlockingWords.update, busy = overview.isUpdating) { scope.launch { blocking.updateNow() } } }
         }
@@ -465,20 +363,8 @@ internal fun SiteSettingsPane(browser: Browser, open: (SettingsPane) -> Unit) {
 @Composable
 internal fun ExperimentalPane(browser: Browser, open: (SettingsPane) -> Unit) {
     SettingsGroup {
-        item {
-            SettingsNavRow(
-                "Browse for Me",
-                value = com.ardia.android.reading.browseForMeRowValue(browser.reading),
-                leading = { SettingsIconBadge(ArdiaSymbols.sparkles, SettingsBadgeTints.purple) },
-            ) { open(SettingsPane.BrowseForMe) }
-        }
-        item {
-            SettingsNavRow(
-                PinchWords.title,
-                value = pinchRowValue(browser),
-                leading = { SettingsIconBadge(ArdiaSymbols.docPlaintext, SettingsBadgeTints.purple) },
-            ) { open(SettingsPane.PinchToSummarize) }
-        }
+        item { SettingsNavRow("Browse for Me", value = com.ardia.android.reading.browseForMeRowValue(browser.reading)) { open(SettingsPane.BrowseForMe) } }
+        item { SettingsNavRow(PinchWords.title, value = pinchRowValue(browser)) { open(SettingsPane.PinchToSummarize) } }
     }
 }
 
@@ -546,12 +432,11 @@ internal fun AppearancePane(browser: Browser, sync: AndroidSync?, open: (Setting
     val clarity = (values[SettingKey.GLASS_CLARITY] as? SettingValue.Number)?.v1 ?: 0.5
     val glass = glassClarityOffer(choice.material, interfaceStyle, reduceTransparency = false)
     val syncEnabled = syncStateOf(sync)?.isEnabled == true
-    AppearancePreviewCard(choice)
-    ColorGroup(browser, choice, syncEnabled, open)
-    SchemeGroup(browser, choice, offersSync = syncEnabled)
     InterfaceStyleGroup(browser, choice, interfaceStyle)
+    ColorGroup(browser, choice, syncEnabled, open)
     if (glass != GlassClarityOffer.Hidden) GlassGroup(browser, clarity, reduced = glass == GlassClarityOffer.Reduced)
     if (!choice.material) BarGroups(browser, choice)
+    SchemeGroup(browser, choice, offersSync = sync != null)
     AppIconGroup()
 }
 
@@ -653,25 +538,25 @@ internal fun ClearDataPane(browser: Browser, syncOffered: Boolean, done: () -> U
         item { SettingsButtonRow("Clear Data…", destructive = true, enabled = !choice.isEmpty, busy = clearing) { confirming = true } }
     }
     if (confirming) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { confirming = false },
             title = { Text(clearTitle(choice, range)) },
             text = { Text(clearMessage(choice)) },
             confirmButton = {
-                TextButton(onClick = {
+                GlassTextButton(onClick = {
                     confirming = false
                     clearing = true
                     val from = range.since(System.currentTimeMillis())
                     scope.launch {
-                        val cleared = browser.clearBrowsingData(from, choice.history, choice.cookies, choice.cache)
+                        browser.clearBrowsingData(from, choice.history, choice.cookies, choice.cache)
                         if (choice.archive) browser.clearArchive()
                         clearing = false
-                        browser.notice(if (cleared) "Cleared Browsing Data" else "Some browsing data couldn’t be cleared")
+                        browser.notice("Cleared Browsing Data")
                         done()
                     }
-                }) { Text("Clear Data", color = scheme.error) }
+                }, danger = true) { Text("Clear Data") }
             },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+            dismissButton = { GlassTextButton(onClick = { confirming = false }) { Text("Cancel") } },
         )
     }
 }

@@ -2,10 +2,8 @@ package com.ardia.android.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -16,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import com.ardia.android.browse.SitePermissions
 import com.ardia.phone.SiteCapability
 import com.ardia.phone.SiteGrant
+import com.ardia.android.glass.GlassTextButton
+import com.ardia.android.glass.GlassDialog
 
 internal object SitePermissionWords {
     const val header = "Permissions"
@@ -68,7 +68,7 @@ internal fun SitePermissionsGroup(permissions: SitePermissions) {
 @Composable
 private fun RevokeSiteDialog(grant: SiteGrant, permissions: SitePermissions, close: () -> Unit) {
     val kinds = grant.permissions.sortedBy { it.ordinal }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = close,
         title = { Text(grant.host) },
         text = {
@@ -76,7 +76,7 @@ private fun RevokeSiteDialog(grant: SiteGrant, permissions: SitePermissions, clo
                 Text(SitePermissionWords.allowed(kinds))
                 if (kinds.size > 1) {
                     kinds.forEach { kind ->
-                        TextButton(onClick = {
+                        GlassTextButton(onClick = {
                             close()
                             permissions.revoke(grant.origin, kind)
                         }) { Text(SitePermissionWords.revokeOne(kind), color = MaterialTheme.colorScheme.error) }
@@ -85,11 +85,11 @@ private fun RevokeSiteDialog(grant: SiteGrant, permissions: SitePermissions, clo
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            GlassTextButton(onClick = {
                 close()
                 permissions.revoke(grant.origin)
             }) { Text(SitePermissionWords.revoke(kinds), color = MaterialTheme.colorScheme.error) }
         },
-        dismissButton = { TextButton(onClick = close) { Text(SitePermissionWords.cancel) } },
+        dismissButton = { GlassTextButton(onClick = close) { Text(SitePermissionWords.cancel) } },
     )
 }

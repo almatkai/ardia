@@ -28,6 +28,9 @@ data class PageMediaReport(
     val inPlayer: Boolean = false,
     val popOut: Boolean = false,
     val aspect: Double = 0.0,
+    val waiting: Boolean = false,
+    val buffered: Double = 0.0,
+    val captions: Int = VideoClock.CAPTIONS_NONE,
     val systemPause: Int = 0,
     val systemPlay: Int = 0,
     val element: Int = 0,
@@ -164,6 +167,9 @@ sealed interface PageMediaMessage {
                 systemPlay = exactCount(fields.opt("systemPlay")),
                 element = exactCount(fields.opt("element")),
                 aspect = (finite(fields.opt("aspect")) ?: 0.0).takeIf { it >= NARROWEST_ASPECT && it <= WIDEST_ASPECT } ?: 0.0,
+                waiting = flag(fields.opt("isFullscreen")) && flag(fields.opt("waiting")),
+                buffered = (finite(fields.opt("buffered")) ?: 0.0).coerceIn(0.0, duration ?: LONGEST_DURATION),
+                captions = wholeCount(fields.opt("captions"), VideoClock.CAPTIONS_ON),
             )
         }
 
