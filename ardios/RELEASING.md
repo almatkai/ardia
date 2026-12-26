@@ -27,7 +27,7 @@ A stable install never takes a nightly build. A nightly install also takes each 
 
    Without `-Lane`, it builds the version `ardios.env` records. It uploads `Ardios-<version>-windows-x64-setup.exe` to the release, and `windows-update-stable.feed` and/or `windows-update-nightly.feed` to `ardios-appcast`.
 
-A Windows-only release runs `scripts\ardios-release-windows.ps1 -Lane nightly -Publish` (or `-Lane main`) instead. It picks the next version itself and pushes the bump to `ardios.env` on the release branch. Both scripts refuse to publish from any branch but the version's release branch at origin's tip, and a new version only from the open one.
+A Windows-only release runs `scripts\ardios-release-windows.ps1 -Lane nightly -Publish` (or `-Lane main`) instead. It picks the next patch version itself, or takes `-Version <x.y.z>`, and pushes the bump to `ardios.env` on the release branch. It never marks a new stable release Latest: the Mac does that when it adds its DMG. Both scripts refuse to publish from any branch but the version's release branch at origin's tip, and a new version only from the open one.
 
 Both scripts build and stop without `--publish` / `-Publish`, so a dry run is the same command without the flag.
 
